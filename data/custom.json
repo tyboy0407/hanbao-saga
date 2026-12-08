@@ -1,4 +1,300 @@
 {
-	"series": [],
-	"cards": []
+	"series": [
+		{
+			"id": "s_mxeootnikz",
+			"name": "夜市擴充包",
+			"desc": "夜市擴充包：夜市基本包的擴充版本，可以抽到很奇特的卡牌。",
+			"color": "d77070"
+		}
+	],
+	"cards": [
+		{
+			"id": "c_mxeorpcd79",
+			"series": "s_mxeootnikz",
+			"name": "夜市狗牢大",
+			"type": "minion",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】召喚一個 1/2 的夜市狗勾。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "c_mxeovnktiv"
+				}
+			]
+		},
+		{
+			"id": "c_mxeovnktiv",
+			"series": "base",
+			"name": "夜市狗勾",
+			"type": "minion",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxeozav4gu",
+			"series": "s_mxeootnikz",
+			"name": "雞排不要辣",
+			"type": "spell",
+			"cost": 2,
+			"rar": 1,
+			"cls": "chicken",
+			"text": "使一個友方手下回復 3 點生命。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "heal_target",
+					"n": 3
+				}
+			],
+			"target": "friendly_minion"
+		},
+		{
+			"id": "c_mxep1xewm3",
+			"series": "s_mxeootnikz",
+			"name": "搖搖樂",
+			"type": "spell",
+			"cost": 6,
+			"rar": 2,
+			"cls": "boba",
+			"text": "召喚一個 2/2 的彈珠汽水槍手及召喚二個 2/2 的搖搖杯店員。",
+			"auto_text": false,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "ramune"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "shaker"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "shaker"
+				}
+			]
+		},
+		{
+			"id": "c_mxep4oyb55",
+			"series": "s_mxeootnikz",
+			"name": "綜合冰",
+			"type": "minion",
+			"cost": 5,
+			"rar": 2,
+			"cls": "tofu",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 4,
+			"kw": [
+				"taunt",
+				"charge",
+				"shield"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxepeipe8l",
+			"series": "s_mxeootnikz",
+			"name": "甜甜圈博士",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "法術傷害 +1\n【收攤】本回合多得到 1 枚銅板。",
+			"auto_text": false,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 1,
+			"deathrattle": [
+				{
+					"op": "gain_coin",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxepg7t81m",
+			"series": "s_mxeootnikz",
+			"name": "雞排要切",
+			"type": "spell",
+			"cost": 7,
+			"rar": 2,
+			"cls": "chicken",
+			"text": "對所有敵方手下造成 4 點傷害，你的英雄回復 3 點生命。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "damage_enemy_minions",
+					"n": 4
+				},
+				{
+					"op": "heal_hero",
+					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_mxephc39lk",
+			"series": "s_mxeootnikz",
+			"name": "加配料",
+			"type": "spell",
+			"cost": 1,
+			"rar": 1,
+			"cls": "boba",
+			"text": "使一個友方手下 +1/+1。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "buff_target",
+					"a": 1,
+					"h": 1
+				}
+			],
+			"target": "friendly_minion"
+		},
+		{
+			"id": "c_mxepisx6sc",
+			"series": "s_mxeootnikz",
+			"name": "慢慢來~",
+			"type": "spell",
+			"cost": 2,
+			"rar": 1,
+			"cls": "tofu",
+			"text": "凍結一個敵人。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "freeze_target"
+				}
+			],
+			"target": "enemy"
+		},
+		{
+			"id": "c_mxepjzpi7m",
+			"series": "s_mxeootnikz",
+			"name": "惡魔雞排",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "chicken",
+			"text": "法術傷害 +1。\n【登場】【收攤】對所有人造成 1 點傷害。",
+			"auto_text": false,
+			"art_desc": "",
+			"atk": 6,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 1,
+			"battlecry": [
+				{
+					"op": "damage_all_minions",
+					"n": 1
+				}
+			],
+			"deathrattle": [
+				{
+					"op": "damage_all_minions",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxepsgca5r",
+			"series": "s_mxeootnikz",
+			"name": "粉圓魔獸",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "boba",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 7,
+			"hp": 4,
+			"kw": [
+				"charge",
+				"shield"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxepuezrb1",
+			"series": "s_mxeootnikz",
+			"name": "燒仙草精靈",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "tofu",
+			"text": "【登場】使一個目標回復 5 點生命。\n【收攤】你的所有手下獲得【鍋蓋】。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 8,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "heal_target",
+					"n": 5
+				}
+			],
+			"deathrattle": [
+				{
+					"op": "give_shield_all"
+				}
+			],
+			"target": "any"
+		},
+		{
+			"id": "c_mxepwetuuo",
+			"series": "s_mxeootnikz",
+			"name": "蟑螂帝王",
+			"type": "minion",
+			"cost": 10,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "【登場】隨機偷走對手一張手牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 5,
+			"hp": 10,
+			"kw": [
+				"shield"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "steal_hand",
+					"n": 1
+				}
+			]
+		}
+	]
 }
