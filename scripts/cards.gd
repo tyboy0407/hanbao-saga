@@ -10,8 +10,18 @@ const KW := {
 	battlecry = {name = "登場", tip = "從手牌打出時觸發。"},
 	deathrattle = {name = "收攤", tip = "這個手下陣亡時觸發。"},
 	end_turn = {name = "打烊", tip = "在你的回合結束時觸發。"},
-	spell_power = {name = "重口味", tip = "你的法術傷害 +1。"},
+	spell_power = {name = "重口味", tip = "你的法術傷害增加。"},
 }
+
+## 稀有度由低到高。rate：抽卡機率（%）；limit：一副牌組最多放幾張；dust：多出來放不進牌組的卡換成多少金幣。
+const RARITY := [
+	{name = "普通憨包", color = "b9b9c6", rate = 50, limit = 2, dust = 10},
+	{name = "稀有憨包", color = "4aa3ff", rate = 28, limit = 2, dust = 25},
+	{name = "罕見憨包", color = "b46bff", rate = 14, limit = 2, dust = 60},
+	{name = "傳說憨包", color = "ffa22e", rate = 6, limit = 1, dust = 150},
+	{name = "頂級憨包", color = "ff3b5c", rate = 2, limit = 1, dust = 400},
+]
+const DECK_SIZE := 30
 
 const CLS_COLOR := {
 	neutral = "c9d6df",
@@ -21,84 +31,126 @@ const CLS_COLOR := {
 }
 
 const CARDS := {
-	# ---- 衍生物 ----
+	# ---- 衍生物（沒有 rar：抽不到，也不能放進牌組） ----
 	pearl = {name = "珍珠", art = "⚫", cost = 0, type = "minion", atk = 1, hp = 1, cls = "boba"},
 	lil = {name = "鍋貼小弟", art = "🥟", cost = 1, type = "minion", atk = 1, hp = 1},
 	coin = {name = "紅包", art = "🧧", cost = 0, type = "spell", text = "本回合多得到 1 枚銅板。",
 		play = {op = "gain_coin", n = 1}},
 
 	# ---- 中立手下 ----
-	cat = {name = "夜市野貓", art = "🐈", cost = 1, type = "minion", atk = 1, hp = 1, kw = ["charge"]},
-	oyster = {name = "蚵仔小兵", art = "🦪", cost = 1, type = "minion", atk = 1, hp = 3},
-	fish = {name = "撈金魚小弟", art = "🐟", cost = 2, type = "minion", atk = 1, hp = 2,
+	cat = {name = "夜市野貓", art = "🐈", rar = 0, cost = 1, type = "minion", atk = 1, hp = 1, kw = ["charge"]},
+	oyster = {name = "蚵仔小兵", art = "🦪", rar = 0, cost = 1, type = "minion", atk = 1, hp = 3},
+	fish = {name = "撈金魚小弟", art = "🐟", rar = 0, cost = 2, type = "minion", atk = 1, hp = 2,
 		text = "【登場】抽一張牌。", battlecry = {op = "draw", n = 1}},
-	egg = {name = "滷蛋衛兵", art = "🥚", cost = 2, type = "minion", atk = 1, hp = 4, kw = ["taunt"]},
-	corn = {name = "烤玉米戰士", art = "🌽", cost = 2, type = "minion", atk = 3, hp = 2},
-	bomb = {name = "地瓜球炸彈", art = "🍠", cost = 2, type = "minion", atk = 2, hp = 1,
+	egg = {name = "滷蛋衛兵", art = "🥚", rar = 0, cost = 2, type = "minion", atk = 1, hp = 4, kw = ["taunt"]},
+	corn = {name = "烤玉米戰士", art = "🌽", rar = 0, cost = 2, type = "minion", atk = 3, hp = 2},
+	bomb = {name = "地瓜球炸彈", art = "🍠", rar = 1, cost = 2, type = "minion", atk = 2, hp = 1,
 		text = "【收攤】對一個隨機敵人造成 2 點傷害。", deathrattle = {op = "damage_random_enemy", n = 2}},
-	dumpling = {name = "鍋貼兄弟", art = "🥟", cost = 3, type = "minion", atk = 2, hp = 3,
+	dumpling = {name = "鍋貼兄弟", art = "🥟", rar = 0, cost = 3, type = "minion", atk = 2, hp = 3,
 		text = "【登場】召喚一個 1/1 的鍋貼小弟。", battlecry = {op = "summon", id = "lil", count = 1}},
-	sausage = {name = "香腸伯", art = "🌭", cost = 3, type = "minion", atk = 3, hp = 2,
+	sausage = {name = "香腸伯", art = "🌭", rar = 1, cost = 3, type = "minion", atk = 3, hp = 2,
 		text = "【登場】造成 1 點傷害。", target = "any", ai = {kind = "damage", n = 1},
 		battlecry = {op = "damage_target", n = 1}},
-	teppan = {name = "鐵板燒師傅", art = "🥘", cost = 3, type = "minion", atk = 2, hp = 4,
+	teppan = {name = "鐵板燒師傅", art = "🥘", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4,
 		text = "【打烊】對敵方英雄造成 1 點傷害。", end_turn = {op = "damage_enemy_hero", n = 1}},
-	stick = {name = "糖葫蘆刺客", art = "🍡", cost = 3, type = "minion", atk = 3, hp = 1, kw = ["charge"]},
-	mochi = {name = "麻糬力士", art = "🍙", cost = 4, type = "minion", atk = 4, hp = 5},
-	ring = {name = "套圈圈老闆", art = "🎯", cost = 4, type = "minion", atk = 3, hp = 5, kw = ["taunt"]},
-	guard = {name = "夜市管理員", art = "👮", cost = 5, type = "minion", atk = 3, hp = 3,
+	stick = {name = "糖葫蘆刺客", art = "🍡", rar = 0, cost = 3, type = "minion", atk = 3, hp = 1, kw = ["charge"]},
+	mochi = {name = "麻糬力士", art = "🍙", rar = 0, cost = 4, type = "minion", atk = 4, hp = 5},
+	ring = {name = "套圈圈老闆", art = "🎯", rar = 1, cost = 4, type = "minion", atk = 3, hp = 5, kw = ["taunt"]},
+	guard = {name = "夜市管理員", art = "👮", rar = 2, cost = 5, type = "minion", atk = 3, hp = 3,
 		text = "【登場】你的其他手下 +1/+1。", battlecry = {op = "buff_others", a = 1, h = 1}},
-	omelet = {name = "蚵仔煎盾衛", art = "🍳", cost = 5, type = "minion", atk = 4, hp = 4, kw = ["taunt", "shield"]},
-	steak = {name = "牛排大胃王", art = "🥩", cost = 6, type = "minion", atk = 6, hp = 7},
-	bao = {name = "巨無霸割包", art = "🍔", cost = 7, type = "minion", atk = 6, hp = 8, kw = ["taunt"]},
-	dragon = {name = "舞龍舞獅", art = "🐲", cost = 8, type = "minion", atk = 7, hp = 7,
+	omelet = {name = "蚵仔煎盾衛", art = "🍳", rar = 2, cost = 5, type = "minion", atk = 4, hp = 4, kw = ["taunt", "shield"]},
+	steak = {name = "牛排大胃王", art = "🥩", rar = 1, cost = 6, type = "minion", atk = 6, hp = 7},
+	bao = {name = "巨無霸割包", art = "🍔", rar = 2, cost = 7, type = "minion", atk = 6, hp = 8, kw = ["taunt"]},
+	dragon = {name = "舞龍舞獅", art = "🐲", rar = 3, cost = 8, type = "minion", atk = 7, hp = 7,
 		text = "【登場】對所有敵方手下造成 2 點傷害。", battlecry = {op = "damage_enemy_minions", n = 2}},
 
+	stinky = {name = "臭豆腐小兵", art = "🧈", rar = 0, cost = 2, type = "minion", atk = 2, hp = 3},
+	eggcake = {name = "雞蛋糕寶寶", art = "🧁", rar = 0, cost = 1, type = "minion", atk = 2, hp = 1},
+	ramune = {name = "彈珠汽水槍手", art = "🍾", rar = 0, cost = 3, type = "minion", atk = 2, hp = 2,
+		text = "【登場】對一個隨機敵人造成 2 點傷害。", battlecry = {op = "damage_random_enemy", n = 2}},
+	lottery = {name = "抽獎機", art = "🎰", rar = 1, cost = 3, type = "minion", atk = 0, hp = 4,
+		text = "【打烊】抽一張牌。", end_turn = {op = "draw", n = 1}},
+	squid = {name = "烤魷魚船長", art = "🦑", rar = 2, cost = 5, type = "minion", atk = 5, hp = 4, kw = ["charge"]},
+	elder = {name = "臭豆腐長老", art = "🧙", rar = 3, cost = 6, type = "minion", atk = 4, hp = 6, kw = ["taunt"],
+		text = "【打烊】對所有敵人造成 1 點傷害。", end_turn = {op = "damage_all_enemies", n = 1}},
+	fortune = {name = "財神爺", art = "🤑", rar = 4, cost = 7, type = "minion", atk = 5, hp = 7,
+		text = "【登場】你的銅板上限變成 10，並抽 2 張牌。", battlecry = [{op = "max_coins", n = 10}, {op = "draw", n = 2}]},
+
 	# ---- 中立法術 ----
-	bigger = {name = "加大份量", art = "🍚", cost = 2, type = "spell", text = "使一個手下 +2/+2。",
+	bigger = {name = "加大份量", art = "🍚", rar = 0, cost = 2, type = "spell", text = "使一個手下 +2/+2。",
 		target = "minion", ai = {kind = "buff"}, play = {op = "buff_target", a = 2, h = 2}},
-	sample = {name = "試吃大會", art = "🍢", cost = 3, type = "spell", text = "抽 2 張牌。",
+	sample = {name = "試吃大會", art = "🍢", rar = 1, cost = 3, type = "spell", text = "抽 2 張牌。",
 		play = {op = "draw", n = 2}},
-	sale = {name = "跳樓大拍賣", art = "📢", cost = 4, type = "spell", text = "對所有敵方手下造成 2 點傷害。",
+	sale = {name = "跳樓大拍賣", art = "📢", rar = 2, cost = 4, type = "spell", text = "對所有敵方手下造成 2 點傷害。",
 		ai_cond = "enemy_min2", play = {op = "damage_enemy_minions", n = 2, spell = true}},
-	takeout = {name = "打包帶走", art = "🥡", cost = 5, type = "spell", text = "消滅一個手下。",
+	takeout = {name = "打包帶走", art = "🥡", rar = 2, cost = 5, type = "spell", text = "消滅一個手下。",
 		target = "minion", ai = {kind = "destroy"}, play = {op = "destroy_target"}},
 
+	fireworks = {name = "夜市煙火秀", art = "🎆", rar = 3, cost = 7, type = "spell", text = "對所有手下造成 4 點傷害。",
+		ai_cond = "fireworks", play = {op = "damage_all_minions", n = 4, spell = true}},
+
 	# ---- 雞排阿伯 ----
-	pepper = {name = "撒胡椒", art = "🧂", cost = 1, type = "spell", cls = "chicken", text = "造成 2 點傷害。",
+	pepper = {name = "撒胡椒", art = "🧂", rar = 0, cost = 1, type = "spell", cls = "chicken", text = "造成 2 點傷害。",
 		target = "any", ai = {kind = "damage", n = 2, spell = true}, play = {op = "damage_target", n = 2, spell = true}},
-	apprentice = {name = "雞排學徒", art = "🐣", cost = 2, type = "minion", atk = 2, hp = 2, cls = "chicken",
+	apprentice = {name = "雞排學徒", art = "🐣", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "chicken",
 		text = "【重口味】你的法術傷害 +1。", spell_power = 1},
-	cutlet = {name = "爆漿雞排", art = "🍗", cost = 4, type = "spell", cls = "chicken", text = "造成 5 點傷害。",
+	cutlet = {name = "爆漿雞排", art = "🍗", rar = 1, cost = 4, type = "spell", cls = "chicken", text = "造成 5 點傷害。",
 		target = "any", ai = {kind = "damage", n = 5, spell = true}, play = {op = "damage_target", n = 5, spell = true}},
-	chili = {name = "噴火辣椒王", art = "🌶", cost = 5, type = "minion", atk = 4, hp = 4, cls = "chicken",
+	chili = {name = "噴火辣椒王", art = "🌶", rar = 1, cost = 5, type = "minion", atk = 4, hp = 4, cls = "chicken",
 		text = "【登場】造成 3 點傷害。", target = "any", ai = {kind = "damage", n = 3},
 		battlecry = {op = "damage_target", n = 3}},
-	fryer = {name = "油鍋大爆炸", art = "💥", cost = 6, type = "spell", cls = "chicken", text = "對所有敵人造成 3 點傷害。",
+	fryer = {name = "油鍋大爆炸", art = "💥", rar = 2, cost = 6, type = "spell", cls = "chicken", text = "對所有敵人造成 3 點傷害。",
 		ai_cond = "fryer", play = {op = "damage_all_enemies", n = 3, spell = true}},
 
+	nugget = {name = "香雞塊小隊", art = "🍗", rar = 1, cost = 3, type = "minion", atk = 3, hp = 3, cls = "chicken",
+		text = "【登場】對敵方英雄造成 2 點傷害。", battlecry = {op = "damage_enemy_hero", n = 2}},
+	sparks = {name = "油花四濺", art = "✨", rar = 2, cost = 2, type = "spell", cls = "chicken", text = "隨機對敵人造成 1 點傷害，共 4 次。",
+		play = {op = "damage_random_enemy", n = 1, times = 4, spell = true}},
+	master = {name = "鹹酥雞大師", art = "👨‍🍳", rar = 3, cost = 5, type = "minion", atk = 4, hp = 5, cls = "chicken",
+		text = "【重口味】你的法術傷害 +2。", spell_power = 2},
+	inferno = {name = "地獄辣雞排王", art = "👹", rar = 4, cost = 8, type = "minion", atk = 7, hp = 7, cls = "chicken",
+		text = "【登場】對所有敵人造成 3 點傷害。", battlecry = {op = "damage_all_enemies", n = 3}},
+
 	# ---- 珍奶女王 ----
-	shaker = {name = "搖搖杯店員", art = "🥤", cost = 2, type = "minion", atk = 2, hp = 2, cls = "boba",
+	shaker = {name = "搖搖杯店員", art = "🥤", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "boba",
 		text = "【登場】召喚一顆 1/1 的珍珠。", battlecry = {op = "summon", id = "pearl", count = 1}},
-	army = {name = "珍珠大軍", art = "🧋", cost = 3, type = "spell", cls = "boba", text = "召喚三顆 1/1 的珍珠。",
+	army = {name = "珍珠大軍", art = "🧋", rar = 1, cost = 3, type = "spell", cls = "boba", text = "召喚三顆 1/1 的珍珠。",
 		ai_cond = "board_room", play = {op = "summon", id = "pearl", count = 3}},
-	sugar = {name = "全糖加持", art = "🍬", cost = 3, type = "spell", cls = "boba", text = "你的所有手下 +1/+1。",
+	sugar = {name = "全糖加持", art = "🍬", rar = 1, cost = 3, type = "spell", cls = "boba", text = "你的所有手下 +1/+1。",
 		ai_cond = "own_min2", play = {op = "buff_all", a = 1, h = 1}},
-	bouncer = {name = "波霸保鑣", art = "😎", cost = 3, type = "minion", atk = 2, hp = 5, cls = "boba", kw = ["taunt"]},
-	giant = {name = "黑糖巨人", art = "🗿", cost = 6, type = "minion", atk = 4, hp = 4, cls = "boba",
+	bouncer = {name = "波霸保鑣", art = "😎", rar = 0, cost = 3, type = "minion", atk = 2, hp = 5, cls = "boba", kw = ["taunt"]},
+	giant = {name = "黑糖巨人", art = "🗿", rar = 2, cost = 6, type = "minion", atk = 4, hp = 4, cls = "boba",
 		text = "【登場】你每有一個其他手下，就 +1/+1。", battlecry = {op = "buff_self_per_other"}},
 
+	coconut = {name = "椰果小妹", art = "🧊", rar = 1, cost = 1, type = "minion", atk = 1, hp = 2, cls = "boba",
+		text = "【登場】使一個友方手下 +1/+1。", target = "friendly_minion", ai = {kind = "buff"},
+		battlecry = {op = "buff_target", a = 1, h = 1}},
+	robot = {name = "手搖杯機器人", art = "🤖", rar = 2, cost = 4, type = "minion", atk = 3, hp = 4, cls = "boba",
+		text = "【打烊】召喚一顆 1/1 的珍珠。", end_turn = {op = "summon", id = "pearl", count = 1}},
+	general = {name = "珍珠將軍", art = "🎖", rar = 3, cost = 5, type = "minion", atk = 4, hp = 4, cls = "boba",
+		text = "【登場】你的其他手下 +2/+2。", ai_cond = "own_min2", battlecry = {op = "buff_others", a = 2, h = 2}},
+	flood = {name = "千珠齊發", art = "🌊", rar = 4, cost = 8, type = "spell", cls = "boba", text = "召喚珍珠直到場上放滿，然後你的所有手下 +2/+2。",
+		play = [{op = "summon", id = "pearl", count = 7}, {op = "buff_all", a = 2, h = 2}]},
+
 	# ---- 豆花阿嬤 ----
-	grandkid = {name = "粉圓孫子", art = "👶", cost = 2, type = "minion", atk = 2, hp = 3, cls = "tofu",
+	grandkid = {name = "粉圓孫子", art = "👶", rar = 0, cost = 2, type = "minion", atk = 2, hp = 3, cls = "tofu",
 		text = "【打烊】你的英雄回復 2 點生命。", end_turn = {op = "heal_hero", n = 2}},
-	douhua = {name = "愛心豆花", art = "🍮", cost = 2, type = "spell", cls = "tofu", text = "回復 5 點生命，並抽一張牌。",
+	douhua = {name = "愛心豆花", art = "🍮", rar = 0, cost = 2, type = "spell", cls = "tofu", text = "回復 5 點生命，並抽一張牌。",
 		target = "any", ai = {kind = "heal", n = 5}, play = [{op = "heal_target", n = 5}, {op = "draw", n = 1}]},
-	nag = {name = "阿嬤碎碎念", art = "💬", cost = 2, type = "spell", cls = "tofu", text = "把一個手下的攻擊力變成 1。",
+	nag = {name = "阿嬤碎碎念", art = "💬", rar = 1, cost = 2, type = "spell", cls = "tofu", text = "把一個手下的攻擊力變成 1。",
 		target = "minion", ai = {kind = "debuff"}, play = {op = "set_atk_target", n = 1}},
-	ginger = {name = "薑汁護衛", art = "🍵", cost = 4, type = "minion", atk = 3, hp = 6, cls = "tofu", kw = ["taunt"],
+	ginger = {name = "薑汁護衛", art = "🍵", rar = 1, cost = 4, type = "minion", atk = 3, hp = 6, cls = "tofu", kw = ["taunt"],
 		text = "【登場】你的英雄回復 3 點生命。", battlecry = {op = "heal_hero", n = 3}},
-	cane = {name = "阿嬤的藤條", art = "🎋", cost = 5, type = "spell", cls = "tofu", text = "消滅所有攻擊力 4 以上的手下。",
+	cane = {name = "阿嬤的藤條", art = "🎋", rar = 2, cost = 5, type = "spell", cls = "tofu", text = "消滅所有攻擊力 4 以上的手下。",
 		ai_cond = "cane", play = {op = "destroy_atk_ge", n = 4}},
+	redbean = {name = "紅豆湯圓", art = "🍡", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4, cls = "tofu", kw = ["taunt"],
+		text = "【收攤】你的英雄回復 3 點生命。", deathrattle = {op = "heal_hero", n = 3}},
+	jelly = {name = "仙草凍結界", art = "🛡", rar = 2, cost = 3, type = "spell", cls = "tofu", text = "你的所有手下獲得【鍋蓋】。",
+		ai_cond = "own_min2", play = {op = "give_shield_all"}},
+	protector = {name = "粉圓大護法", art = "💂", rar = 3, cost = 6, type = "minion", atk = 4, hp = 8, cls = "tofu", kw = ["taunt"],
+		text = "【登場】你的英雄回復 6 點生命。", battlecry = {op = "heal_hero", n = 6}},
+	sage = {name = "豆花宗師", art = "🧓", rar = 4, cost = 8, type = "minion", atk = 5, hp = 10, cls = "tofu", kw = ["taunt", "shield"],
+		text = "【打烊】你的英雄回復 4 點生命。", end_turn = {op = "heal_hero", n = 4}},
 }
 
 const HEROES := {
@@ -108,7 +160,9 @@ const HEROES := {
 			ai = {kind = "damage", n = 1}, eff = {op = "damage_target", n = 1}},
 		deck = [["pepper", 2], ["apprentice", 2], ["cutlet", 2], ["chili", 2], ["fryer", 2],
 			["cat", 2], ["corn", 2], ["bomb", 2], ["fish", 2], ["sausage", 2], ["stick", 2],
-			["mochi", 2], ["teppan", 2], ["steak", 2], ["ring", 1], ["dragon", 1]],
+			["mochi", 2], ["teppan", 2], ["steak", 1], ["master", 1], ["inferno", 1], ["dragon", 1]],
+		starter = ["pepper", "apprentice", "cutlet", "chili", "cat", "corn", "fish", "stick", "bomb", "sausage",
+			"mochi", "teppan", "steak", "egg", "dumpling"],
 	},
 	boba = {
 		name = "珍奶女王", art = "👸", style = "鋪場型：用滿場的珍珠配上強化淹沒對手。",
@@ -116,7 +170,9 @@ const HEROES := {
 			eff = {op = "summon", id = "pearl", count = 1}},
 		deck = [["shaker", 2], ["army", 2], ["sugar", 2], ["bouncer", 2], ["giant", 2],
 			["oyster", 2], ["cat", 2], ["egg", 2], ["dumpling", 2], ["bigger", 2], ["guard", 2],
-			["ring", 2], ["fish", 2], ["omelet", 2], ["bao", 1], ["dragon", 1]],
+			["ring", 2], ["fish", 2], ["omelet", 1], ["robot", 1], ["general", 1], ["dragon", 1]],
+		starter = ["shaker", "bouncer", "army", "sugar", "oyster", "cat", "egg", "dumpling", "bigger", "fish",
+			"ring", "mochi", "corn", "stick", "steak"],
 	},
 	tofu = {
 		name = "豆花阿嬤", art = "👵", style = "續戰型：靠回血、擋路和清場把比賽拖到後期。",
@@ -124,14 +180,61 @@ const HEROES := {
 			ai = {kind = "heal", n = 2}, eff = {op = "heal_target", n = 2}},
 		deck = [["grandkid", 2], ["douhua", 2], ["nag", 2], ["ginger", 2], ["cane", 2],
 			["egg", 2], ["fish", 2], ["sausage", 2], ["sample", 2], ["sale", 2], ["ring", 2],
-			["takeout", 2], ["omelet", 2], ["steak", 2], ["bao", 1], ["dragon", 1]],
+			["takeout", 2], ["omelet", 2], ["steak", 1], ["protector", 1], ["sage", 1], ["dragon", 1]],
+		starter = ["grandkid", "douhua", "nag", "ginger", "egg", "fish", "sausage", "sample", "ring", "oyster",
+			"mochi", "steak", "teppan", "bomb", "bigger"],
 	},
 }
 
 
+## 電腦對手用的牌組。
 static func deck_of(hero_id: String) -> Array:
 	var out: Array = []
 	for e in HEROES[hero_id].deck:
 		for i in e[1]:
 			out.append(e[0])
 	return out
+
+
+## 新玩家的基本牌組（每張 2 張）。
+static func starter_of(hero_id: String) -> Array:
+	var out: Array = []
+	for id in HEROES[hero_id].starter:
+		out.append(id)
+		out.append(id)
+	return out
+
+
+## 可以收藏的卡（不含衍生物）。group："neutral"＝共用，或攤販 id；留空＝全部。依費用、名字排序。
+static func pool(group: String = "") -> Array:
+	var out: Array = []
+	for id in CARDS:
+		var d: Dictionary = CARDS[id]
+		if d.has("rar") and (group == "" or d.get("cls", "neutral") == group):
+			out.append(str(id))
+	out.sort_custom(func(a: String, b: String) -> bool:
+		var da: Dictionary = CARDS[a]
+		var db: Dictionary = CARDS[b]
+		if da.cost != db.cost:
+			return da.cost < db.cost
+		if da.rar != db.rar:
+			return da.rar < db.rar
+		return a < b)
+	return out
+
+
+static func rar_of(id: String) -> int:
+	return CARDS[id].get("rar", 0)
+
+
+## 一副牌組裡，這張卡最多能放幾張。
+static func limit_of(id: String) -> int:
+	return RARITY[rar_of(id)].limit
+
+
+## 這位攤販能不能用這張卡（共用卡大家都能用，專用卡只有指定的攤販能用）。
+static func usable(id: String, hero_id: String) -> bool:
+	if not CARDS.has(id) or not CARDS[id].has("rar"):
+		return false
+	var cls: String = CARDS[id].get("cls", "neutral")
+	return cls == "neutral" or cls == hero_id

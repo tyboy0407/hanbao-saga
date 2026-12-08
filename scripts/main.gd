@@ -38,6 +38,18 @@ const MAX_BOARD := 7
 const MAX_HAND := 10
 const MAX_COINS := 10
 
+const SAVE_PATH := "user://save.json"
+const START_COINS := 1000                              # 新玩家的金幣
+const PACK_COST := 500                                 # 一包卡的價錢
+const PACK_SIZE := 6                                   # 一包幾張
+const SOLO_REWARD := {win = 100, lose = 20, draw = 50}  # 電腦對戰的獎金
+const STAKE_MIN := 100                                 # 連線對戰押注的範圍
+const STAKE_MAX := 500
+const MONEY := Color("ffd23f")
+const GRID_K := 0.9                                    # 收藏格子裡卡片的縮放
+const GRID_DX := 130.0
+const GRID_DY := 196.0
+
 var G: Dictionary = {}
 var busy := false
 var sel: Dictionary = {}      # {type: card|minion|power|drag, uid, targets: Array 或 null}
@@ -117,6 +129,21 @@ var hold_token := 0
 var hold_shown := false
 var debug_input := false      # 網址加上 ?debug=1 時，把觸控／滑鼠事件印到瀏覽器主控台
 
+# ---- 玩家資料與選單 ----
+var prof: Dictionary = {}     # {coins 金幣, cards {卡片: 張數}, decks {攤販: [卡片…]}, hero 出戰攤販}
+var save_enabled := true      # 開發用的測試模式不讀寫存檔
+var stake_paid := 0           # 這一局已經付出去的押注
+var settled := true           # 這一局的金幣結算過了沒
+var result_note := ""         # 結算說明，顯示在結束畫面
+var menu_note := ""           # 回主選單時要顯示一次的訊息
+var screen := "menu"          # 目前在哪個選單畫面
+var edit_hero := ""           # 正在編誰的牌組
+var grid_tab := "neutral"     # 收藏格子顯示哪一類："neutral"＝共用，或攤販代號
+var grid_page := 0
+var cell_press: Dictionary = {}
+var last_pack: Array = []
+var toast_lbl: Label
+
 
 # ============================================================ 啟動
 
@@ -130,6 +157,8 @@ func _ready() -> void:
 	net.opened.connect(_on_net_opened)
 	net.closed.connect(_on_net_closed)
 	net.message.connect(_on_net_message)
+	save_enabled = OS.get_cmdline_user_args().is_empty()   # 帶測試參數啟動時，用全新的資料、不動到玩家的存檔
+	load_profile()
 	if OS.has_feature("web"):
 		var q = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('room') || ''")
 		if q is String and q.length() == 6 and q.is_valid_int():
@@ -424,63 +453,719 @@ func build_stage() -> void:
 	mull_layer = overlay()
 	over_layer = overlay()
 	lobby_layer = overlay()
+	stage.move_child(preview, -1)   # 放大的卡面要蓋在選單上面
 
 	rotate_lbl = label(self, Rect2(0, 0, 100, 100), "請把手機轉成橫向\n畫面會比較大", 80, PICK, true)
 	rotate_lbl.visible = false
 
 
-func render_start() -> void:
+# ============================================================ 玩家資料：金幣、收藏、牌組
+
+func new_profile() -> Dictionary:
+	var cards := {}
+	var decks := {}
+	for hid in DB.HEROES:
+		decks[hid] = DB.starter_of(hid)
+		for id in DB.HEROES[hid].starter:
+			cards[id] = 2
+	return {coins = START_COINS, cards = cards, decks = decks, hero = str(DB.HEROES.keys()[0])}
+
+
+## 讀存檔。存檔壞掉或缺東西時，用新玩家的資料補上，不會讓遊戲開不起來。
+func load_profile() -> void:
+	prof = new_profile()
+	if save_enabled and FileAccess.file_exists(SAVE_PATH):
+		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
+		var data = JSON.parse_string(f.get_as_text()) if f != null else null
+		if data is Dictionary:
+			var coins = data.get("coins")
+			if coins is float or coins is int:
+				prof.coins = maxi(0, int(coins))
+			var cards = data.get("cards")
+			if cards is Dictionary:
+				for id in cards:
+					var n = cards[id]
+					if DB.CARDS.has(id) and DB.CARDS[id].has("rar") and (n is float or n is int):
+						prof.cards[id] = maxi(owned(id), clampi(int(n), 0, DB.limit_of(id)))
+			var decks = data.get("decks")
+			if decks is Dictionary:
+				for hid in DB.HEROES:
+					if decks.get(hid) is Array:
+						prof.decks[hid] = clean_deck(hid, decks[hid])
+			var h := str(data.get("hero", ""))
+			if DB.HEROES.has(h):
+				prof.hero = h
+	my_hero = prof.hero
+
+
+func save_profile() -> void:
+	prof.hero = my_hero
+	if not save_enabled:
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(prof))
+		f.close()
+
+
+func owned(id: String) -> int:
+	return int(prof.cards.get(id, 0))
+
+
+## 把一串卡片整理成合法的牌組：只留這位攤販能用、沒超過張數上限的卡。
+## need_owned：還要是自己擁有的（檢查對手送來的牌組時不查這項，因為看不到對方的收藏）。
+func clean_deck(hid: String, arr: Array, need_owned: bool = true) -> Array:
+	var out: Array = []
+	var cnt := {}
+	for x in arr:
+		var id := str(x)
+		if out.size() >= DB.DECK_SIZE or not DB.usable(id, hid):
+			continue
+		var cap: int = DB.limit_of(id)
+		if need_owned:
+			cap = mini(cap, owned(id))
+		if cnt.get(id, 0) < cap:
+			cnt[id] = cnt.get(id, 0) + 1
+			out.append(id)
+	return out
+
+
+func deck_ready(hid: String) -> bool:
+	return prof.decks[hid].size() == DB.DECK_SIZE
+
+
+func need_deck_msg() -> String:
+	return "「%s」的牌組還沒排滿 %d 張，先補齊才能出戰。" % [DB.HEROES[my_hero].name, DB.DECK_SIZE]
+
+
+func add_coins(n: int) -> void:
+	prof.coins = maxi(0, prof.coins + n)
+	save_profile()
+
+
+func money(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+
+# ---- 抽卡 ----
+
+func roll_rarity(min_rar: int = 0) -> int:
+	var total := 0
+	for r in range(min_rar, DB.RARITY.size()):
+		total += DB.RARITY[r].rate
+	var x := randi() % total
+	for r in range(min_rar, DB.RARITY.size()):
+		x -= DB.RARITY[r].rate
+		if x < 0:
+			return r
+	return min_rar
+
+
+## 抽一包：先照機率決定每張的稀有度，再從那個稀有度裡挑一張還沒收滿的卡。
+## 那個稀有度全部收滿了，才會抽到重複的卡，並自動換成金幣。整包都是普通卡時，最後一張保底稀有以上。
+## 回傳 [{id, rar, new, dust}]；金幣不夠時回傳空陣列。
+func open_pack() -> Array:
+	if prof.coins < PACK_COST:
+		return []
+	prof.coins -= PACK_COST
+	var by_rar: Array = [[], [], [], [], []]
+	for id in DB.pool():
+		by_rar[DB.rar_of(id)].append(id)
+	var out: Array = []
+	var best := 0
+	for i in PACK_SIZE:
+		var r := roll_rarity(1 if (i == PACK_SIZE - 1 and best == 0) else 0)
+		best = maxi(best, r)
+		var bag: Array = by_rar[r].filter(func(c: String) -> bool: return owned(c) < DB.limit_of(c))
+		if bag.is_empty():
+			bag = by_rar[r]
+		var pick: String = bag.pick_random()
+		var have := owned(pick)
+		var e := {id = pick, rar = r, new = have == 0, dust = 0}
+		if have >= DB.limit_of(pick):
+			e.dust = DB.RARITY[r].dust
+			prof.coins += e.dust
+		else:
+			prof.cards[pick] = have + 1
+		out.append(e)
+	last_pack = out
+	save_profile()
+	return out
+
+
+# ---- 對戰獎金與押注 ----
+
+func pay_stake(n: int) -> void:
+	stake_paid = clampi(n, 0, prof.coins)
+	prof.coins -= stake_paid
+	save_profile()
+
+
+## 分出勝負時結算一次。電腦對戰：發獎金；連線對戰：贏家拿走雙方的押注，平手各自拿回。
+func settle_game() -> void:
+	if settled or G.is_empty() or G.over == "":
+		return
+	settled = true
+	var gain := 0
+	if net_mode == "":
+		gain = SOLO_REWARD[G.over]
+		result_note = "獲得 %d 金幣" % gain
+	else:
+		var st: int = int(G.get("stake", 0))
+		if st <= 0:
+			result_note = "友誼賽，沒有押注"
+		elif G.over == "win":
+			gain = stake_paid + st
+			result_note = "贏得押注 %d 金幣" % gain
+		elif G.over == "draw":
+			gain = stake_paid
+			result_note = "平手，押注 %d 金幣退還" % gain
+		else:
+			result_note = "輸掉押注 %d 金幣" % stake_paid
+	stake_paid = 0
+	add_coins(gain)
+
+
+## 連線對戰沒打完就結束。how："refund" 退還｜"win" 對手認輸、押注全拿｜"lose" 自己離開、押注沒收。
+func settle_abort(how: String) -> String:
+	if settled or G.is_empty() or net_mode == "":
+		settled = true
+		return ""
+	settled = true
+	var st: int = int(G.get("stake", 0))
+	var paid := stake_paid
+	stake_paid = 0
+	if st <= 0 or paid <= 0:
+		return ""
+	match how:
+		"refund":
+			add_coins(paid)
+			return "押注 %d 金幣已退還。" % paid
+		"win":
+			add_coins(paid + st)
+			return "對手認輸，你贏得押注 %d 金幣！" % (paid + st)
+	return "你中途離開，輸掉押注 %d 金幣。" % paid
+
+
+# ============================================================ 主選單與夜市
+
+func refresh_screen() -> void:
+	match screen:
+		"online":
+			render_online()
+		"prep":
+			render_prep()
+		"editor":
+			render_editor()
+		"shop":
+			render_shop()
+		"album":
+			render_album()
+		_:
+			render_menu()
+
+
+## 每個選單畫面的共同開頭：清空、標題、金幣、返回鈕。
+func screen_begin(id: String, title: String, back: Callable = Callable(), back_text: String = "返回") -> void:
+	screen = id
 	clear_keep_bg(start_layer)
-	var t := label(start_layer, Rect2(0, 18, W, 104), "憨包戰紀", 80, PICK, true)
+	hide_preview()
+	lobby_layer.visible = false
+	start_layer.visible = true
+	if title != "":
+		var t := label(start_layer, Rect2(0, 10, W, 58), title, 40, PICK, true)
+		t.add_theme_constant_override("outline_size", 12)
+		t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
+	coin_chip(start_layer, Vector2(1064, 18))
+	if back.is_valid():
+		style_button(mk_button(start_layer, Rect2(20, 16, 120, 46), back_text, 19, back), Color("c9c2dd"))
+
+
+func coin_chip(parent: Node, pos: Vector2) -> void:
+	panel(parent, Rect2(pos, Vector2(196, 42)), sb(Color(0, 0, 0, 0.45), Color(GOLD, 0.6), 2, 21))
+	badge(parent, pos + Vector2(22, 21), 14, "金", MONEY, Color.WHITE, 15)
+	label(parent, Rect2(pos + Vector2(40, 0), Vector2(148, 42)), "%s 金幣" % money(prof.coins), 19, MONEY, true)
+
+
+## 稀有度的菱形小寶石。
+func gem(parent: Node, center: Vector2, r: float, rar: int) -> Panel:
+	var rc := Color(DB.RARITY[rar].color)
+	var shiny := rar >= 3
+	var g := panel(parent, Rect2(center - Vector2(r, r), Vector2(r, r) * 2),
+		sb(rc, INK, maxi(1, roundi(r * 0.3)), roundi(r * 0.35), Color(rc, 0.85) if shiny else NO_COLOR, roundi(r * 0.9) if shiny else 0))
+	g.pivot_offset = Vector2(r, r)
+	g.rotation = PI / 4
+	return g
+
+
+func toast(text: String) -> void:
+	if toast_lbl != null and is_instance_valid(toast_lbl):
+		toast_lbl.queue_free()
+	toast_lbl = label(start_layer, Rect2(290, 330, 700, 46), text, 18, CREAM, true)
+	toast_lbl.add_theme_stylebox_override("normal", sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 2, 12))
+	var tw := toast_lbl.create_tween()
+	tw.tween_interval(1.4)
+	tw.tween_property(toast_lbl, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(toast_lbl.queue_free)
+
+
+func render_menu() -> void:
+	screen_begin("menu", "")
+	var t := label(start_layer, Rect2(0, 14, W, 100), "憨包戰紀", 76, PICK, true)
 	t.add_theme_constant_override("outline_size", 20)
 	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
-	label(start_layer, Rect2(0, 122, W, 26), "夜市擂台卡牌對戰 · 雛型 v0.2", 17, Color("d8cfee"))
-	label(start_layer, Rect2(0, 158, W, 28), "先選一位攤主", 19, CREAM, true)
-	var ids: Array = DB.HEROES.keys()
-	for i in ids.size():
-		var hid: String = ids[i]
-		var h: Dictionary = DB.HEROES[hid]
-		var picked := hid == my_hero
-		var card := plain(start_layer, Rect2(190.0 + i * 320.0, 196, 260, 330), Control.MOUSE_FILTER_STOP)
-		var normal_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color(0, 0, 0, 0.5), 20 if picked else 8)
-		var hover_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color.WHITE, 20 if picked else 14)
-		var body := panel(card, Rect2(0, 0, 260, 330), normal_style)
-		if not picked:
-			body.modulate = Color(0.8, 0.8, 0.85)
-		else:
-			label(card, Rect2(170, -14, 100, 28), "已選", 15, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 3, 12))
-		panel(card, Rect2(76, 12, 108, 108), sb(Color(DB.CLS_COLOR[hid]), INK, 4, 18))
-		art_node(card, Rect2(82, 18, 96, 96), "hero_" + hid, h.art, 58)
-		label(card, Rect2(0, 122, 260, 32), h.name, 24, INK, true)
-		wrap_label(card, Rect2(22, 154, 216, 50), h.style, 13, INK)
-		panel(card, Rect2(22, 208, 216, 2), sb(Color(INK, 0.25)))
-		label(card, Rect2(0, 214, 260, 22), "英雄能力（%d 銅板）" % h.power.cost, 13, Color("8a5a2a"), true)
-		var pname: String = h.power.name
-		var px := (260.0 - (38.0 + pname.length() * 21.0)) / 2
-		art_node(card, Rect2(px, 236, 32, 32), h.power.get("img", ""), h.power.art, 20)
-		label(card, Rect2(px + 38, 238, 140, 30), pname, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-		wrap_label(card, Rect2(22, 272, 216, 44), h.power.text, 13, INK)
-		card.mouse_entered.connect(func() -> void: body.add_theme_stylebox_override("panel", hover_style))
-		card.mouse_exited.connect(func() -> void: body.add_theme_stylebox_override("panel", normal_style))
-		card.gui_input.connect(func(ev: InputEvent) -> void:
-			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and my_hero != hid:
-				my_hero = hid
-				render_start.call_deferred())
-	mk_button(start_layer, Rect2(250, 546, 240, 58), "單人對電腦", 22, start_solo)
-	var hb := mk_button(start_layer, Rect2(520, 546, 240, 58), "建立房間", 22, host_room)
-	var jb := mk_button(start_layer, Rect2(790, 546, 240, 58), "加入房間", 22, open_join)
-	style_button(hb, Color("7bd0ff"))
-	style_button(jb, Color("7bd0ff"))
+	label(start_layer, Rect2(0, 112, W, 26), "夜市擂台卡牌對戰 · 雛型 v0.3", 17, Color("d8cfee"))
+	var items := [
+		["電腦對戰", "和電腦切磋：贏了領 %d 金幣，輸了也有 %d 金幣" % [SOLO_REWARD.win, SOLO_REWARD.lose], COIN, start_solo],
+		["連線對戰", "開房間和朋友對打，押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), render_online],
+		["夜市備攤", "選擇出戰攤販，編排 %d 張牌組" % DB.DECK_SIZE, Color("9be38a"), render_prep],
+		["夜市服務處", "花 %d 金幣抽卡包，一包 %d 張" % [PACK_COST, PACK_SIZE], Color("ffb3d1"), render_shop],
+	]
+	for i in items.size():
+		var it: Array = items[i]
+		var b := mk_button(start_layer, Rect2(400, 160.0 + i * 98.0, 480, 84), "", 20, it[3])
+		style_button(b, it[2])
+		label(b, Rect2(0, 8, 480, 42), it[0], 31, INK, true)
+		label(b, Rect2(0, 50, 480, 24), it[1], 14, Color(INK, 0.85))
+	# 左：目前出戰的攤販
+	var h: Dictionary = DB.HEROES[my_hero]
+	var vp := plain(start_layer, Rect2(92, 170, 250, 300), Control.MOUSE_FILTER_STOP)
+	panel(vp, Rect2(0, 0, 250, 300), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	label(vp, Rect2(0, 12, 250, 24), "出戰攤販", 16, CREAM, true)
+	panel(vp, Rect2(71, 44, 108, 108), sb(Color(DB.CLS_COLOR[my_hero]), INK, 4, 18))
+	art_node(vp, Rect2(77, 50, 96, 96), "hero_" + my_hero, h.art, 58)
+	label(vp, Rect2(0, 158, 250, 34), h.name, 25, Color.WHITE, true)
+	wrap_label(vp, Rect2(20, 192, 210, 44), h.style, 13, Color("d8cfee"))
+	var n: int = prof.decks[my_hero].size()
+	label(vp, Rect2(0, 240, 250, 24), "牌組 %d／%d 張" % [n, DB.DECK_SIZE], 16, GREEN if n == DB.DECK_SIZE else Color("ff8a8a"), true)
+	label(vp, Rect2(0, 266, 250, 22), "點這裡更換攤販", 13, Color(CREAM, 0.7))
+	vp.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			render_prep.call_deferred())
+	# 右：收藏進度
+	draw_progress(Rect2(938, 170, 250, 300))
+	if menu_note != "":
+		label(start_layer, Rect2(0, 548, W, 26), menu_note, 17, MONEY, true)
+		menu_note = ""
 	if invite_code != "":
-		label(start_layer, Rect2(0, 610, W, 26), "收到邀請房號 %s：選好攤主後按「加入房間」" % invite_code, 16, GREEN, true)
-	wrap_label(start_layer, Rect2(140, 640, 1000, 70),
-		"每回合多一枚銅板（最多 10 枚），用銅板打出手牌。點手牌再點場地（或直接拖上去）出牌；點自己的手下再點目標來攻擊。把對手英雄的生命打到 0 就贏了。\n連線對戰：一個人「建立房間」，把房號告訴另一個人，對方「加入房間」輸入房號。",
+		label(start_layer, Rect2(0, 576, W, 26), "收到邀請房號 %s：按「連線對戰」再按「加入房間」" % invite_code, 16, GREEN, true)
+	wrap_label(start_layer, Rect2(140, 610, 1000, 90),
+		"每回合多一枚銅板（最多 10 枚），用銅板打出手牌。點手牌再點場地（或直接拖上去）出牌；點自己的手下再點目標來攻擊。把對手英雄的生命打到 0 就贏了。\n金幣用來抽卡包和連線押注；抽到的新卡到「夜市備攤」放進牌組。",
 		13, Color("d8cfee"))
 
 
+## 收藏進度：總數，以及每個稀有度收了幾種。
+func draw_progress(rect: Rect2) -> void:
+	var box := plain(start_layer, rect)
+	panel(box, Rect2(Vector2.ZERO, rect.size), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	var all: Array = DB.pool()
+	var have := 0
+	var got: Array = [0, 0, 0, 0, 0]
+	var total: Array = [0, 0, 0, 0, 0]
+	for id in all:
+		var r: int = DB.rar_of(id)
+		total[r] += 1
+		if owned(id) > 0:
+			got[r] += 1
+			have += 1
+	label(box, Rect2(0, 12, rect.size.x, 24), "卡片收藏", 16, CREAM, true)
+	label(box, Rect2(0, 38, rect.size.x, 40), "%d／%d 種" % [have, all.size()], 28, Color.WHITE, true)
+	for r in DB.RARITY.size():
+		var y := 92.0 + r * 38.0
+		gem(box, Vector2(34, y + 14), 8, r)
+		label(box, Rect2(54, y, 120, 28), DB.RARITY[r].name, 17, Color(DB.RARITY[r].color), true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(box, Rect2(rect.size.x - 96, y, 76, 28), "%d／%d" % [got[r], total[r]], 16, CREAM, false, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
 func start_solo() -> void:
+	if not deck_ready(my_hero):
+		render_prep(need_deck_msg())
+		return
 	leave_room()
-	new_game(my_hero)
+	var others: Array = DB.HEROES.keys()
+	others.erase(my_hero)
+	var foe: String = others.pick_random()
+	new_game(my_hero, foe, prof.decks[my_hero], ai_deck(foe, prof.decks[my_hero]))
+
+
+## 電腦對手的牌組強度跟著玩家走：玩家的牌組裡有幾張罕見以上的卡，
+## 電腦就把基本牌組裡的幾張換成它自己的強卡（最多換到它的完整牌組為止）。
+func ai_deck(hid: String, player_deck: Array) -> Array:
+	var strong := 0
+	for id in player_deck:
+		if DB.rar_of(id) >= 2:
+			strong += 1
+	var deck: Array = DB.starter_of(hid)
+	var ups: Array = DB.deck_of(hid).filter(func(id: String) -> bool: return DB.rar_of(id) >= 2)
+	deck.shuffle()
+	ups.shuffle()
+	for i in mini(strong, ups.size()):
+		deck[i] = ups[i]
+	return deck
+
+
+func render_online(msg: String = "") -> void:
+	screen_begin("online", "連線對戰", render_menu)
+	label(start_layer, Rect2(0, 86, W, 28), "出戰攤販：%s（到「夜市備攤」可以更換）" % DB.HEROES[my_hero].name, 18, CREAM)
+	var box := panel(start_layer, Rect2(240, 136, 800, 176), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	label(box, Rect2(0, 12, 800, 30), "本局獎金", 22, MONEY, true)
+	wrap_label(box, Rect2(36, 46, 728, 120),
+		"開打前系統會隨機開出 %d～%d 金幣當作押注，雙方各付一份，贏家全拿。\n金幣不夠時，押注會降到兩邊都付得起的金額。\n對戰中途按「離開」算認輸，押注歸對手。" % [STAKE_MIN, STAKE_MAX],
+		17, CREAM)
+	var hb := mk_button(start_layer, Rect2(W / 2 - 260, 346, 250, 66), "建立房間", 24, host_room)
+	var jb := mk_button(start_layer, Rect2(W / 2 + 10, 346, 250, 66), "加入房間", 24, open_join)
+	style_button(hb, Color("7bd0ff"))
+	style_button(jb, Color("7bd0ff"))
+	if invite_code != "":
+		label(start_layer, Rect2(0, 426, W, 26), "收到邀請房號 %s：按「加入房間」" % invite_code, 16, GREEN, true)
+	label(start_layer, Rect2(0, 458, W, 28), msg, 18, Color("ff8a8a"), true)
+	wrap_label(start_layer, Rect2(190, 506, 900, 60), "一個人「建立房間」，把房號告訴另一個人；對方「加入房間」輸入房號，就會自動開打。", 15, Color("d8cfee"))
+
+
+## 攤販介紹卡。
+func hero_card(pos: Vector2, hid: String, picked: bool) -> Control:
+	var h: Dictionary = DB.HEROES[hid]
+	var card := plain(start_layer, Rect2(pos, Vector2(260, 330)), Control.MOUSE_FILTER_STOP)
+	var normal_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color(0, 0, 0, 0.5), 20 if picked else 8)
+	var hover_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color.WHITE, 20 if picked else 14)
+	var body := panel(card, Rect2(0, 0, 260, 330), normal_style)
+	if not picked:
+		body.modulate = Color(0.8, 0.8, 0.85)
+	else:
+		label(card, Rect2(160, -14, 110, 28), "出戰中", 15, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 3, 12))
+	panel(card, Rect2(76, 12, 108, 108), sb(Color(DB.CLS_COLOR[hid]), INK, 4, 18))
+	art_node(card, Rect2(82, 18, 96, 96), "hero_" + hid, h.art, 58)
+	label(card, Rect2(0, 122, 260, 32), h.name, 24, INK, true)
+	wrap_label(card, Rect2(22, 154, 216, 50), h.style, 13, INK)
+	panel(card, Rect2(22, 208, 216, 2), sb(Color(INK, 0.25)))
+	label(card, Rect2(0, 214, 260, 22), "英雄能力（%d 銅板）" % h.power.cost, 13, Color("8a5a2a"), true)
+	var pname: String = h.power.name
+	var px := (260.0 - (38.0 + pname.length() * 21.0)) / 2
+	art_node(card, Rect2(px, 236, 32, 32), h.power.get("img", ""), h.power.art, 20)
+	label(card, Rect2(px + 38, 238, 140, 30), pname, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(card, Rect2(22, 272, 216, 44), h.power.text, 13, INK)
+	card.mouse_entered.connect(func() -> void: body.add_theme_stylebox_override("panel", hover_style))
+	card.mouse_exited.connect(func() -> void: body.add_theme_stylebox_override("panel", normal_style))
+	return card
+
+
+## 夜市備攤：選出戰攤販，進去編排每位攤販的牌組。
+func render_prep(msg: String = "") -> void:
+	screen_begin("prep", "夜市備攤", render_menu)
+	label(start_layer, Rect2(0, 70, W, 26), "點攤販卡決定誰出戰；按下面的「編排牌組」調整他帶的 %d 張牌。" % DB.DECK_SIZE, 16, Color("d8cfee"))
+	var ids: Array = DB.HEROES.keys()
+	for i in ids.size():
+		var hid: String = ids[i]
+		var x := 190.0 + i * 320.0
+		var card := hero_card(Vector2(x, 118), hid, hid == my_hero)
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and my_hero != hid:
+				my_hero = hid
+				save_profile()
+				render_prep.call_deferred())
+		var n: int = prof.decks[hid].size()
+		label(start_layer, Rect2(x, 454, 260, 26), "牌組 %d／%d 張" % [n, DB.DECK_SIZE], 17, GREEN if n == DB.DECK_SIZE else Color("ff8a8a"), true)
+		style_button(mk_button(start_layer, Rect2(x + 30, 486, 200, 52), "編排牌組", 20, open_editor.bind(hid)), Color("9be38a"))
+	label(start_layer, Rect2(0, 556, W, 28), msg, 18, Color("ff8a8a"), true)
+	wrap_label(start_layer, Rect2(190, 596, 900, 60),
+		"牌組可以放【共用】卡和這位攤販的【專用】卡，同一張最多 2 張（傳說、頂級最多 1 張）。\n新卡到「夜市服務處」抽。", 15, Color("d8cfee"))
+
+
+# ---- 牌組編輯 ----
+
+func open_editor(hid: String) -> void:
+	edit_hero = hid
+	grid_tab = "neutral"
+	grid_page = 0
+	render_editor()
+
+
+func render_editor() -> void:
+	screen_begin("editor", "", render_prep, "完成")
+	var h: Dictionary = DB.HEROES[edit_hero]
+	label(start_layer, Rect2(156, 14, 340, 50), "編排牌組 · " + h.name, 25, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var tabs := [["neutral", "共用卡"], [edit_hero, h.name + "專用"]]
+	for i in tabs.size():
+		var tb := mk_button(start_layer, Rect2(500.0 + i * 180.0, 18, 170, 42), tabs[i][1], 17, _set_tab.bind(tabs[i][0]))
+		style_button(tb, COIN if grid_tab == tabs[i][0] else Color("8f88a8"))
+	draw_grid(DB.pool(grid_tab), Vector2(22, 76), 7, _editor_caption, deck_add)
+	wrap_label(start_layer, Rect2(22, 664, 270, 40), "點卡片放進牌組；點右邊的牌可以拿掉。", 12, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(start_layer, Rect2(650, 664, 282, 40), "同一張最多 2 張；傳說、頂級最多 1 張。", 12, Color("d8cfee"), HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_deck_list()
+
+
+func _set_tab(tab: String) -> void:
+	grid_tab = tab
+	grid_page = 0
+	refresh_screen.call_deferred()
+
+
+func _grid_turn(d: int) -> void:
+	grid_page += d
+	refresh_screen.call_deferred()
+
+
+func _editor_caption(id: String) -> Array:
+	var have := owned(id)
+	if have == 0:
+		return ["還沒抽到", Color("8a8296"), 0.38]
+	var cap := mini(have, DB.limit_of(id))
+	var used: int = prof.decks[edit_hero].count(id)
+	return ["已放 %d／%d" % [used, cap], GREEN if used > 0 else CREAM, 0.62 if used >= cap else 1.0]
+
+
+func _album_caption(id: String) -> Array:
+	var have := owned(id)
+	if have == 0:
+		return ["還沒抽到", Color("8a8296"), 0.38]
+	var cap: int = DB.limit_of(id)
+	return ["擁有 %d／%d" % [have, cap], GREEN if have >= cap else CREAM, 1.0]
+
+
+## 卡片格子（牌組編輯和圖鑑共用），一頁三排。caption(id) 回傳 [說明文字, 文字顏色, 卡面亮度]。
+func draw_grid(ids: Array, origin: Vector2, cols: int, caption: Callable, on_click: Callable) -> void:
+	var per := cols * 3
+	var pages := maxi(1, ceili(ids.size() / float(per)))
+	grid_page = clampi(grid_page, 0, pages - 1)
+	var cs := CARD_SIZE * GRID_K
+	for i in range(grid_page * per, mini(ids.size(), (grid_page + 1) * per)):
+		var id: String = ids[i]
+		var j := i - grid_page * per
+		var pos := origin + Vector2((j % cols) * GRID_DX, floorf(j / float(cols)) * GRID_DY)
+		var cell := plain(start_layer, Rect2(pos, Vector2(cs.x, cs.y + 26)), Control.MOUSE_FILTER_STOP)
+		var cap: Array = caption.call(id)
+		var card := make_card(id, GRID_K)
+		cell.add_child(card)
+		card.modulate = Color(cap[2], cap[2], cap[2])
+		label(cell, Rect2(-8, cs.y + 3, cs.x + 16, 22), cap[0], 13, cap[1], true)
+		cell.mouse_entered.connect(_on_cell_hover.bind(id, cell))
+		cell.mouse_exited.connect(hide_preview)
+		cell.gui_input.connect(_on_cell_input.bind(id, cell, on_click))
+	if pages > 1:
+		var py := origin.y + 3 * GRID_DY - 2
+		var cx := origin.x + cols * GRID_DX / 2 - 9
+		var prev := mk_button(start_layer, Rect2(cx - 170, py, 110, 38), "上一頁", 16, _grid_turn.bind(-1))
+		prev.disabled = grid_page == 0
+		label(start_layer, Rect2(cx - 50, py, 100, 38), "%d / %d" % [grid_page + 1, pages], 17, CREAM, true)
+		var next := mk_button(start_layer, Rect2(cx + 60, py, 110, 38), "下一頁", 16, _grid_turn.bind(1))
+		next.disabled = grid_page >= pages - 1
+
+
+func _on_cell_hover(id: String, cell: Control) -> void:
+	if not touch_mode:
+		show_preview(id, cell, "side")
+
+
+## 滑鼠：點一下就執行。觸控：短按執行，長按只是放大來看。
+func _on_cell_input(ev: InputEvent, id: String, cell: Control, on_click: Callable) -> void:
+	if not (ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var now := Time.get_ticks_msec()
+	if ev.pressed:
+		cell_press = {id = id, ms = now}
+		if touch_mode:
+			show_preview(id, cell, "side")
+		return
+	var quick: bool = cell_press.get("id", "") == id and (not touch_mode or now - int(cell_press.ms) < 350)
+	cell_press = {}
+	if touch_mode:
+		hide_preview()
+	if quick and on_click.is_valid():
+		on_click.call(id)
+
+
+func draw_deck_list() -> void:
+	var deck: Array = prof.decks[edit_hero]
+	var x0 := 944.0
+	panel(start_layer, Rect2(x0, 70, 322, 642), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.35), 2, 14))
+	var full := deck.size() == DB.DECK_SIZE
+	label(start_layer, Rect2(x0, 74, 322, 32), "牌組 %d／%d" % [deck.size(), DB.DECK_SIZE], 21, GREEN if full else PICK, true)
+	var cnt := {}
+	for id in deck:
+		cnt[id] = cnt.get(id, 0) + 1
+	var ids: Array = cnt.keys()
+	ids.sort_custom(func(a, b): return [DB.CARDS[a].cost, a] < [DB.CARDS[b].cost, b])
+	var rh := clampf(546.0 / maxi(1, ids.size()), 18.0, 27.0)
+	var fs := roundi(clampf(rh * 0.6, 11.0, 15.0))
+	var y := 110.0
+	for id in ids:
+		var d: Dictionary = DB.CARDS[id]
+		var row := plain(start_layer, Rect2(x0 + 8, y, 306, rh - 2), Control.MOUSE_FILTER_STOP)
+		panel(row, Rect2(0, 0, 306, rh - 2), sb(Color(DB.CLS_COLOR[d.get("cls", "neutral")]), INK, 2, 6))
+		panel(row, Rect2(0, 0, 10, rh - 2), sb(Color(DB.RARITY[d.rar].color), INK, 2, 4))
+		var cl := label(row, Rect2(12, 0, 26, rh - 2), str(d.cost), fs + 1, Color.WHITE, true)
+		cl.add_theme_constant_override("outline_size", 5)
+		cl.add_theme_color_override("font_outline_color", Color("a0541a"))
+		label(row, Rect2(42, 0, 200, rh - 2), d.name, fs, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(row, Rect2(246, 0, 50, rh - 2), "× %d" % cnt[id], fs, INK, true, HORIZONTAL_ALIGNMENT_RIGHT)
+		row.mouse_entered.connect(_on_cell_hover.bind(id, row))
+		row.mouse_exited.connect(hide_preview)
+		row.gui_input.connect(_on_cell_input.bind(id, row, deck_remove))
+		y += rh
+	style_button(mk_button(start_layer, Rect2(x0 + 8, 664, 150, 40), "自動補滿", 16, deck_autofill), Color("9be38a"))
+	style_button(mk_button(start_layer, Rect2(x0 + 164, 664, 150, 40), "清空", 16, deck_clear), Color("c9c2dd"))
+
+
+func deck_add(id: String) -> void:
+	var deck: Array = prof.decks[edit_hero]
+	var have := owned(id)
+	if not DB.usable(id, edit_hero):
+		toast("這位攤販不能用這張卡。")
+	elif have == 0:
+		toast("還沒抽到這張卡，到「夜市服務處」試試手氣。")
+	elif deck.count(id) >= DB.limit_of(id):
+		toast("這張卡在牌組裡最多放 %d 張。" % DB.limit_of(id))
+	elif deck.count(id) >= have:
+		toast("你只有 %d 張，已經都放進去了。" % have)
+	elif deck.size() >= DB.DECK_SIZE:
+		toast("牌組已經滿 %d 張了，先從右邊拿掉一張。" % DB.DECK_SIZE)
+	else:
+		deck.append(id)
+		save_profile()
+		refresh_screen.call_deferred()
+
+
+func deck_remove(id: String) -> void:
+	var deck: Array = prof.decks[edit_hero]
+	if deck.has(id):
+		deck.erase(id)
+		save_profile()
+		refresh_screen.call_deferred()
+
+
+func deck_clear() -> void:
+	prof.decks[edit_hero] = []
+	save_profile()
+	refresh_screen.call_deferred()
+
+
+## 用手上有的卡把牌組補到滿：優先放專用卡和稀有度高的卡。
+func deck_autofill() -> void:
+	var deck: Array = prof.decks[edit_hero]
+	var cand: Array = []
+	for id in DB.pool("neutral") + DB.pool(edit_hero):
+		for i in mini(owned(id), DB.limit_of(id)) - deck.count(id):
+			cand.append([DB.rar_of(id) * 2.0 + (3.0 if DB.CARDS[id].has("cls") else 0.0) + randf() * 3.0, id])
+	cand.sort_custom(func(a, b): return a[0] > b[0])
+	for c in cand:
+		if deck.size() >= DB.DECK_SIZE:
+			break
+		deck.append(c[1])
+	save_profile()
+	refresh_screen.call_deferred()
+
+
+# ---- 夜市服務處：抽卡包、圖鑑 ----
+
+func render_shop() -> void:
+	screen_begin("shop", "夜市服務處", render_menu)
+	label(start_layer, Rect2(0, 70, W, 26), "金幣從對戰賺來：打贏電腦領獎金，連線對戰贏走押注。", 16, Color("d8cfee"))
+	# 中：卡包
+	var pack := plain(start_layer, Rect2(540, 124, 200, 280))
+	panel(pack, Rect2(0, 0, 200, 280), sb(Color("b3261e"), INK, 4, 16, Color(MONEY, 0.45), 18))
+	var inner := sb(NO_COLOR, Color(GOLD, 0.8), 3, 10)
+	inner.draw_center = false
+	panel(pack, Rect2(12, 12, 176, 256), inner)
+	label(pack, Rect2(0, 28, 200, 110), "憨", 84, GOLD, true)
+	label(pack, Rect2(0, 148, 200, 38), "憨包卡包", 27, CREAM, true)
+	label(pack, Rect2(0, 190, 200, 26), "一包 %d 張" % PACK_SIZE, 17, CREAM)
+	label(pack, Rect2(0, 220, 200, 24), "至少一張稀有以上", 14, GOLD, true)
+	var b := mk_button(start_layer, Rect2(480, 430, 320, 66), "抽一包　%d 金幣" % PACK_COST, 25, buy_pack)
+	b.disabled = prof.coins < PACK_COST
+	if b.disabled:
+		label(start_layer, Rect2(380, 504, 520, 26), "金幣不夠，先去打幾場對戰再來。", 16, Color("ff8a8a"), true)
+	# 左：機率
+	var lp := plain(start_layer, Rect2(96, 124, 330, 372))
+	panel(lp, Rect2(0, 0, 330, 372), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	label(lp, Rect2(0, 12, 330, 26), "每張卡的抽中機率", 17, CREAM, true)
+	for r in DB.RARITY.size():
+		var y := 52.0 + r * 38.0
+		var rar: Dictionary = DB.RARITY[r]
+		gem(lp, Vector2(40, y + 14), 8, r)
+		label(lp, Rect2(62, y, 130, 28), rar.name, 18, Color(rar.color), true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(lp, Rect2(190, y, 110, 28), "%d%%" % rar.rate, 18, CREAM, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	wrap_label(lp, Rect2(22, 246, 286, 116),
+		"【共用】卡和【攤販專用】卡都在同一個卡包裡。\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）。" % [
+			DB.RARITY[0].dust, DB.RARITY[1].dust, DB.RARITY[2].dust, DB.RARITY[3].dust, DB.RARITY[4].dust],
+		13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+	# 右：收藏
+	draw_progress(Rect2(854, 124, 330, 300))
+	style_button(mk_button(start_layer, Rect2(894, 436, 250, 60), "卡片圖鑑", 22, open_album), Color("ffb3d1"))
+
+
+func buy_pack() -> void:
+	var r := open_pack()
+	if r.is_empty():
+		toast("金幣不夠，先去打幾場對戰再來。")
+		return
+	render_pack(r)
+
+
+func render_pack(result: Array) -> void:
+	screen_begin("shop", "開卡包！")
+	var k := 1.25
+	var cs := CARD_SIZE * k
+	var gap := 26.0
+	var x0 := (W - (result.size() * cs.x + (result.size() - 1) * gap)) / 2
+	var best := 0
+	var dust := 0
+	for i in result.size():
+		var e: Dictionary = result[i]
+		var rar: Dictionary = DB.RARITY[e.rar]
+		var rc := Color(rar.color)
+		best = maxi(best, e.rar)
+		dust += e.dust
+		var slot := plain(start_layer, Rect2(x0 + i * (cs.x + gap), 132, cs.x, cs.y + 66), Control.MOUSE_FILTER_STOP)
+		var card := make_card(e.id, k, Color(rc, 0.95) if e.rar >= 1 else NO_COLOR)
+		slot.add_child(card)
+		label(slot, Rect2(-13, cs.y + 12, cs.x + 26, 26), rar.name, 18, rc, true)
+		var note := "擁有 %d 張" % owned(e.id)
+		var note_col := CREAM
+		if e.dust > 0:
+			note = "收滿了，換成 %d 金幣" % e.dust
+			note_col = MONEY
+		elif e.new:
+			note = "新卡！"
+			note_col = GREEN
+		label(slot, Rect2(-13, cs.y + 38, cs.x + 26, 22), note, 14, note_col, true)
+		slot.mouse_entered.connect(_on_cell_hover.bind(e.id, slot))
+		slot.mouse_exited.connect(hide_preview)
+		if speed > 0.0:
+			slot.modulate.a = 0.0
+			var tw := slot.create_tween()
+			tw.tween_interval(0.15 + i * 0.22)
+			tw.tween_property(slot, "modulate:a", 1.0, 0.05)
+			tw.tween_callback(pop_in.bind(card))
+	var summary := "這包換回 %d 金幣。" % dust if dust > 0 else ""
+	if best >= 3:
+		summary = "手氣真好，抽到%s！" % DB.RARITY[best].name + summary
+	label(start_layer, Rect2(0, 440, W, 30), summary, 19, Color(DB.RARITY[best].color) if best >= 3 else CREAM, true)
+	var again := mk_button(start_layer, Rect2(W / 2 - 270, 500, 260, 62), "再抽一包　%d 金幣" % PACK_COST, 21, buy_pack)
+	again.disabled = prof.coins < PACK_COST
+	style_button(mk_button(start_layer, Rect2(W / 2 + 10, 500, 260, 62), "回服務處", 21, render_shop), Color("c9c2dd"))
+
+
+func open_album() -> void:
+	grid_tab = "neutral"
+	grid_page = 0
+	render_album()
+
+
+func render_album() -> void:
+	screen_begin("album", "", render_shop)
+	label(start_layer, Rect2(156, 14, 170, 50), "卡片圖鑑", 25, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var tabs: Array = [["neutral", "共用卡"]]
+	for hid in DB.HEROES:
+		tabs.append([hid, DB.HEROES[hid].name])
+	for i in tabs.size():
+		var tb := mk_button(start_layer, Rect2(330.0 + i * 176.0, 18, 166, 42), tabs[i][1], 17, _set_tab.bind(tabs[i][0]))
+		style_button(tb, COIN if grid_tab == tabs[i][0] else Color("8f88a8"))
+	draw_grid(DB.pool(grid_tab), Vector2(64, 76), 9, _album_caption, Callable())
 
 
 func _on_quit_pressed() -> void:
@@ -491,7 +1176,8 @@ func _on_quit_pressed() -> void:
 		show_start()
 		return
 	quit_armed_ms = now
-	quit_btn.text = "確定離開？"   # 再按一次才真的離開，避免誤觸
+	# 再按一次才真的離開，避免誤觸
+	quit_btn.text = "離開算輸？" if (net_mode != "" and stake_paid > 0 and not G.is_empty() and G.over == "") else "確定離開？"
 
 
 # ============================================================ 房間大廳與連線對戰
@@ -504,7 +1190,7 @@ func net_send(d: Dictionary) -> void:
 
 func leave_room() -> void:
 	if net_mode != "":
-		net_send({t = "bye"})
+		net_send({t = "bye", paid = net_mode == "host" or joined})
 	net.stop()
 	net_mode = ""
 	room_code = ""
@@ -517,6 +1203,9 @@ func leave_room() -> void:
 
 
 func host_room() -> void:
+	if not deck_ready(my_hero):
+		render_prep(need_deck_msg())
+		return
 	leave_room()
 	net_mode = "host"
 	host_broker = 0
@@ -531,6 +1220,9 @@ func _host_connect() -> void:
 
 
 func open_join() -> void:
+	if not deck_ready(my_hero):
+		render_prep(need_deck_msg())
+		return
 	leave_room()
 	if invite_code != "" and join_digits == "":
 		join_digits = invite_code
@@ -626,8 +1318,13 @@ func show_lobby(kind: String, msg: String = "") -> void:
 
 
 ## 連線出狀況或對手離開：如果這局已經打完就不打擾，否則回到訊息畫面。
-func show_net_error(msg: String) -> void:
+## how：押注怎麼處理（見 settle_abort）。連線中斷是退還，對手自己離開算對手認輸。
+func show_net_error(msg: String, how: String = "refund") -> void:
 	var finished: bool = not G.is_empty() and G.over != ""
+	if not finished:
+		var note := settle_abort(how)
+		if note != "":
+			msg += "\n" + note
 	leave_room()
 	if finished:
 		return
@@ -712,7 +1409,7 @@ func net_tick() -> void:
 				return
 			if now - join_sent_ms > 1500:
 				join_sent_ms = now
-				net_send({t = "join", hero = my_hero})
+				net_send({t = "join", hero = my_hero, deck = prof.decks[my_hero], coins = prof.coins})
 		elif pending_ms > 0 and now - pending_ms > 3000:
 			pending_ms = now
 			net_send(pending_act.duplicate())   # 沒收到回應：同一個動作再送一次（房主會略過重複的）
@@ -722,7 +1419,7 @@ func net_tick() -> void:
 		net_lbl.text = "對手沒有回應…"
 		net_lbl.add_theme_color_override("font_color", Color("ff8a8a"))
 	else:
-		net_lbl.text = "連線對戰 · 房號 " + room_code
+		net_lbl.text = "房號 %s · 押注 %d" % [room_code, int(G.get("stake", 0))]
 		net_lbl.add_theme_color_override("font_color", Color(CREAM, 0.8))
 
 
@@ -737,7 +1434,16 @@ func _on_net_message(msg: Dictionary) -> void:
 				peer_id = cid
 				peer_seen_ms = now
 				lobby_layer.visible = false
-				new_game(my_hero, hero)
+				# 對手的牌組：檢查合不合規則（看不到對方的收藏，所以只查張數和能不能用）；有問題就用基本牌組
+				var sent = msg.get("deck")
+				var deck1: Array = clean_deck(hero, sent if sent is Array else [], false)
+				if deck1.size() != DB.DECK_SIZE:
+					deck1 = DB.starter_of(hero)
+				# 押注：系統隨機開出 100～500，再降到兩邊都付得起
+				var their = msg.get("coins", 0)
+				var roll := randi_range(STAKE_MIN / 10, STAKE_MAX / 10) * 10
+				var stake := mini(roll, mini(prof.coins, maxi(0, int(their)) if (their is int or their is float) else 0))
+				new_game(my_hero, hero, prof.decks[my_hero], deck1, stake, roll)
 			elif cid == peer_id:
 				peer_seen_ms = now
 				push_snapshot(true)
@@ -767,7 +1473,7 @@ func _on_net_message(msg: Dictionary) -> void:
 			"sync":
 				push_snapshot(true)
 			"bye":
-				show_net_error("對手離開了。")
+				show_net_error("對手離開了。", "win" if msg.get("paid", true) else "refund")
 	elif net_mode == "guest":
 		if str(msg.get("to", "")) != net.client_id:
 			return
@@ -782,7 +1488,7 @@ func _on_net_message(msg: Dictionary) -> void:
 			"full":
 				show_net_error("這個房間已經有人了。")
 			"bye":
-				show_net_error("對手離開了。")
+				show_net_error("對手離開了。", "win")
 
 
 # ---- 房主：把目前局面（換成對手的視角）傳給訪客 ----
@@ -829,7 +1535,7 @@ func snapshot_for_guest() -> Dictionary:
 	return {
 		active = (1 - G.active) if G.active >= 0 else -1, turn = G.turn, phase = G.phase, over = flip[G.over],
 		first = 1 - G.first, history = hist, hist_n = G.hist_n, log = [], busy = busy, ack = peer_act_n,
-		mull_done = [G.mull_done[1], G.mull_done[0]],
+		mull_done = [G.mull_done[1], G.mull_done[0]], stake = G.stake, roll = G.roll,
 		players = [player_view(P(1), true), player_view(P(0), false)],
 	}
 
@@ -915,6 +1621,9 @@ func apply_snapshot(g: Dictionary) -> void:
 	busy = g.busy if acked else true
 	if not joined:
 		joined = true
+		settled = false
+		result_note = ""
+		pay_stake(int(G.get("stake", 0)))   # 加入對局：付押注
 		seen.clear()
 		log_count = -1
 		over_shown = false
@@ -936,6 +1645,7 @@ func apply_snapshot(g: Dictionary) -> void:
 	render()
 	if G.over != "" and not over_shown:
 		over_shown = true
+		settle_game()
 		show_game_over()
 
 
@@ -953,6 +1663,10 @@ func apply_fx(m: Dictionary) -> void:
 
 
 func show_start() -> void:
+	if not G.is_empty() and G.over == "" and net_mode != "" and not settled:
+		# 連線對戰打到一半自己離開：算認輸。對手早就沒回應的話，就只是退還押注。
+		var gone: bool = not net.is_open() or Time.get_ticks_msec() - peer_seen_ms > 12000
+		menu_note = settle_abort("refund" if gone else "lose")
 	leave_room()
 	game_id += 1
 	G = {}
@@ -963,8 +1677,7 @@ func show_start() -> void:
 	mull_layer.visible = false
 	lobby_layer.visible = false
 	hide_preview()
-	render_start()
-	start_layer.visible = true
+	render_menu()
 
 
 # ============================================================ 規則引擎
@@ -995,9 +1708,9 @@ func wait(t: float) -> void:
 		await never   # 這一局已經結束或被放棄：還沒跑完的流程就停在這裡，不會動到新的一局
 
 
-func mk_player(pi: int, hero_id: String) -> Dictionary:
+func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 	var deck: Array = []
-	for id in DB.deck_of(hero_id):
+	for id in ids:
 		deck.append({uid = next_uid(), id = id})
 	deck.shuffle()
 	return {
@@ -1199,11 +1912,24 @@ func run_effect(eff, pi: int, me, target) -> void:
 			"damage_enemy_hero":
 				damage(en.hero, n)
 			"damage_random_enemy":
-				var pool: Array = [en.hero]
-				for m in en.board:
-					if m.hp > 0:
-						pool.append(m)
-				damage(pool.pick_random(), n)
+				for i in e.get("times", 1):
+					var pool: Array = [en.hero]
+					for m in en.board:
+						if m.hp > 0:
+							pool.append(m)
+					damage(pool.pick_random(), n)
+			"damage_all_minions":
+				for m in all_minions():
+					damage(m, n)
+			"max_coins":
+				if my.max_coins < mini(n, MAX_COINS):
+					my.max_coins = mini(n, MAX_COINS)
+					float_text(my.hero.uid, "銅板上限 %d" % my.max_coins, PICK)
+			"give_shield_all":
+				for m in my.board:
+					if not m.shield and m.hp > 0:
+						m.shield = true
+						float_text(m.uid, "鍋蓋", PICK)
 			"heal_target":
 				heal(target, n)
 			"heal_hero":
@@ -1278,6 +2004,7 @@ func check_over() -> bool:
 		return false
 	G.over = "draw" if (a and b) else ("lose" if a else "win")
 	log_msg("對戰結束")
+	settle_game()
 	if not sim:
 		show_game_over()
 	return true
@@ -1444,6 +2171,8 @@ func ai_cond(cond: String, pi: int) -> bool:
 			return my.board.size() <= MAX_BOARD - 2
 		"fryer":
 			return en.board.size() >= 2 or en.hero.hp <= sdmg(pi, 3)
+		"fireworks":
+			return en.board.size() >= my.board.size() + 2
 		"cane":
 			var mine := 0
 			var theirs := 0
@@ -1606,7 +2335,8 @@ func ai_pick_attack(pi: int):
 
 # ============================================================ 開局流程
 
-func new_game(hero_id: String, ai_hero: String = "") -> void:
+## deck0／deck1：兩邊的牌組（留空就用電腦的預設牌組）。stake：連線對戰的押注；roll：系統原本開出的數字。
+func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: Array = [], stake: int = 0, roll: int = 0) -> void:
 	if ai_hero == "":
 		var others: Array = DB.HEROES.keys()
 		others.erase(hero_id)
@@ -1621,9 +2351,16 @@ func new_game(hero_id: String, ai_hero: String = "") -> void:
 	over_shown = false
 	last_snap_hash = 0
 	peer_act_n = 0
+	settled = false
+	stake_paid = 0
+	result_note = ""
 	G = {active = -1, turn = 0, phase = "mulligan", over = "", log = [], history = [], hist_n = 0, first = randi() % 2, players = [],
-		mull_done = [false, net_mode != "host"], mull_swap = []}
-	G.players = [mk_player(0, hero_id), mk_player(1, ai_hero)]
+		mull_done = [false, net_mode != "host"], mull_swap = [], stake = stake, roll = maxi(roll, stake)}
+	G.players = [
+		mk_player(0, hero_id, DB.deck_of(hero_id) if deck0.is_empty() else deck0),
+		mk_player(1, ai_hero, DB.deck_of(ai_hero) if deck1.is_empty() else deck1)]
+	if net_mode == "host":
+		pay_stake(stake)
 	for pi in 2:
 		var n := 3 if pi == G.first else 4
 		for i in n:
@@ -1644,6 +2381,14 @@ func show_mulligan() -> void:
 	label(mull_layer, Rect2(0, 80, W, 60), "起手換牌", 46, PICK, true)
 	var info := "你是先手。" if G.first == 0 else "你是後手：多拿一張牌，開打後還會拿到一個「紅包」。"
 	label(mull_layer, Rect2(0, 146, W, 28), info + "點一下想換掉的牌，再按下開打。", 17, CREAM)
+	if net_mode != "":
+		var st: int = int(G.get("stake", 0))
+		var line := "友誼賽：這一局沒有押注。"
+		if st > 0:
+			line = "本局押注 %d 金幣，雙方各付一份，贏家拿走 %d 金幣。" % [st, st * 2]
+		if int(G.get("roll", 0)) > st:
+			line += "（系統開出 %d，金幣不夠所以調低）" % int(G.roll)
+		label(mull_layer, Rect2(0, 180, W, 28), line, 17, MONEY, true)
 	var hand: Array = P(0).hand
 	var k := 1.5
 	var cw := CARD_SIZE.x * k
@@ -1748,7 +2493,14 @@ func show_game_over() -> void:
 	t.add_theme_constant_override("outline_size", 20)
 	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
 	label(over_layer, Rect2(0, 330, W, 34), "%s（共 %d 回合）" % [subs[G.over], int((G.turn + 1) / 2.0)], 20, CREAM)
-	mk_button(over_layer, Rect2(W / 2 - 120, 420, 240, 64), "回主選單" if net_mode != "" else "再來一局", 24, show_start)
+	if result_note != "":
+		label(over_layer, Rect2(0, 374, W, 36), result_note, 25, MONEY, true)
+		label(over_layer, Rect2(0, 410, W, 26), "現在有 %s 金幣" % money(prof.coins), 16, CREAM)
+	if net_mode == "":
+		mk_button(over_layer, Rect2(W / 2 - 250, 456, 240, 64), "再來一局", 24, start_solo)
+		style_button(mk_button(over_layer, Rect2(W / 2 + 10, 456, 240, 64), "回主選單", 24, show_start), Color("c9c2dd"))
+	else:
+		mk_button(over_layer, Rect2(W / 2 - 120, 456, 240, 64), "回主選單", 24, show_start)
 	over_layer.visible = true
 
 
@@ -1803,6 +2555,8 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR) -> Control:
 	label(c, Rect2(0, 85 * k, 124 * k, 20 * k), d.name, roundi(14 * k), INK, true)
 	wrap_label(c, Rect2(8 * k, 104 * k, 108 * k, 49 * k), card_text(d), roundi(11 * k), INK)
 	badge(c, Vector2(9, 9) * k, 17 * k, str(d.cost), COIN, Color.WHITE, roundi(19 * k))
+	if d.has("rar"):
+		gem(c, Vector2(113, 10) * k, 6.5 * k, d.rar)
 	if spell:
 		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("6b4fa3"), INK, maxi(1, roundi(1.5 * k)), roundi(8 * k)))
 		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "法術", roundi(10 * k), Color.WHITE, true)
@@ -2618,6 +3372,8 @@ func _input(ev: InputEvent) -> void:
 	if ev is InputEventMouse:
 		mouse_pos = ev.position
 	if G.is_empty():
+		if touch_mode and ev is InputEventMouseButton and not ev.pressed:
+			hide_preview()   # 選單裡：手指放開就收起放大的卡面
 		return
 	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
 		cancel_sel()
@@ -2684,20 +3440,50 @@ func dev_auto_round() -> void:
 		await end_turn_flow()
 
 
+## 隨機湊一副合法的牌組（不管有沒有抽到），讓模擬對戰把每張卡都用到。
+func random_deck(hid: String) -> Array:
+	var ids: Array = DB.pool("neutral") + DB.pool(hid)
+	var out: Array = []
+	while out.size() < DB.DECK_SIZE:
+		var id: String = ids.pick_random()
+		if out.count(id) < DB.limit_of(id):
+			out.append(id)
+	return out
+
+
 func dev_sim(count: int) -> void:
 	sim = true
 	speed = 0.0
 	var ids: Array = DB.HEROES.keys()
-	for id in ids:
-		var n: int = DB.deck_of(id).size()
-		if n != 30:
-			printerr("牌組張數不對：%s = %d" % [id, n])
+	# 先檢查資料：每副牌組都要合法，每張卡都要有圖
+	for id in DB.pool():
+		if art_tex(id) == null:
+			printerr("缺少卡圖：%s" % id)
+	for hid in ids:
+		if clean_deck(hid, DB.deck_of(hid), false).size() != DB.DECK_SIZE:
+			printerr("電腦牌組不合規則：%s" % hid)
+		if clean_deck(hid, DB.starter_of(hid), false).size() != DB.DECK_SIZE:
+			printerr("基本牌組不合規則：%s" % hid)
+		for id in DB.starter_of(hid):
+			if DB.rar_of(id) > 1:
+				printerr("基本牌組只能放普通和稀有卡：%s / %s" % [hid, id])
 	var wins := {}
 	var turns := 0
+	var stats := [[0, 0], [0, 0], [0, 0]]   # 三種對戰各自的 [先手方勝場, 場數]
 	for i in count:
 		var h0: String = ids[i % ids.size()]
 		var h1: String = ids[(i / ids.size() + i + 1) % ids.size()]
-		new_game(h0, h1)
+		var kind := i % 3   # 0：電腦的完整牌組互打｜1：新玩家的基本牌組對上電腦｜2：隨機牌組互打
+		if kind == 1:
+			new_game(h0, h1, DB.starter_of(h0), ai_deck(h1, DB.starter_of(h0)))
+		elif kind == 2:
+			var d0 := random_deck(h0)
+			new_game(h0, h1, d0, ai_deck(h1, d0) if i % 2 == 0 else random_deck(h1))
+		else:
+			new_game(h0, h1)
+		for c in P(0).hand:   # 兩邊用同樣的換牌方式，勝率才比得準
+			if DB.CARDS[c.id].cost >= 5:
+				mull_set[c.uid] = true
 		await begin_play()
 		var guard := 0
 		while G.over == "" and guard < 200:
@@ -2705,13 +3491,17 @@ func dev_sim(count: int) -> void:
 			await dev_auto_round()
 			if guard % 5 == 0:
 				await get_tree().process_frame
+		stats[kind][1] += 1
+		if G.over == "win":
+			stats[kind][0] += 1
 		var key := "%s vs %s -> %s" % [h0, h1, G.over if G.over != "" else "未分勝負"]
 		wins[key] = wins.get(key, 0) + 1
 		turns += G.turn
 		await get_tree().process_frame
 	for k in wins:
 		print("%s x%d" % [k, wins[k]])
-	print("SIM OK：%d 場，平均 %.1f 個回合" % [count, float(turns) / maxi(1, count)])
+	print("先手方勝場：完整牌組互打 %d/%d｜基本牌組對電腦 %d/%d｜隨機牌組 %d/%d" % (stats[0] + stats[1] + stats[2]))
+	print("SIM OK：%d 場，平均 %.1f 個回合，金幣 %d" % [count, float(turns) / maxi(1, count), prof.coins])
 
 
 func shot(path: String) -> void:
@@ -2724,6 +3514,20 @@ func shot(path: String) -> void:
 func dev_shots(dir: String) -> void:
 	sim = true
 	await shot(dir + "/1_start.png")
+	render_online()
+	await shot(dir + "/6_online.png")
+	render_prep()
+	await shot(dir + "/7_prep.png")
+	open_editor("chicken")
+	await shot(dir + "/8_editor.png")
+	render_shop()
+	await shot(dir + "/9_shop.png")
+	render_pack(open_pack())
+	await get_tree().create_timer(1.8).timeout
+	await shot(dir + "/10_pack.png")
+	open_album()
+	await shot(dir + "/11_album.png")
+	show_start()
 	new_game("boba", "tofu")
 	await shot(dir + "/2_mulligan.png")
 	speed = 0.0
@@ -2814,11 +3618,58 @@ func dev_uitest() -> void:
 	sim = true
 	speed = 0.05
 	await frames(3)
-	# 開始畫面：點第二位英雄，再按「單人對電腦」
-	await dev_click(stage.global_position + Vector2(640, 400))
-	dev_check("點英雄會選取", my_hero == DB.HEROES.keys()[1])
-	await dev_click(stage.global_position + Vector2(370, 575))
-	dev_check("按單人對電腦後進入換牌", not G.is_empty() and G.phase == "mulligan")
+	var o := stage.global_position
+	dev_check("新玩家有 1000 金幣和三副排好的牌組", prof.coins == START_COINS and deck_ready("chicken") and deck_ready("boba") and deck_ready("tofu"))
+	# 主選單 → 夜市備攤：換出戰攤販、編牌組
+	await dev_click(o + Vector2(640, 398))
+	dev_check("主選單可以進夜市備攤", screen == "prep")
+	await dev_click(o + Vector2(640, 280))
+	dev_check("點攤販卡會換出戰攤販", my_hero == DB.HEROES.keys()[1])
+	await dev_click(o + Vector2(320, 512))
+	dev_check("可以打開牌組編輯", screen == "editor" and edit_hero == "chicken")
+	deck_remove("cat")
+	await frames(3)
+	dev_check("拿掉一張後牌組不完整", prof.decks.chicken.size() == 29 and not deck_ready("chicken"))
+	await dev_click(o + Vector2(78, 155))
+	dev_check("點收藏的卡放回牌組", prof.decks.chicken.size() == 30 and prof.decks.chicken.count("cat") == 2)
+	await dev_click(o + Vector2(78, 155))
+	dev_check("同一張卡不能超過上限", prof.decks.chicken.size() == 30 and prof.decks.chicken.count("cat") == 2)
+	edit_hero = "boba"
+	deck_remove("cat")
+	deck_add("pepper")
+	dev_check("不能放別的攤販的專用卡", prof.decks.boba.size() == 29 and not prof.decks.boba.has("pepper"))
+	deck_autofill()
+	await frames(3)
+	dev_check("自動補滿會把牌組補到 30 張", deck_ready("boba") and clean_deck("boba", prof.decks.boba).size() == 30)
+	await dev_click(o + Vector2(80, 39))
+	await dev_click(o + Vector2(80, 39))
+	dev_check("按返回回到主選單", screen == "menu")
+	# 主選單 → 夜市服務處：抽一包
+	await dev_click(o + Vector2(640, 496))
+	dev_check("主選單可以進夜市服務處", screen == "shop")
+	var cards_before := 0
+	for id in prof.cards:
+		cards_before += owned(id)
+	await dev_click(o + Vector2(640, 463))
+	var dust := 0
+	var kept := 0
+	var best := 0
+	for e in last_pack:
+		dust += e.dust
+		kept += 0 if e.dust > 0 else 1
+		best = maxi(best, e.rar)
+	var cards_after := 0
+	for id in prof.cards:
+		cards_after += owned(id)
+	dev_check("抽一包花 500 金幣、拿到 6 張", last_pack.size() == PACK_SIZE and prof.coins == START_COINS - PACK_COST + dust and cards_after == cards_before + kept)
+	dev_check("每包至少一張稀有以上", best >= 1)
+	prof.coins = 100
+	dev_check("金幣不夠不能抽", open_pack().is_empty() and prof.coins == 100)
+	# 主選單 → 電腦對戰
+	render_menu()
+	await frames(2)
+	await dev_click(o + Vector2(640, 202))
+	dev_check("按電腦對戰後進入換牌", not G.is_empty() and G.phase == "mulligan" and P(0).hero_id == my_hero and P(0).deck.size() + P(0).hand.size() == 30)
 	new_game("chicken", "tofu")
 	while G.first != 0:
 		new_game("chicken", "tofu")
@@ -2898,6 +3749,34 @@ func dev_uitest() -> void:
 	dev_check("離開鈕按一下只會先確認", not G.is_empty())
 	await dev_click(quit_btn.global_position + quit_btn.size / 2)
 	dev_check("離開鈕再按一下回主選單", G.is_empty() and start_layer.visible)
+	# 金幣結算
+	var c1: int = prof.coins
+	new_game("chicken", "tofu")
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打贏電腦領 100 金幣", prof.coins == c1 + 100)
+	check_over()
+	dev_check("同一局不會重複領獎", prof.coins == c1 + 100)
+	new_game("chicken", "tofu")
+	P(0).hero.hp = 0
+	check_over()
+	dev_check("打輸電腦領 20 金幣", prof.coins == c1 + 120)
+	net_mode = "host"
+	peer_id = "test"
+	new_game("chicken", "tofu", [], [], 200, 300)
+	dev_check("連線開局先付押注", prof.coins == c1 + 120 - 200 and stake_paid == 200)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("連線打贏拿走雙方押注", prof.coins == c1 + 120 + 200)
+	new_game("chicken", "tofu", [], [], 200, 200)
+	dev_check("對手認輸時押注全拿", settle_abort("win") != "" and prof.coins == c1 + 120 + 400)
+	new_game("chicken", "tofu", [], [], 200, 200)
+	dev_check("連線中斷時退還押注", settle_abort("refund") != "" and prof.coins == c1 + 120 + 400)
+	new_game("chicken", "tofu", [], [], 200, 200)
+	dev_check("自己中途離開輸掉押注", settle_abort("lose") != "" and prof.coins == c1 + 120 + 200)
+	net_mode = ""
+	peer_id = ""
+	show_start()
 
 
 ## 連線測試用的自動玩家：輪到自己就照電腦的邏輯出一步。
@@ -2968,7 +3847,8 @@ func dev_net(code: String) -> void:
 			steps += 1
 			dev_bot_step()
 	if not G.is_empty():
-		print("NET RESULT mode=%s over=%s turn=%d my_hp=%d opp_hp=%d steps=%d" % [net_mode, G.over, G.turn, P(0).hero.hp, P(1).hero.hp, steps])
+		print("NET RESULT mode=%s over=%s turn=%d my_hp=%d opp_hp=%d steps=%d stake=%d coins=%d" % [
+			net_mode, G.over, G.turn, P(0).hero.hp, P(1).hero.hp, steps, int(G.get("stake", 0)), prof.coins])
 	else:
 		print("NET RESULT 沒有進入對局")
 	await get_tree().create_timer(2.0).timeout   # 讓最後的訊息送出去
