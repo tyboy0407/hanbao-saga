@@ -4,7 +4,8 @@
 			"id": "s_mxeootnikz",
 			"name": "夜市擴充包",
 			"desc": "夜市擴充包：夜市基本包的擴充版本，可以抽到很奇特的卡牌。",
-			"color": "d77070"
+			"color": "d77070",
+			"base_commons": true
 		}
 	],
 	"cards": [

@@ -101,7 +101,8 @@ def clean(data, base):
             raise Invalid("系列「%s」的代號有問題" % name)
         seen.add(sid)
         color = s.get("color") if isinstance(s.get("color"), str) and COLOR_RE.match(s["color"]) else "b3261e"
-        series.append({"id": sid, "name": name, "desc": as_text(s.get("desc"), DESC_MAX, "系列說明"), "color": color})
+        series.append({"id": sid, "name": name, "desc": as_text(s.get("desc"), DESC_MAX, "系列說明"), "color": color,
+                       "base_commons": s.get("base_commons") is True})
     cards, ids = [], set()
     for c in data["cards"]:
         if not isinstance(c, dict):

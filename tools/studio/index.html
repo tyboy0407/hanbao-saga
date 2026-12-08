@@ -408,7 +408,10 @@ function seriesView() {
       <label class="f w2">系列名稱（最多 10 個字）<input type="text" maxlength="10" value="${esc(s.name)}" data-s="name"></label>
       <label class="f">卡包顏色<input type="color" value="#${s.color}" data-s="color"></label><span></span>
       <label class="f w4">一句話介紹（會顯示在夜市服務處，最多 ${S.limits.desc} 個字）<input type="text" maxlength="${S.limits.desc}" value="${esc(s.desc)}" data-s="desc"></label>
-    </div><p class="hint">夜市服務處會多一個「<span id="sname">${esc(s.name)}</span>」卡包，${B().pack_cost} 金幣抽 ${B().pack_size} 張，只會開出這個系列的卡。系列裡一張卡都沒有的時候不會出現在遊戲裡。</p>
+    </div>
+    <div class="checks"><label><input type="checkbox" data-s="base_commons" ${s.base_commons ? "checked" : ""}>也放進「${esc(B().series[0].name)}」的普通卡
+      <small>這包抽到普通稀有度時，會開出基本包的普通卡（${B().cards.filter((c) => c.rar === 0).length + custom.cards.filter((c) => c.series === "base" && c.rar === 0).length} 種）</small></label></div>
+    <p class="hint">夜市服務處會多一個「<span id="sname">${esc(s.name)}</span>」卡包，${B().pack_cost} 金幣抽 ${B().pack_size} 張，只會開出這個系列的卡（有勾上面那一項時，再加上基本包的普通卡）。系列裡一張卡都沒有的時候不會出現在遊戲裡。</p>
     <div class="bar"><button class="btn danger" data-act="delSeries">刪除這個系列</button></div>`;
   }
   html += `<h3>這個系列裡你做的卡（${list.length} 張）</h3><div class="tiles">
@@ -490,7 +493,7 @@ function onEdit(ev) {
   if (el.dataset.s) {                                   // 系列的欄位
     const s = custom.series.find((x) => x.id === sel.series);
     if (!s) return;
-    s[el.dataset.s] = el.dataset.s === "color" ? el.value.replace("#", "").toLowerCase() : el.value;
+    s[el.dataset.s] = el.type === "checkbox" ? el.checked : el.dataset.s === "color" ? el.value.replace("#", "").toLowerCase() : el.value;
     setDirty(); renderSide();
     if ($("sname")) $("sname").textContent = s.name;
     return;
@@ -544,7 +547,7 @@ const ACT = {
   pickCard(d) { const c = custom.cards.find((x) => x.id === d.id); sel = { series: c.series, card: c.id }; renderAll(); },
   newSeries() {
     const palette = ["2f7fd1", "2e9b6b", "8050c2", "d9762b", "c23a6c", "1c8a8a"];
-    const s = { id: newId("s_"), name: "新系列", desc: "", color: palette[custom.series.length % palette.length] };
+    const s = { id: newId("s_"), name: "新系列", desc: "", color: palette[custom.series.length % palette.length], base_commons: false };
     custom.series.push(s); sel = { series: s.id, card: null }; setDirty(); renderAll();
     document.querySelector('#edit [data-s="name"]')?.select();
   },

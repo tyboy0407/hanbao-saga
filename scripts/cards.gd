@@ -307,6 +307,20 @@ static func has_series(sid: String) -> bool:
 	return false
 
 
+## 這個系列的卡包開得出哪些卡：系列自己的卡，加上（系列有勾 base_commons 時）「夜市基本包」的普通卡。
+static func pack_pool(sid: String) -> Array:
+	var out: Array = pool("", sid)
+	for s in SERIES:
+		if s.id == sid and sid != "base" and s.get("base_commons", false):
+			out.append_array(base_commons())
+	return out
+
+
+## 「夜市基本包」裡所有普通稀有度的卡。
+static func base_commons() -> Array:
+	return pool("", "base").filter(func(id: String) -> bool: return rar_of(id) == 0)
+
+
 ## 有卡可以抽的系列（空的系列不會出現在夜市服務處）。
 static func open_series() -> Array:
 	return SERIES.filter(func(s: Dictionary) -> bool: return not pool("", s.id).is_empty())
@@ -348,7 +362,8 @@ static func add_custom(data: Dictionary) -> Array:
 			var col := str(s.get("color", ""))
 			if col.length() != 6 or not col.is_valid_html_color():
 				col = "b3261e"
-			SERIES.append({id = sid, name = sname, desc = str(s.get("desc", "")), color = col})
+			SERIES.append({id = sid, name = sname, desc = str(s.get("desc", "")), color = col,
+				base_commons = s.get("base_commons", false) == true})
 	var cards = data.get("cards", [])
 	var added: Array = []
 	if cards is Array:

@@ -615,10 +615,11 @@ func roll_rarity(min_rar: int = 0) -> int:
 ## 抽一包：先照機率決定每張的稀有度，再從那個稀有度裡挑一張還沒收滿的卡。
 ## 那個稀有度全部收滿了，才會抽到重複的卡，並自動換成金幣。整包都是普通卡時，最後一張保底稀有以上。
 ## 回傳 [{id, rar, new, dust}]；金幣不夠時回傳空陣列。
-## series：抽哪個卡包系列，只會開出那個系列的卡。系列裡沒有某個稀有度的卡時，改開最接近的稀有度。
+## series：抽哪個卡包系列，只會開出那個系列的卡（系列有設定時，再加上基本包的普通卡，見 DB.pack_pool）。
+## 卡包裡沒有某個稀有度的卡時，改開最接近的稀有度。
 func open_pack(series: String = "base") -> Array:
 	var by_rar: Array = [[], [], [], [], []]
-	for id in DB.pool("", series):
+	for id in DB.pack_pool(series):
 		by_rar[DB.rar_of(id)].append(id)
 	var avail: Array = []
 	for r in by_rar.size():
@@ -1186,7 +1187,9 @@ func render_shop() -> void:
 	var all: Array = DB.open_series()
 	shop_series = clampi(shop_series, 0, all.size() - 1)
 	var ser: Dictionary = all[shop_series]
-	var ids: Array = DB.pool("", ser.id)
+	var ids: Array = DB.pack_pool(ser.id)
+	var own_n: int = DB.pool("", ser.id).size()
+	var extra_n: int = ids.size() - own_n          # 從基本包借來的普通卡
 	label(start_layer, Rect2(0, 70, W, 26), "金幣從對戰賺來：打贏電腦領獎金，連線對戰贏走押注。", 16, Color("d8cfee"))
 	# 中：卡包（有好幾個系列時可以左右切換）
 	var pack := plain(start_layer, Rect2(540, 108, 200, 280))
@@ -1200,7 +1203,11 @@ func render_shop() -> void:
 	nl.add_theme_constant_override("outline_size", 6)
 	nl.add_theme_color_override("font_outline_color", INK)
 	label(pack, Rect2(0, 190, 200, 26), "一包 %d 張" % PACK_SIZE, 17, CREAM).add_theme_constant_override("outline_size", 5)
-	label(pack, Rect2(0, 220, 200, 24), "這個系列共 %d 種卡" % ids.size(), 14, GOLD, true).add_theme_constant_override("outline_size", 5)
+	if extra_n > 0:
+		label(pack, Rect2(0, 214, 200, 22), "這個系列共 %d 種卡" % own_n, 13, GOLD, true).add_theme_constant_override("outline_size", 5)
+		label(pack, Rect2(0, 234, 200, 22), "＋基本包的普通卡 %d 種" % extra_n, 13, GOLD, true).add_theme_constant_override("outline_size", 5)
+	else:
+		label(pack, Rect2(0, 220, 200, 24), "這個系列共 %d 種卡" % own_n, 14, GOLD, true).add_theme_constant_override("outline_size", 5)
 	if all.size() > 1:
 		style_button(mk_button(start_layer, Rect2(466, 214, 58, 68), "◀", 26, _shop_turn.bind(-1)), Color("c9c2dd"))
 		style_button(mk_button(start_layer, Rect2(756, 214, 58, 68), "▶", 26, _shop_turn.bind(1)), Color("c9c2dd"))
@@ -1221,11 +1228,13 @@ func render_shop() -> void:
 		label(lp, Rect2(62, y, 130, 28), rar.name, 18, Color(rar.color), true, HORIZONTAL_ALIGNMENT_LEFT)
 		label(lp, Rect2(190, y, 110, 28), "%d%%" % rar.rate, 18, CREAM, true, HORIZONTAL_ALIGNMENT_RIGHT)
 	wrap_label(lp, Rect2(22, 246, 286, 146),
-		"每包只會開出這個系列的卡，【共用】卡和【攤販專用】卡都在裡面，至少一張稀有以上。\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）。\n系列裡沒有的稀有度，會改開最接近的。" % [
+		("每包會開出這個系列的卡，再加上「%s」的普通卡，至少一張稀有以上。" % DB.SERIES[0].name if extra_n > 0
+			else "每包只會開出這個系列的卡，【共用】卡和【攤販專用】卡都在裡面，至少一張稀有以上。")
+			+ "\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）。\n系列裡沒有的稀有度，會改開最接近的。" % [
 			DB.RARITY[0].dust, DB.RARITY[1].dust, DB.RARITY[2].dust, DB.RARITY[3].dust, DB.RARITY[4].dust],
 		13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
 	# 右：這個系列的收藏進度
-	draw_progress(Rect2(854, 124, 330, 300), ids, "「%s」的收藏" % sname)
+	draw_progress(Rect2(854, 124, 330, 300), ids, ("「%s」開得出的卡" if extra_n > 0 else "「%s」的收藏") % sname)
 	style_button(mk_button(start_layer, Rect2(894, 446, 250, 60), "卡片圖鑑", 22, open_album.bind("shop")), Color("ffb3d1"))
 
 
@@ -4096,6 +4105,11 @@ func dev_shots(dir: String) -> void:
 	await shot(dir + "/8_editor.png")
 	render_shop()
 	await shot(dir + "/9_shop.png")
+	if DB.open_series().size() > 1:
+		shop_series = 1
+		render_shop()
+		await shot(dir + "/14_shop_series.png")
+		shop_series = 0
 	render_pack(open_pack())
 	await get_tree().create_timer(1.8).timeout
 	await shot(dir + "/10_pack.png")
@@ -4418,6 +4432,30 @@ func dev_uitest() -> void:
 		if DB.CARDS[got.id].get("series", "") != "s_test":
 			only = false
 	dev_check("系列卡包只開出那個系列的卡", only and owned("c_test1") + owned("c_test2") >= 2)
+	var bc_list: Array = DB.base_commons()
+	var bc_before: int = DB.pack_pool("s_test").size()
+	for bc_ser in DB.SERIES:
+		if bc_ser.id == "s_test":
+			bc_ser.base_commons = true
+	var bc_mix: Array = DB.pack_pool("s_test")
+	var bc_ok: bool = bc_before == 2 and bc_mix.size() == 2 + bc_list.size() and not bc_list.is_empty()
+	for bc_id in bc_mix:
+		if DB.CARDS[bc_id].get("series", "base") != "s_test" and (DB.rar_of(bc_id) != 0 or DB.CARDS[bc_id].get("series", "base") != "base"):
+			bc_ok = false
+	dev_check("系列可以把基本包的普通卡一起放進卡包", bc_ok and bc_mix.has(bc_list[0]) and bc_mix.has("c_test2")
+		and DB.pack_pool("base").size() == DB.pool("", "base").size() and DB.pool("", "s_test").size() == 2)
+	prof.coins = 5000
+	var bc_got := 0
+	for bc_i in 6:
+		for bc_e in open_pack("s_test"):
+			if DB.CARDS[bc_e.id].get("series", "base") == "base":
+				bc_got += 1
+				if bc_e.rar != 0:
+					bc_ok = false
+	dev_check("勾了以後，卡包真的開得出基本包的普通卡", bc_ok and bc_got > 0)
+	for bc_ser in DB.SERIES:
+		if bc_ser.id == "s_test":
+			bc_ser.base_commons = false
 	show_start()
 	render_shop()
 	await frames(2)
