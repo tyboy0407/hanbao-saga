@@ -8,3 +8,4 @@
 # 本機工具設定
 /.claude/
 __pycache__/
+/tools/studio/config.json

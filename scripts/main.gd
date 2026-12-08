@@ -144,6 +144,8 @@ var cell_press: Dictionary = {}
 var last_pack: Array = []
 var toast_lbl: Label
 var album_from := "shop"      # 圖鑑是從哪裡打開的，按返回就回那裡
+var shop_series := 0          # 夜市服務處正在看第幾個卡包系列
+var custom_warnings: Array = []
 
 
 # ============================================================ 啟動
@@ -158,6 +160,10 @@ func _ready() -> void:
 	net.opened.connect(_on_net_opened)
 	net.closed.connect(_on_net_closed)
 	net.message.connect(_on_net_message)
+	if not OS.get_cmdline_user_args().has("--uitest"):   # 介面測試用自己的假卡，結果才不會跟著工作室的內容變
+		custom_warnings = DB.load_custom()   # 卡牌工作室做的自訂卡
+	for w in custom_warnings:
+		push_warning(w)
 	save_enabled = OS.get_cmdline_user_args().is_empty()   # 帶測試參數啟動時，用全新的資料、不動到玩家的存檔
 	load_profile()
 	if OS.has_feature("web"):
@@ -304,6 +310,8 @@ func art_tex(img: String) -> Texture2D:
 ## 放一張像素圖（res://art/<img>.png）；找不到圖時退回用 emoji。
 func art_node(parent: Node, rect: Rect2, img: String, fallback: String, fsize: int) -> Control:
 	var tex := art_tex(img)
+	if tex == null and DB.CARDS.has(img):
+		tex = art_tex("placeholder")   # 還沒畫圖的自訂卡：先用暫代圖
 	if tex == null:
 		return label(parent, rect, fallback, fsize, Color.WHITE)
 	var t := TextureRect.new()
@@ -570,17 +578,28 @@ func roll_rarity(min_rar: int = 0) -> int:
 ## 抽一包：先照機率決定每張的稀有度，再從那個稀有度裡挑一張還沒收滿的卡。
 ## 那個稀有度全部收滿了，才會抽到重複的卡，並自動換成金幣。整包都是普通卡時，最後一張保底稀有以上。
 ## 回傳 [{id, rar, new, dust}]；金幣不夠時回傳空陣列。
-func open_pack() -> Array:
-	if prof.coins < PACK_COST:
+## series：抽哪個卡包系列，只會開出那個系列的卡。系列裡沒有某個稀有度的卡時，改開最接近的稀有度。
+func open_pack(series: String = "base") -> Array:
+	var by_rar: Array = [[], [], [], [], []]
+	for id in DB.pool("", series):
+		by_rar[DB.rar_of(id)].append(id)
+	var avail: Array = []
+	for r in by_rar.size():
+		if not by_rar[r].is_empty():
+			avail.append(r)
+	if prof.coins < PACK_COST or avail.is_empty():
 		return []
 	prof.coins -= PACK_COST
-	var by_rar: Array = [[], [], [], [], []]
-	for id in DB.pool():
-		by_rar[DB.rar_of(id)].append(id)
 	var out: Array = []
 	var best := 0
 	for i in PACK_SIZE:
 		var r := roll_rarity(1 if (i == PACK_SIZE - 1 and best == 0) else 0)
+		if not avail.has(r):
+			var want := r
+			r = avail[0]
+			for a in avail:
+				if absi(a - want) < absi(r - want):
+					r = a
 		best = maxi(best, r)
 		var bag: Array = by_rar[r].filter(func(c: String) -> bool: return owned(c) < DB.limit_of(c))
 		if bag.is_empty():
@@ -761,10 +780,9 @@ func render_menu() -> void:
 
 
 ## 收藏進度：總數，以及每個稀有度收了幾種。
-func draw_progress(rect: Rect2) -> void:
+func draw_progress(rect: Rect2, all: Array, title: String = "卡片收藏") -> void:
 	var box := plain(start_layer, rect)
 	panel(box, Rect2(Vector2.ZERO, rect.size), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
-	var all: Array = DB.pool()
 	var have := 0
 	var got: Array = [0, 0, 0, 0, 0]
 	var total: Array = [0, 0, 0, 0, 0]
@@ -774,7 +792,7 @@ func draw_progress(rect: Rect2) -> void:
 		if owned(id) > 0:
 			got[r] += 1
 			have += 1
-	label(box, Rect2(0, 12, rect.size.x, 24), "卡片收藏", 16, CREAM, true)
+	label(box, Rect2(0, 12, rect.size.x, 24), title, 16, CREAM, true)
 	label(box, Rect2(0, 38, rect.size.x, 40), "%d／%d 種" % [have, all.size()], 28, Color.WHITE, true)
 	for r in DB.RARITY.size():
 		var y := 92.0 + r * 38.0
@@ -1065,24 +1083,36 @@ func deck_autofill() -> void:
 
 func render_shop() -> void:
 	screen_begin("shop", "夜市服務處", render_menu)
+	var all: Array = DB.open_series()
+	shop_series = clampi(shop_series, 0, all.size() - 1)
+	var ser: Dictionary = all[shop_series]
+	var ids: Array = DB.pool("", ser.id)
 	label(start_layer, Rect2(0, 70, W, 26), "金幣從對戰賺來：打贏電腦領獎金，連線對戰贏走押注。", 16, Color("d8cfee"))
-	# 中：卡包
-	var pack := plain(start_layer, Rect2(540, 124, 200, 280))
-	panel(pack, Rect2(0, 0, 200, 280), sb(Color("b3261e"), INK, 4, 16, Color(MONEY, 0.45), 18))
+	# 中：卡包（有好幾個系列時可以左右切換）
+	var pack := plain(start_layer, Rect2(540, 108, 200, 280))
+	panel(pack, Rect2(0, 0, 200, 280), sb(Color(ser.color), INK, 4, 16, Color(MONEY, 0.45), 18))
 	var inner := sb(NO_COLOR, Color(GOLD, 0.8), 3, 10)
 	inner.draw_center = false
 	panel(pack, Rect2(12, 12, 176, 256), inner)
-	label(pack, Rect2(0, 28, 200, 110), "憨", 84, GOLD, true)
-	label(pack, Rect2(0, 148, 200, 38), "憨包卡包", 27, CREAM, true)
-	label(pack, Rect2(0, 190, 200, 26), "一包 %d 張" % PACK_SIZE, 17, CREAM)
-	label(pack, Rect2(0, 220, 200, 24), "至少一張稀有以上", 14, GOLD, true)
-	var b := mk_button(start_layer, Rect2(480, 430, 320, 66), "抽一包　%d 金幣" % PACK_COST, 25, buy_pack)
+	label(pack, Rect2(0, 28, 200, 110), "憨", 84, GOLD, true).add_theme_constant_override("outline_size", 8)
+	var sname: String = ser.name
+	var nl := label(pack, Rect2(14, 148, 172, 38), sname, clampi(roundi(160.0 / maxi(1, sname.length())), 14, 27), CREAM, true)
+	nl.add_theme_constant_override("outline_size", 6)
+	nl.add_theme_color_override("font_outline_color", INK)
+	label(pack, Rect2(0, 190, 200, 26), "一包 %d 張" % PACK_SIZE, 17, CREAM).add_theme_constant_override("outline_size", 5)
+	label(pack, Rect2(0, 220, 200, 24), "這個系列共 %d 種卡" % ids.size(), 14, GOLD, true).add_theme_constant_override("outline_size", 5)
+	if all.size() > 1:
+		style_button(mk_button(start_layer, Rect2(466, 214, 58, 68), "◀", 26, _shop_turn.bind(-1)), Color("c9c2dd"))
+		style_button(mk_button(start_layer, Rect2(756, 214, 58, 68), "▶", 26, _shop_turn.bind(1)), Color("c9c2dd"))
+		label(start_layer, Rect2(540, 390, 200, 22), "系列 %d／%d" % [shop_series + 1, all.size()], 14, Color("d8cfee"))
+	wrap_label(start_layer, Rect2(440, 412, 400, 40), ser.desc, 14, CREAM)
+	var b := mk_button(start_layer, Rect2(480, 456, 320, 66), "抽一包　%d 金幣" % PACK_COST, 25, buy_pack)
 	b.disabled = prof.coins < PACK_COST
 	if b.disabled:
-		label(start_layer, Rect2(380, 504, 520, 26), "金幣不夠，先去打幾場對戰再來。", 16, Color("ff8a8a"), true)
+		label(start_layer, Rect2(380, 528, 520, 26), "金幣不夠，先去打幾場對戰再來。", 16, Color("ff8a8a"), true)
 	# 左：機率
-	var lp := plain(start_layer, Rect2(96, 124, 330, 372))
-	panel(lp, Rect2(0, 0, 330, 372), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	var lp := plain(start_layer, Rect2(96, 124, 330, 398))
+	panel(lp, Rect2(0, 0, 330, 398), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
 	label(lp, Rect2(0, 12, 330, 26), "每張卡的抽中機率", 17, CREAM, true)
 	for r in DB.RARITY.size():
 		var y := 52.0 + r * 38.0
@@ -1090,17 +1120,24 @@ func render_shop() -> void:
 		gem(lp, Vector2(40, y + 14), 8, r)
 		label(lp, Rect2(62, y, 130, 28), rar.name, 18, Color(rar.color), true, HORIZONTAL_ALIGNMENT_LEFT)
 		label(lp, Rect2(190, y, 110, 28), "%d%%" % rar.rate, 18, CREAM, true, HORIZONTAL_ALIGNMENT_RIGHT)
-	wrap_label(lp, Rect2(22, 246, 286, 116),
-		"【共用】卡和【攤販專用】卡都在同一個卡包裡。\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）。" % [
+	wrap_label(lp, Rect2(22, 246, 286, 146),
+		"每包只會開出這個系列的卡，【共用】卡和【攤販專用】卡都在裡面，至少一張稀有以上。\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）。\n系列裡沒有的稀有度，會改開最接近的。" % [
 			DB.RARITY[0].dust, DB.RARITY[1].dust, DB.RARITY[2].dust, DB.RARITY[3].dust, DB.RARITY[4].dust],
 		13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
-	# 右：收藏
-	draw_progress(Rect2(854, 124, 330, 300))
-	style_button(mk_button(start_layer, Rect2(894, 436, 250, 60), "卡片圖鑑", 22, open_album.bind("shop")), Color("ffb3d1"))
+	# 右：這個系列的收藏進度
+	draw_progress(Rect2(854, 124, 330, 300), ids, "「%s」的收藏" % sname)
+	style_button(mk_button(start_layer, Rect2(894, 446, 250, 60), "卡片圖鑑", 22, open_album.bind("shop")), Color("ffb3d1"))
+
+
+func _shop_turn(d: int) -> void:
+	var n: int = DB.open_series().size()
+	shop_series = posmod(shop_series + d, n)
+	refresh_screen.call_deferred()
 
 
 func buy_pack() -> void:
-	var r := open_pack()
+	var all: Array = DB.open_series()
+	var r := open_pack(all[clampi(shop_series, 0, all.size() - 1)].id)
 	if r.is_empty():
 		toast("金幣不夠，先去打幾場對戰再來。")
 		return
@@ -1416,7 +1453,7 @@ func net_tick() -> void:
 				return
 			if now - join_sent_ms > 1500:
 				join_sent_ms = now
-				net_send({t = "join", hero = my_hero, deck = prof.decks[my_hero], coins = prof.coins})
+				net_send({t = "join", hero = my_hero, deck = prof.decks[my_hero], coins = prof.coins, v = DB.signature()})
 		elif pending_ms > 0 and now - pending_ms > 3000:
 			pending_ms = now
 			net_send(pending_act.duplicate())   # 沒收到回應：同一個動作再送一次（房主會略過重複的）
@@ -1437,6 +1474,10 @@ func _on_net_message(msg: Dictionary) -> void:
 	if net_mode == "host":
 		if t == "join":
 			var hero := str(msg.get("hero", ""))
+			var ver = msg.get("v")
+			if peer_id == "" and ver != null and str(ver) != str(DB.signature()):
+				net.send({t = "ver", to = cid})   # 兩邊的卡牌不是同一版，打起來會出錯
+				return
 			if peer_id == "" and DB.HEROES.has(hero):
 				peer_id = cid
 				peer_seen_ms = now
@@ -1494,6 +1535,8 @@ func _on_net_message(msg: Dictionary) -> void:
 					apply_fx(msg)
 			"full":
 				show_net_error("這個房間已經有人了。")
+			"ver":
+				show_net_error("兩邊的遊戲版本不一樣。\n請雙方都重新整理網頁（或更新到最新版）再試一次。")
 			"bye":
 				show_net_error("對手離開了。", "win")
 
@@ -3435,10 +3478,48 @@ func dev_mode() -> void:
 			await dev_uitest()
 			get_tree().quit()
 			return
+		if a.begins_with("--dumpdb="):
+			dev_dumpdb(a.get_slice("=", 1))
+			get_tree().quit()
+			return
+		if a == "--checkdb":
+			for w in custom_warnings:
+				print("WARN " + str(w))
+			var custom_n := 0
+			for id in DB.CARDS:
+				if DB.CARDS[id].has("custom"):
+					custom_n += 1
+			print("DB OK cards=%d custom=%d series=%d" % [DB.CARDS.size(), custom_n, DB.SERIES.size()])
+			get_tree().quit()
+			return
 		if a == "--nethost" or a.begins_with("--netjoin="):
 			await dev_net("" if a == "--nethost" else a.get_slice("=", 1))
 			get_tree().quit()
 			return
+
+
+## 把內建的卡牌、攤販、稀有度寫成 JSON，給卡牌工作室當參考資料（tools/studio/base.json）。
+func dev_dumpdb(path: String) -> void:
+	var cards: Array = []
+	for id in DB.CARDS:
+		var d: Dictionary = DB.CARDS[id]
+		if d.has("custom"):
+			continue
+		cards.append({id = str(id), name = d.name, type = d.type, cost = d.cost, atk = d.get("atk", 0), hp = d.get("hp", 0),
+			cls = d.get("cls", "neutral"), rar = d.get("rar", -1), kw = d.get("kw", []), text = d.get("text", "")})
+	var heroes: Array = []
+	for hid in DB.HEROES:
+		heroes.append({id = str(hid), name = DB.HEROES[hid].name, color = DB.CLS_COLOR[hid]})
+	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, neutral_color = DB.CLS_COLOR.neutral,
+		ops = DB.OPS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS,
+		series = [DB.SERIES[0]], pack_cost = PACK_COST, pack_size = PACK_SIZE}
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		printerr("寫不進去：" + path)
+		return
+	f.store_string(JSON.stringify(data, "\t"))
+	f.close()
+	print("DUMP OK ", path)
 
 
 func dev_auto_round() -> void:
@@ -3464,7 +3545,7 @@ func dev_sim(count: int) -> void:
 	var ids: Array = DB.HEROES.keys()
 	# 先檢查資料：每副牌組都要合法，每張卡都要有圖
 	for id in DB.pool():
-		if art_tex(id) == null:
+		if art_tex(id) == null and not DB.CARDS[id].has("custom"):
 			printerr("缺少卡圖：%s" % id)
 	for hid in ids:
 		if clean_deck(hid, DB.deck_of(hid), false).size() != DB.DECK_SIZE:
@@ -3790,6 +3871,43 @@ func dev_uitest() -> void:
 	dev_check("自己中途離開輸掉押注", settle_abort("lose") != "" and prof.coins == c1 + 120 + 200)
 	net_mode = ""
 	peer_id = ""
+	# 自訂卡片與卡包系列
+	var warn: Array = DB.add_custom({series = [{id = "s_test", name = "測試包", desc = "", color = "2f7fd1"}], cards = [
+		{id = "c_test1", series = "s_test", name = "測試兵", type = "minion", cost = 2.0, atk = 2.0, hp = 3.0, rar = 0.0,
+			kw = ["taunt", "fly"], battlecry = [{op = "damage_target", n = 2.0}], deathrattle = [{op = "destroy_target"}]},
+		{id = "c_test2", series = "s_test", name = "測試術", type = "spell", cost = 1.0, rar = 1.0, cls = "boba",
+			play = [{op = "draw", n = 2.0}, {op = "nonsense"}, {op = "damage_enemy_hero", n = 99.0}]},
+		{id = "c_bad", name = "壞掉的法術", type = "spell", cost = 1.0, rar = 0.0},
+		{id = "cat", name = "冒牌野貓", type = "minion", cost = 1.0, atk = 9.0, hp = 9.0, rar = 0.0},
+	]})
+	var t1: Dictionary = DB.CARDS.get("c_test1", {})
+	var t2: Dictionary = DB.CARDS.get("c_test2", {})
+	dev_check("自訂卡片會讀進來，有問題的會被跳過", not t1.is_empty() and not t2.is_empty() and not DB.CARDS.has("c_bad") and DB.CARDS.cat.atk == 1 and warn.size() == 2)
+	dev_check("自訂卡片的欄位會被檢查和修正", t1.get("kw") == ["taunt"] and t1.get("target") == "any" and not t1.has("deathrattle")
+		and t2.play.size() == 2 and t2.play[1].n == 30 and t2.play[1].spell and t1.ai.kind == "damage")
+	dev_check("攤販專用的自訂卡只有那位攤販能用", DB.usable("c_test2", "boba") and not DB.usable("c_test2", "tofu") and DB.usable("c_test1", "tofu"))
+	prof.coins = 2000
+	var pk := open_pack("s_test")
+	var only := pk.size() == PACK_SIZE
+	for got in pk:
+		if DB.CARDS[got.id].get("series", "") != "s_test":
+			only = false
+	dev_check("系列卡包只開出那個系列的卡", only and owned("c_test1") + owned("c_test2") >= 2)
+	show_start()
+	render_shop()
+	await frames(2)
+	await dev_click(o + Vector2(785, 248))
+	await frames(3)
+	dev_check("夜市服務處可以切換卡包系列", DB.open_series().size() == 2 and shop_series == 1)
+	new_game("chicken", "tofu", random_deck("chicken"), random_deck("tofu"))
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	P(0).coins = 10
+	P(0).hand = [{uid = next_uid(), id = "c_test1"}]
+	var hp0: int = P(1).hero.hp
+	await play_card(0, P(0).hand[0].uid, P(1).hero)
+	dev_check("自訂卡片打得出來，效果會發動", P(0).board.size() == 1 and P(0).board[0].taunt and P(1).hero.hp == hp0 - 2)
 	show_start()
 
 

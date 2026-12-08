@@ -11,6 +11,7 @@
 需要：pip install fonttools
 """
 import glob
+import json
 import os
 import re
 import sys
@@ -62,6 +63,14 @@ def used_chars() -> set:
         src = re.sub(r'\bart = "[^"]*"', "", src)   # 卡牌的 emoji 備用圖不會顯示（有像素圖）
         for line in src.splitlines():
             text += string_literals(line)
+    # 卡牌工作室做的自訂卡：名稱、描述、系列名稱（「想要的圖」是寫給畫圖的人看的，不會出現在遊戲裡）
+    custom = os.path.join(ROOT, "data", "custom.json")
+    if os.path.exists(custom):
+        data = json.load(open(custom, encoding="utf-8"))
+        for item in data.get("series", []) + data.get("cards", []):
+            for key in ("name", "desc", "text"):
+                if isinstance(item.get(key), str):
+                    text += item[key]
     return {c for c in text if c >= " "}
 
 

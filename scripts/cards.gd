@@ -30,7 +30,8 @@ const CLS_COLOR := {
 	tofu = "c8e6b0",
 }
 
-const CARDS := {
+## 所有卡片。內建的寫在這裡；卡牌工作室做的自訂卡在啟動時由 load_custom() 加進來，所以這是變數不是常數。
+static var CARDS: Dictionary = {
 	# ---- 衍生物（沒有 rar：抽不到，也不能放進牌組） ----
 	pearl = {name = "珍珠", art = "⚫", cost = 0, type = "minion", atk = 1, hp = 1, cls = "boba"},
 	lil = {name = "鍋貼小弟", art = "🥟", cost = 1, type = "minion", atk = 1, hp = 1},
@@ -205,12 +206,15 @@ static func starter_of(hero_id: String) -> Array:
 	return out
 
 
-## 可以收藏的卡（不含衍生物）。group："neutral"＝共用，或攤販 id；留空＝全部。依費用、名字排序。
-static func pool(group: String = "") -> Array:
+## 可以收藏的卡（不含衍生物）。group："neutral"＝共用，或攤販 id；series：卡包系列；留空＝全部。
+## 依費用、稀有度、代號排序。
+static func pool(group: String = "", series: String = "") -> Array:
 	var out: Array = []
 	for id in CARDS:
 		var d: Dictionary = CARDS[id]
-		if d.has("rar") and (group == "" or d.get("cls", "neutral") == group):
+		if not d.has("rar"):
+			continue
+		if (group == "" or d.get("cls", "neutral") == group) and (series == "" or d.get("series", "base") == series):
 			out.append(str(id))
 	out.sort_custom(func(a: String, b: String) -> bool:
 		var da: Dictionary = CARDS[a]
@@ -238,3 +242,257 @@ static func usable(id: String, hero_id: String) -> bool:
 		return false
 	var cls: String = CARDS[id].get("cls", "neutral")
 	return cls == "neutral" or cls == hero_id
+
+
+# ============================================================ 自訂卡片與卡包系列
+# data/custom.json 由「卡牌工作室」（tools/studio）產生。
+# 這裡負責讀進來、檢查每個欄位、補上電腦對手出牌需要的提示；有問題的卡會被跳過，不會讓遊戲壞掉。
+
+## 卡包系列。第一個是內建的，其他由卡牌工作室定義。
+static var SERIES: Array = [
+	{id = "base", name = "夜市基本包", desc = "夜市裡最常見的攤販和小吃。", color = "b3261e"},
+]
+
+## 效果積木。args：需要的數字；target：要指定目標（"any" 誰都行、"minion" 只能指定手下）；
+## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下。
+const OPS := {
+	damage_target = {args = ["n"], target = "any", dmg = true},
+	heal_target = {args = ["n"], target = "any"},
+	buff_target = {args = ["a", "h"], target = "minion"},
+	destroy_target = {args = [], target = "minion"},
+	set_atk_target = {args = ["n"], target = "minion"},
+	damage_enemy_hero = {args = ["n"], dmg = true},
+	damage_enemy_minions = {args = ["n"], dmg = true},
+	damage_all_enemies = {args = ["n"], dmg = true},
+	damage_all_minions = {args = ["n"], dmg = true},
+	damage_random_enemy = {args = ["n", "times"], dmg = true},
+	heal_hero = {args = ["n"]},
+	draw = {args = ["n"]},
+	gain_coin = {args = ["n"]},
+	max_coins = {args = ["n"]},
+	summon = {args = ["count"], id = true},
+	buff_others = {args = ["a", "h"]},
+	buff_all = {args = ["a", "h"]},
+	buff_self_per_other = {args = []},
+	destroy_atk_ge = {args = ["n"]},
+	give_shield_all = {args = []},
+}
+const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10]}
+const TARGET_SPECS := ["any", "enemy", "minion", "enemy_minion", "friendly_minion"]
+const MAX_STEPS := 4   # 一個時機最多幾個效果
+
+
+static func has_series(sid: String) -> bool:
+	for s in SERIES:
+		if s.id == sid:
+			return true
+	return false
+
+
+## 有卡可以抽的系列（空的系列不會出現在夜市服務處）。
+static func open_series() -> Array:
+	return SERIES.filter(func(s: Dictionary) -> bool: return not pool("", s.id).is_empty())
+
+
+## 卡牌資料的指紋：連線對戰時用來確認兩邊的卡牌是同一版。
+static func signature() -> int:
+	var parts: Array = []
+	for id in CARDS:
+		var d: Dictionary = CARDS[id]
+		parts.append("%s:%s:%s:%s:%s" % [id, d.cost, d.get("atk", 0), d.get("hp", 0), d.get("text", "")])
+	parts.sort()
+	return hash("|".join(parts))
+
+
+static func load_custom(path: String = "res://data/custom.json") -> Array:
+	if not FileAccess.file_exists(path):
+		return []
+	var f := FileAccess.open(path, FileAccess.READ)
+	var data = JSON.parse_string(f.get_as_text()) if f != null else null
+	if not (data is Dictionary):
+		return ["自訂卡片的檔案讀不出來：%s" % path]
+	return add_custom(data)
+
+
+## 把一批自訂系列和卡片加進資料庫，回傳警告訊息。
+static func add_custom(data: Dictionary) -> Array:
+	var warn: Array = []
+	var series = data.get("series", [])
+	if series is Array:
+		for s in series:
+			if not (s is Dictionary):
+				continue
+			var sid := str(s.get("id", ""))
+			var sname := str(s.get("name", "")).strip_edges()
+			if not _is_id(sid) or sname == "" or has_series(sid):
+				warn.append("跳過系列「%s」：代號或名稱有問題" % sname)
+				continue
+			var col := str(s.get("color", ""))
+			if col.length() != 6 or not col.is_valid_html_color():
+				col = "b3261e"
+			SERIES.append({id = sid, name = sname, desc = str(s.get("desc", "")), color = col})
+	var cards = data.get("cards", [])
+	var added: Array = []
+	if cards is Array:
+		for c in cards:
+			if not (c is Dictionary):
+				continue
+			var id := str(c.get("id", ""))
+			var why := ""
+			if not _is_id(id):
+				why = "代號只能用小寫英文、數字和底線"
+			elif CARDS.has(id):
+				why = "代號和別的卡重複"
+			else:
+				var built = _build_card(c)
+				if built is String:
+					why = built
+				else:
+					CARDS[id] = built
+					added.append(id)
+			if why != "":
+				warn.append("跳過卡片「%s」：%s" % [str(c.get("name", id)), why])
+	# 第二輪：所有卡都進來之後，才能檢查「召喚」的對象存不存在
+	for id in added:
+		var d: Dictionary = CARDS[id]
+		for key in ["battlecry", "deathrattle", "end_turn", "play"]:
+			if not d.has(key):
+				continue
+			var keep: Array = d[key].filter(func(e: Dictionary) -> bool:
+				return e.op != "summon" or (CARDS.has(e.id) and CARDS[e.id].type == "minion"))
+			if keep.size() != d[key].size():
+				warn.append("卡片「%s」要召喚的手下不存在，已拿掉那個效果" % d.name)
+			if keep.is_empty():
+				d.erase(key)
+			else:
+				d[key] = keep
+		if d.type == "spell" and not d.has("play"):
+			CARDS.erase(id)
+			warn.append("跳過卡片「%s」：法術至少要有一個效果" % d.name)
+		else:
+			_derive_ai(d)
+	return warn
+
+
+static func _is_id(s: String) -> bool:
+	if s.length() < 2 or s.length() > 24:
+		return false
+	for ch in s:
+		if not "abcdefghijklmnopqrstuvwxyz0123456789_".contains(ch):
+			return false
+	return true
+
+
+static func _int(v, lo: int, hi: int, def: int = 0) -> int:
+	if v is int or v is float:
+		return clampi(int(v), lo, hi)
+	return clampi(def, lo, hi)
+
+
+## 把工作室存的一張卡整理成引擎用的格式；有問題時回傳原因（字串）。
+static func _build_card(c: Dictionary):
+	var cname := str(c.get("name", "")).strip_edges()
+	if cname == "":
+		return "沒有名稱"
+	var type := str(c.get("type", ""))
+	if type != "minion" and type != "spell":
+		return "類型要是手下或法術"
+	var d := {name = cname, art = "？", custom = true, type = type, series = "base",
+		cost = _int(c.get("cost"), 0, 10), rar = _int(c.get("rar"), 0, RARITY.size() - 1)}
+	var text := str(c.get("text", "")).strip_edges()
+	if text != "":
+		d.text = text
+	var sid := str(c.get("series", "base"))
+	if has_series(sid):
+		d.series = sid
+	var cls := str(c.get("cls", "neutral"))
+	if HEROES.has(cls):
+		d.cls = cls
+	var keys: Array = ["play"]
+	if type == "minion":
+		keys = ["battlecry", "deathrattle", "end_turn"]
+		d.atk = _int(c.get("atk"), 0, 20)
+		d.hp = _int(c.get("hp"), 1, 30, 1)
+		var kw: Array = []
+		var raw_kw = c.get("kw", [])
+		if raw_kw is Array:
+			for k in ["taunt", "charge", "shield"]:
+				if raw_kw.has(k):
+					kw.append(k)
+		if not kw.is_empty():
+			d.kw = kw
+		var sp := _int(c.get("spell_power"), 0, 5)
+		if sp > 0:
+			d.spell_power = sp
+	var need := ""   # 這張卡需要哪一種目標
+	for key in keys:
+		var raw_list = c.get(key, [])
+		if not (raw_list is Array):
+			continue
+		var list: Array = []
+		for e in raw_list:
+			if not (e is Dictionary) or not OPS.has(str(e.get("op", ""))) or list.size() >= MAX_STEPS:
+				continue
+			var op := str(e.op)
+			var spec: Dictionary = OPS[op]
+			if spec.has("target"):
+				if key != "battlecry" and key != "play":
+					continue   # 收攤和打烊發動時沒辦法讓玩家指定目標
+				if need != "minion":
+					need = spec.target
+			var step := {op = op}
+			for a in spec.args:
+				step[a] = _int(e.get(a), ARG_RANGE[a][0], ARG_RANGE[a][1], 1)
+			if spec.has("id"):
+				step.id = str(e.get("id", ""))
+			if spec.get("dmg", false) and key == "play":
+				step.spell = true
+			list.append(step)
+		if not list.is_empty():
+			d[key] = list
+	if need != "":
+		var t := str(c.get("target", ""))
+		if not TARGET_SPECS.has(t):
+			t = "minion" if need == "minion" else "any"
+		if need == "minion" and (t == "any" or t == "enemy"):
+			t = "enemy_minion" if t == "enemy" else "minion"
+		d.target = t
+	return d
+
+
+## 幫電腦對手補上出牌提示：指定目標的卡要怎麼挑目標、範圍效果什麼時候才值得出。
+static func _derive_ai(d: Dictionary) -> void:
+	var minion: bool = d.type == "minion"
+	var ops: Array = []
+	for e in d.get("battlecry" if minion else "play", []):
+		ops.append(e.op)
+		if d.has("ai"):
+			continue
+		match e.op:
+			"damage_target":
+				d.ai = {kind = "damage", n = e.n, spell = e.get("spell", false)}
+			"heal_target":
+				d.ai = {kind = "heal", n = e.n}
+			"buff_target":
+				d.ai = {kind = "buff"}
+			"destroy_target":
+				d.ai = {kind = "destroy"}
+			"set_atk_target":
+				d.ai = {kind = "debuff"}
+	if ops.is_empty() or d.has("target"):
+		return
+	if _all_in(ops, ["damage_enemy_minions", "destroy_atk_ge"]):
+		d.ai_cond = "enemy_min2"
+	elif _all_in(ops, ["damage_all_minions"]):
+		d.ai_cond = "fireworks"
+	elif _all_in(ops, ["buff_all", "buff_others", "give_shield_all"]):
+		d.ai_cond = "own_min2"
+	elif not minion and _all_in(ops, ["summon"]):
+		d.ai_cond = "board_room"
+
+
+static func _all_in(ops: Array, allowed: Array) -> bool:
+	for op in ops:
+		if not allowed.has(op):
+			return false
+	return true

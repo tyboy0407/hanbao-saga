@@ -1,0 +1,977 @@
+{
+	"arg_range": {
+		"a": [
+			0,
+			20
+		],
+		"count": [
+			1,
+			7
+		],
+		"h": [
+			0,
+			20
+		],
+		"n": [
+			0,
+			30
+		],
+		"times": [
+			1,
+			10
+		]
+	},
+	"cards": [
+		{
+			"atk": 1,
+			"cls": "boba",
+			"cost": 0,
+			"hp": 1,
+			"id": "pearl",
+			"kw": [],
+			"name": "珍珠",
+			"rar": -1,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 1,
+			"cls": "neutral",
+			"cost": 1,
+			"hp": 1,
+			"id": "lil",
+			"kw": [],
+			"name": "鍋貼小弟",
+			"rar": -1,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 0,
+			"hp": 0,
+			"id": "coin",
+			"kw": [],
+			"name": "紅包",
+			"rar": -1,
+			"text": "本回合多得到 1 枚銅板。",
+			"type": "spell"
+		},
+		{
+			"atk": 1,
+			"cls": "neutral",
+			"cost": 1,
+			"hp": 1,
+			"id": "cat",
+			"kw": [
+				"charge"
+			],
+			"name": "夜市野貓",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 1,
+			"cls": "neutral",
+			"cost": 1,
+			"hp": 3,
+			"id": "oyster",
+			"kw": [],
+			"name": "蚵仔小兵",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 1,
+			"cls": "neutral",
+			"cost": 2,
+			"hp": 2,
+			"id": "fish",
+			"kw": [],
+			"name": "撈金魚小弟",
+			"rar": 0,
+			"text": "【登場】抽一張牌。",
+			"type": "minion"
+		},
+		{
+			"atk": 1,
+			"cls": "neutral",
+			"cost": 2,
+			"hp": 4,
+			"id": "egg",
+			"kw": [
+				"taunt"
+			],
+			"name": "滷蛋衛兵",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 3,
+			"cls": "neutral",
+			"cost": 2,
+			"hp": 2,
+			"id": "corn",
+			"kw": [],
+			"name": "烤玉米戰士",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "neutral",
+			"cost": 2,
+			"hp": 1,
+			"id": "bomb",
+			"kw": [],
+			"name": "地瓜球炸彈",
+			"rar": 1,
+			"text": "【收攤】對一個隨機敵人造成 2 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 3,
+			"id": "dumpling",
+			"kw": [],
+			"name": "鍋貼兄弟",
+			"rar": 0,
+			"text": "【登場】召喚一個 1/1 的鍋貼小弟。",
+			"type": "minion"
+		},
+		{
+			"atk": 3,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 2,
+			"id": "sausage",
+			"kw": [],
+			"name": "香腸伯",
+			"rar": 1,
+			"text": "【登場】造成 1 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 4,
+			"id": "teppan",
+			"kw": [],
+			"name": "鐵板燒師傅",
+			"rar": 1,
+			"text": "【打烊】對敵方英雄造成 1 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 3,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 1,
+			"id": "stick",
+			"kw": [
+				"charge"
+			],
+			"name": "糖葫蘆刺客",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 4,
+			"cls": "neutral",
+			"cost": 4,
+			"hp": 5,
+			"id": "mochi",
+			"kw": [],
+			"name": "麻糬力士",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 3,
+			"cls": "neutral",
+			"cost": 4,
+			"hp": 5,
+			"id": "ring",
+			"kw": [
+				"taunt"
+			],
+			"name": "套圈圈老闆",
+			"rar": 1,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 3,
+			"cls": "neutral",
+			"cost": 5,
+			"hp": 3,
+			"id": "guard",
+			"kw": [],
+			"name": "夜市管理員",
+			"rar": 2,
+			"text": "【登場】你的其他手下 +1/+1。",
+			"type": "minion"
+		},
+		{
+			"atk": 4,
+			"cls": "neutral",
+			"cost": 5,
+			"hp": 4,
+			"id": "omelet",
+			"kw": [
+				"taunt",
+				"shield"
+			],
+			"name": "蚵仔煎盾衛",
+			"rar": 2,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 6,
+			"cls": "neutral",
+			"cost": 6,
+			"hp": 7,
+			"id": "steak",
+			"kw": [],
+			"name": "牛排大胃王",
+			"rar": 1,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 6,
+			"cls": "neutral",
+			"cost": 7,
+			"hp": 8,
+			"id": "bao",
+			"kw": [
+				"taunt"
+			],
+			"name": "巨無霸割包",
+			"rar": 2,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 7,
+			"cls": "neutral",
+			"cost": 8,
+			"hp": 7,
+			"id": "dragon",
+			"kw": [],
+			"name": "舞龍舞獅",
+			"rar": 3,
+			"text": "【登場】對所有敵方手下造成 2 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "neutral",
+			"cost": 2,
+			"hp": 3,
+			"id": "stinky",
+			"kw": [],
+			"name": "臭豆腐小兵",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "neutral",
+			"cost": 1,
+			"hp": 1,
+			"id": "eggcake",
+			"kw": [],
+			"name": "雞蛋糕寶寶",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 2,
+			"id": "ramune",
+			"kw": [],
+			"name": "彈珠汽水槍手",
+			"rar": 0,
+			"text": "【登場】對一個隨機敵人造成 2 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 4,
+			"id": "lottery",
+			"kw": [],
+			"name": "抽獎機",
+			"rar": 1,
+			"text": "【打烊】抽一張牌。",
+			"type": "minion"
+		},
+		{
+			"atk": 5,
+			"cls": "neutral",
+			"cost": 5,
+			"hp": 4,
+			"id": "squid",
+			"kw": [
+				"charge"
+			],
+			"name": "烤魷魚船長",
+			"rar": 2,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 4,
+			"cls": "neutral",
+			"cost": 6,
+			"hp": 6,
+			"id": "elder",
+			"kw": [
+				"taunt"
+			],
+			"name": "臭豆腐長老",
+			"rar": 3,
+			"text": "【打烊】對所有敵人造成 1 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 5,
+			"cls": "neutral",
+			"cost": 7,
+			"hp": 7,
+			"id": "fortune",
+			"kw": [],
+			"name": "財神爺",
+			"rar": 4,
+			"text": "【登場】你的銅板上限變成 10，並抽 2 張牌。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 2,
+			"hp": 0,
+			"id": "bigger",
+			"kw": [],
+			"name": "加大份量",
+			"rar": 0,
+			"text": "使一個手下 +2/+2。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 3,
+			"hp": 0,
+			"id": "sample",
+			"kw": [],
+			"name": "試吃大會",
+			"rar": 1,
+			"text": "抽 2 張牌。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 4,
+			"hp": 0,
+			"id": "sale",
+			"kw": [],
+			"name": "跳樓大拍賣",
+			"rar": 2,
+			"text": "對所有敵方手下造成 2 點傷害。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 5,
+			"hp": 0,
+			"id": "takeout",
+			"kw": [],
+			"name": "打包帶走",
+			"rar": 2,
+			"text": "消滅一個手下。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "neutral",
+			"cost": 7,
+			"hp": 0,
+			"id": "fireworks",
+			"kw": [],
+			"name": "夜市煙火秀",
+			"rar": 3,
+			"text": "對所有手下造成 4 點傷害。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "chicken",
+			"cost": 1,
+			"hp": 0,
+			"id": "pepper",
+			"kw": [],
+			"name": "撒胡椒",
+			"rar": 0,
+			"text": "造成 2 點傷害。",
+			"type": "spell"
+		},
+		{
+			"atk": 2,
+			"cls": "chicken",
+			"cost": 2,
+			"hp": 2,
+			"id": "apprentice",
+			"kw": [],
+			"name": "雞排學徒",
+			"rar": 0,
+			"text": "【重口味】你的法術傷害 +1。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "chicken",
+			"cost": 4,
+			"hp": 0,
+			"id": "cutlet",
+			"kw": [],
+			"name": "爆漿雞排",
+			"rar": 1,
+			"text": "造成 5 點傷害。",
+			"type": "spell"
+		},
+		{
+			"atk": 4,
+			"cls": "chicken",
+			"cost": 5,
+			"hp": 4,
+			"id": "chili",
+			"kw": [],
+			"name": "噴火辣椒王",
+			"rar": 1,
+			"text": "【登場】造成 3 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "chicken",
+			"cost": 6,
+			"hp": 0,
+			"id": "fryer",
+			"kw": [],
+			"name": "油鍋大爆炸",
+			"rar": 2,
+			"text": "對所有敵人造成 3 點傷害。",
+			"type": "spell"
+		},
+		{
+			"atk": 3,
+			"cls": "chicken",
+			"cost": 3,
+			"hp": 3,
+			"id": "nugget",
+			"kw": [],
+			"name": "香雞塊小隊",
+			"rar": 1,
+			"text": "【登場】對敵方英雄造成 2 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "chicken",
+			"cost": 2,
+			"hp": 0,
+			"id": "sparks",
+			"kw": [],
+			"name": "油花四濺",
+			"rar": 2,
+			"text": "隨機對敵人造成 1 點傷害，共 4 次。",
+			"type": "spell"
+		},
+		{
+			"atk": 4,
+			"cls": "chicken",
+			"cost": 5,
+			"hp": 5,
+			"id": "master",
+			"kw": [],
+			"name": "鹹酥雞大師",
+			"rar": 3,
+			"text": "【重口味】你的法術傷害 +2。",
+			"type": "minion"
+		},
+		{
+			"atk": 7,
+			"cls": "chicken",
+			"cost": 8,
+			"hp": 7,
+			"id": "inferno",
+			"kw": [],
+			"name": "地獄辣雞排王",
+			"rar": 4,
+			"text": "【登場】對所有敵人造成 3 點傷害。",
+			"type": "minion"
+		},
+		{
+			"atk": 2,
+			"cls": "boba",
+			"cost": 2,
+			"hp": 2,
+			"id": "shaker",
+			"kw": [],
+			"name": "搖搖杯店員",
+			"rar": 0,
+			"text": "【登場】召喚一顆 1/1 的珍珠。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "boba",
+			"cost": 3,
+			"hp": 0,
+			"id": "army",
+			"kw": [],
+			"name": "珍珠大軍",
+			"rar": 1,
+			"text": "召喚三顆 1/1 的珍珠。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "boba",
+			"cost": 3,
+			"hp": 0,
+			"id": "sugar",
+			"kw": [],
+			"name": "全糖加持",
+			"rar": 1,
+			"text": "你的所有手下 +1/+1。",
+			"type": "spell"
+		},
+		{
+			"atk": 2,
+			"cls": "boba",
+			"cost": 3,
+			"hp": 5,
+			"id": "bouncer",
+			"kw": [
+				"taunt"
+			],
+			"name": "波霸保鑣",
+			"rar": 0,
+			"text": "",
+			"type": "minion"
+		},
+		{
+			"atk": 4,
+			"cls": "boba",
+			"cost": 6,
+			"hp": 4,
+			"id": "giant",
+			"kw": [],
+			"name": "黑糖巨人",
+			"rar": 2,
+			"text": "【登場】你每有一個其他手下，就 +1/+1。",
+			"type": "minion"
+		},
+		{
+			"atk": 1,
+			"cls": "boba",
+			"cost": 1,
+			"hp": 2,
+			"id": "coconut",
+			"kw": [],
+			"name": "椰果小妹",
+			"rar": 1,
+			"text": "【登場】使一個友方手下 +1/+1。",
+			"type": "minion"
+		},
+		{
+			"atk": 3,
+			"cls": "boba",
+			"cost": 4,
+			"hp": 4,
+			"id": "robot",
+			"kw": [],
+			"name": "手搖杯機器人",
+			"rar": 2,
+			"text": "【打烊】召喚一顆 1/1 的珍珠。",
+			"type": "minion"
+		},
+		{
+			"atk": 4,
+			"cls": "boba",
+			"cost": 5,
+			"hp": 4,
+			"id": "general",
+			"kw": [],
+			"name": "珍珠將軍",
+			"rar": 3,
+			"text": "【登場】你的其他手下 +2/+2。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "boba",
+			"cost": 8,
+			"hp": 0,
+			"id": "flood",
+			"kw": [],
+			"name": "千珠齊發",
+			"rar": 4,
+			"text": "召喚珍珠直到場上放滿，然後你的所有手下 +2/+2。",
+			"type": "spell"
+		},
+		{
+			"atk": 2,
+			"cls": "tofu",
+			"cost": 2,
+			"hp": 3,
+			"id": "grandkid",
+			"kw": [],
+			"name": "粉圓孫子",
+			"rar": 0,
+			"text": "【打烊】你的英雄回復 2 點生命。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "tofu",
+			"cost": 2,
+			"hp": 0,
+			"id": "douhua",
+			"kw": [],
+			"name": "愛心豆花",
+			"rar": 0,
+			"text": "回復 5 點生命，並抽一張牌。",
+			"type": "spell"
+		},
+		{
+			"atk": 0,
+			"cls": "tofu",
+			"cost": 2,
+			"hp": 0,
+			"id": "nag",
+			"kw": [],
+			"name": "阿嬤碎碎念",
+			"rar": 1,
+			"text": "把一個手下的攻擊力變成 1。",
+			"type": "spell"
+		},
+		{
+			"atk": 3,
+			"cls": "tofu",
+			"cost": 4,
+			"hp": 6,
+			"id": "ginger",
+			"kw": [
+				"taunt"
+			],
+			"name": "薑汁護衛",
+			"rar": 1,
+			"text": "【登場】你的英雄回復 3 點生命。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "tofu",
+			"cost": 5,
+			"hp": 0,
+			"id": "cane",
+			"kw": [],
+			"name": "阿嬤的藤條",
+			"rar": 2,
+			"text": "消滅所有攻擊力 4 以上的手下。",
+			"type": "spell"
+		},
+		{
+			"atk": 2,
+			"cls": "tofu",
+			"cost": 3,
+			"hp": 4,
+			"id": "redbean",
+			"kw": [
+				"taunt"
+			],
+			"name": "紅豆湯圓",
+			"rar": 1,
+			"text": "【收攤】你的英雄回復 3 點生命。",
+			"type": "minion"
+		},
+		{
+			"atk": 0,
+			"cls": "tofu",
+			"cost": 3,
+			"hp": 0,
+			"id": "jelly",
+			"kw": [],
+			"name": "仙草凍結界",
+			"rar": 2,
+			"text": "你的所有手下獲得【鍋蓋】。",
+			"type": "spell"
+		},
+		{
+			"atk": 4,
+			"cls": "tofu",
+			"cost": 6,
+			"hp": 8,
+			"id": "protector",
+			"kw": [
+				"taunt"
+			],
+			"name": "粉圓大護法",
+			"rar": 3,
+			"text": "【登場】你的英雄回復 6 點生命。",
+			"type": "minion"
+		},
+		{
+			"atk": 5,
+			"cls": "tofu",
+			"cost": 8,
+			"hp": 10,
+			"id": "sage",
+			"kw": [
+				"taunt",
+				"shield"
+			],
+			"name": "豆花宗師",
+			"rar": 4,
+			"text": "【打烊】你的英雄回復 4 點生命。",
+			"type": "minion"
+		}
+	],
+	"heroes": [
+		{
+			"color": "ffb38a",
+			"id": "chicken",
+			"name": "雞排阿伯"
+		},
+		{
+			"color": "dcc1a0",
+			"id": "boba",
+			"name": "珍奶女王"
+		},
+		{
+			"color": "c8e6b0",
+			"id": "tofu",
+			"name": "豆花阿嬤"
+		}
+	],
+	"kw": {
+		"battlecry": {
+			"name": "登場",
+			"tip": "從手牌打出時觸發。"
+		},
+		"charge": {
+			"name": "衝衝衝",
+			"tip": "上場的那一回合就能攻擊。"
+		},
+		"deathrattle": {
+			"name": "收攤",
+			"tip": "這個手下陣亡時觸發。"
+		},
+		"end_turn": {
+			"name": "打烊",
+			"tip": "在你的回合結束時觸發。"
+		},
+		"shield": {
+			"name": "鍋蓋",
+			"tip": "擋下第一次受到的傷害。"
+		},
+		"spell_power": {
+			"name": "重口味",
+			"tip": "你的法術傷害增加。"
+		},
+		"taunt": {
+			"name": "擋路",
+			"tip": "敵人必須先攻擊有「擋路」的手下。"
+		}
+	},
+	"max_steps": 4,
+	"neutral_color": "c9d6df",
+	"ops": {
+		"buff_all": {
+			"args": [
+				"a",
+				"h"
+			]
+		},
+		"buff_others": {
+			"args": [
+				"a",
+				"h"
+			]
+		},
+		"buff_self_per_other": {
+			"args": []
+		},
+		"buff_target": {
+			"args": [
+				"a",
+				"h"
+			],
+			"target": "minion"
+		},
+		"damage_all_enemies": {
+			"args": [
+				"n"
+			],
+			"dmg": true
+		},
+		"damage_all_minions": {
+			"args": [
+				"n"
+			],
+			"dmg": true
+		},
+		"damage_enemy_hero": {
+			"args": [
+				"n"
+			],
+			"dmg": true
+		},
+		"damage_enemy_minions": {
+			"args": [
+				"n"
+			],
+			"dmg": true
+		},
+		"damage_random_enemy": {
+			"args": [
+				"n",
+				"times"
+			],
+			"dmg": true
+		},
+		"damage_target": {
+			"args": [
+				"n"
+			],
+			"dmg": true,
+			"target": "any"
+		},
+		"destroy_atk_ge": {
+			"args": [
+				"n"
+			]
+		},
+		"destroy_target": {
+			"args": [],
+			"target": "minion"
+		},
+		"draw": {
+			"args": [
+				"n"
+			]
+		},
+		"gain_coin": {
+			"args": [
+				"n"
+			]
+		},
+		"give_shield_all": {
+			"args": []
+		},
+		"heal_hero": {
+			"args": [
+				"n"
+			]
+		},
+		"heal_target": {
+			"args": [
+				"n"
+			],
+			"target": "any"
+		},
+		"max_coins": {
+			"args": [
+				"n"
+			]
+		},
+		"set_atk_target": {
+			"args": [
+				"n"
+			],
+			"target": "minion"
+		},
+		"summon": {
+			"args": [
+				"count"
+			],
+			"id": true
+		}
+	},
+	"pack_cost": 500,
+	"pack_size": 6,
+	"rarity": [
+		{
+			"color": "b9b9c6",
+			"dust": 10,
+			"limit": 2,
+			"name": "普通憨包",
+			"rate": 50
+		},
+		{
+			"color": "4aa3ff",
+			"dust": 25,
+			"limit": 2,
+			"name": "稀有憨包",
+			"rate": 28
+		},
+		{
+			"color": "b46bff",
+			"dust": 60,
+			"limit": 2,
+			"name": "罕見憨包",
+			"rate": 14
+		},
+		{
+			"color": "ffa22e",
+			"dust": 150,
+			"limit": 1,
+			"name": "傳說憨包",
+			"rate": 6
+		},
+		{
+			"color": "ff3b5c",
+			"dust": 400,
+			"limit": 1,
+			"name": "頂級憨包",
+			"rate": 2
+		}
+	],
+	"series": [
+		{
+			"color": "b3261e",
+			"desc": "夜市裡最常見的攤販和小吃。",
+			"id": "base",
+			"name": "夜市基本包"
+		}
+	],
+	"targets": [
+		"any",
+		"enemy",
+		"minion",
+		"enemy_minion",
+		"friendly_minion"
+	]
+}
