@@ -143,6 +143,7 @@ var grid_page := 0
 var cell_press: Dictionary = {}
 var last_pack: Array = []
 var toast_lbl: Label
+var album_from := "shop"      # 圖鑑是從哪裡打開的，按返回就回那裡
 
 
 # ============================================================ 啟動
@@ -747,14 +748,14 @@ func render_menu() -> void:
 	vp.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			render_prep.call_deferred())
-	# 右：收藏進度
-	draw_progress(Rect2(938, 170, 250, 300))
+	# 右下角：圖鑑
+	style_button(mk_button(start_layer, Rect2(1100, 638, 160, 62), "圖鑑", 24, open_album.bind("menu")), Color("ffb3d1"))
 	if menu_note != "":
 		label(start_layer, Rect2(0, 548, W, 26), menu_note, 17, MONEY, true)
 		menu_note = ""
 	if invite_code != "":
 		label(start_layer, Rect2(0, 576, W, 26), "收到邀請房號 %s：按「連線對戰」再按「加入房間」" % invite_code, 16, GREEN, true)
-	wrap_label(start_layer, Rect2(140, 610, 1000, 90),
+	wrap_label(start_layer, Rect2(140, 610, 950, 90),
 		"每回合多一枚銅板（最多 10 枚），用銅板打出手牌。點手牌再點場地（或直接拖上去）出牌；點自己的手下再點目標來攻擊。把對手英雄的生命打到 0 就贏了。\n金幣用來抽卡包和連線押注；抽到的新卡到「夜市備攤」放進牌組。",
 		13, Color("d8cfee"))
 
@@ -1095,7 +1096,7 @@ func render_shop() -> void:
 		13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
 	# 右：收藏
 	draw_progress(Rect2(854, 124, 330, 300))
-	style_button(mk_button(start_layer, Rect2(894, 436, 250, 60), "卡片圖鑑", 22, open_album), Color("ffb3d1"))
+	style_button(mk_button(start_layer, Rect2(894, 436, 250, 60), "卡片圖鑑", 22, open_album.bind("shop")), Color("ffb3d1"))
 
 
 func buy_pack() -> void:
@@ -1150,14 +1151,15 @@ func render_pack(result: Array) -> void:
 	style_button(mk_button(start_layer, Rect2(W / 2 + 10, 500, 260, 62), "回服務處", 21, render_shop), Color("c9c2dd"))
 
 
-func open_album() -> void:
+func open_album(from: String = "shop") -> void:
+	album_from = from
 	grid_tab = "neutral"
 	grid_page = 0
 	render_album()
 
 
 func render_album() -> void:
-	screen_begin("album", "", render_shop)
+	screen_begin("album", "", render_menu if album_from == "menu" else render_shop)
 	label(start_layer, Rect2(156, 14, 170, 50), "卡片圖鑑", 25, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
 	var tabs: Array = [["neutral", "共用卡"]]
 	for hid in DB.HEROES:
@@ -1165,7 +1167,12 @@ func render_album() -> void:
 	for i in tabs.size():
 		var tb := mk_button(start_layer, Rect2(330.0 + i * 176.0, 18, 166, 42), tabs[i][1], 17, _set_tab.bind(tabs[i][0]))
 		style_button(tb, COIN if grid_tab == tabs[i][0] else Color("8f88a8"))
-	draw_grid(DB.pool(grid_tab), Vector2(64, 76), 9, _album_caption, Callable())
+	var ids: Array = DB.pool(grid_tab)
+	draw_grid(ids, Vector2(64, 76), 9, _album_caption, Callable())
+	var have: int = ids.filter(func(id: String) -> bool: return owned(id) > 0).size()
+	var kind: String = "共用卡：所有攤販都能用" if grid_tab == "neutral" else "%s專用卡" % DB.HEROES[grid_tab].name
+	label(start_layer, Rect2(64, 664, 380, 38), "%s　已收集 %d／%d 種" % [kind, have, ids.size()], 16, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(start_layer, Rect2(836, 664, 380, 38), "滑鼠移上去（手機按住）可以放大看", 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _on_quit_pressed() -> void:
@@ -3644,6 +3651,13 @@ func dev_uitest() -> void:
 	await dev_click(o + Vector2(80, 39))
 	await dev_click(o + Vector2(80, 39))
 	dev_check("按返回回到主選單", screen == "menu")
+	# 主選單右下角的圖鑑
+	await dev_click(o + Vector2(1180, 669))
+	dev_check("主選單可以打開圖鑑", screen == "album" and album_from == "menu")
+	await dev_click(o + Vector2(770, 39))
+	dev_check("圖鑑可以切到攤販的專用卡", grid_tab == DB.HEROES.keys()[1])
+	await dev_click(o + Vector2(80, 39))
+	dev_check("從圖鑑按返回回到主選單", screen == "menu")
 	# 主選單 → 夜市服務處：抽一包
 	await dev_click(o + Vector2(640, 496))
 	dev_check("主選單可以進夜市服務處", screen == "shop")
