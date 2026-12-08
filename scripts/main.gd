@@ -44,7 +44,30 @@ const SAVE_PATH := "user://save.json"
 const START_COINS := 1000                              # 新玩家的金幣
 const PACK_COST := 500                                 # 一包卡的價錢
 const PACK_SIZE := 6                                   # 一包幾張
-const SOLO_REWARD := {win = 100, lose = 20, draw = 50}  # 電腦對戰的獎金
+## 電腦對戰的難度。win：打贏的獎金（平手拿一半）。前三級是公平的：只差在電腦聰不聰明、牌組強不強。
+## 最後一級擺明作弊（見 BOSS_*），要先打贏一次「困難」才會開放。
+const LEVELS := [
+	{name = "簡單", win = 50, color = "9be38a", desc = "電腦常常失誤，牌組也比較弱。適合熟悉玩法。"},
+	{name = "普通", win = 100, color = "f2c035", desc = "電腦出牌中規中矩，牌組強度跟你的牌組差不多。"},
+	{name = "困難", win = 200, color = "ff9a5c", desc = "電腦每一步都會先在腦中試打一遍再出手，牌組也比你的強一截。"},
+	{name = "引趴斯波", win = 500, color = "ff5c7a", desc = "擺明不公平：電腦有 45 點生命、起手多兩張牌、銅板永遠比你多一枚，還用上整副強牌。"},
+]
+const LV_HARD := 2
+const LV_BOSS := 3
+const SOLO_LOSE := 20     # 打輸電腦的安慰獎
+const HARD_EXTRA := 3     # 困難：電腦比玩家多幾張強卡
+const BOSS_HP := 45       # 引趴斯波：電腦英雄的生命
+const BOSS_CARDS := 2     # 引趴斯波：電腦起手多拿幾張牌
+# 簡單的電腦會犯的錯（每次要做那件事之前擲一次骰子）
+const EASY_SKIP_CARD := 0.15      # 還有牌能出卻不出了
+const EASY_SKIP_POWER := 0.3      # 忘了用攤販能力
+const EASY_SKIP_ATTACK := 0.08    # 還有手下能攻擊卻不打了
+const EASY_RANDOM_ATTACK := 0.3   # 不挑目標隨便打
+# 困難的電腦幫局面打分數時的比重（用 --simlv 量過幾組，這組最會贏）
+const W_FACE := 0.45    # 對手英雄每一點生命
+const W_SELF := 0.3     # 自己英雄每一點生命
+const W_HAND := 1.5     # 每一張手牌
+const W_ENEMY := 1.1    # 對手的手下比自己的手下多算一點（清場優先）
 const STAKE_MIN := 100                                 # 連線對戰押注的範圍
 const STAKE_MAX := 500
 const MONEY := Color("ffd23f")
@@ -58,6 +81,8 @@ var sel: Dictionary = {}      # {type: card|minion|power|drag, uid, targets: Arr
 var press: Dictionary = {}    # 手牌按下／拖曳狀態
 var speed := 1.0
 var sim := false
+var fast_sim := false   # 模擬對戰：不畫畫面，跑得快很多
+var dry := false        # 電腦正在腦中試打（見 think）：不畫畫面、不發獎金、不送網路訊息
 var uid_seq := 0
 var seen: Dictionary = {}
 var nodes: Dictionary = {}    # uid -> 目前畫面上的節點
@@ -138,6 +163,7 @@ var stake_paid := 0           # 這一局已經付出去的押注
 var settled := true           # 這一局的金幣結算過了沒
 var result_note := ""         # 結算說明，顯示在結束畫面
 var menu_note := ""           # 回主選單時要顯示一次的訊息
+var dev_brain := 1            # 測試時代替玩家出牌的電腦用哪一級的腦袋
 var screen := "menu"          # 目前在哪個選單畫面
 var edit_hero := ""           # 正在編誰的牌組
 var grid_tab := "neutral"     # 收藏格子顯示哪一類："neutral"＝共用，或攤販代號
@@ -479,7 +505,8 @@ func new_profile() -> Dictionary:
 		decks[hid] = DB.starter_of(hid)
 		for id in DB.HEROES[hid].starter:
 			cards[id] = 2
-	return {coins = START_COINS, cards = cards, decks = decks, hero = str(DB.HEROES.keys()[0])}
+	return {coins = START_COINS, cards = cards, decks = decks, hero = str(DB.HEROES.keys()[0]),
+		level = 1, solo_wins = [0, 0, 0, 0]}   # level：上次選的難度；solo_wins：每個難度贏過幾場
 
 
 ## 讀存檔。存檔壞掉或缺東西時，用新玩家的資料補上，不會讓遊戲開不起來。
@@ -506,6 +533,14 @@ func load_profile() -> void:
 			var h := str(data.get("hero", ""))
 			if DB.HEROES.has(h):
 				prof.hero = h
+			var sw = data.get("solo_wins")
+			if sw is Array:
+				for i in mini(sw.size(), LEVELS.size()):
+					if sw[i] is float or sw[i] is int:
+						prof.solo_wins[i] = maxi(0, int(sw[i]))
+			var lv = data.get("level")
+			if (lv is float or lv is int) and level_open(clampi(int(lv), 0, LEVELS.size() - 1)):
+				prof.level = clampi(int(lv), 0, LEVELS.size() - 1)
 	my_hero = prof.hero
 
 
@@ -635,8 +670,15 @@ func settle_game() -> void:
 	settled = true
 	var gain := 0
 	if net_mode == "":
-		gain = SOLO_REWARD[G.over]
+		var li := game_level()
+		var lv_win: int = LEVELS[li].win
+		gain = lv_win if G.over == "win" else (lv_win / 2 if G.over == "draw" else SOLO_LOSE)
 		result_note = "獲得 %d 金幣" % gain
+		if G.over == "win":
+			var was_open := level_open(LV_BOSS)
+			prof.solo_wins[li] = int(prof.solo_wins[li]) + 1
+			if not was_open and level_open(LV_BOSS):
+				result_note += "　新難度「%s」開放了！" % LEVELS[LV_BOSS].name
 	else:
 		var st: int = int(G.get("stake", 0))
 		if st <= 0:
@@ -743,7 +785,7 @@ func render_menu() -> void:
 	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
 	label(start_layer, Rect2(0, 112, W, 26), "夜市擂台卡牌對戰 · 雛型 v0.3", 17, Color("d8cfee"))
 	var items := [
-		["電腦對戰", "和電腦切磋：贏了領 %d 金幣，輸了也有 %d 金幣" % [SOLO_REWARD.win, SOLO_REWARD.lose], COIN, start_solo],
+		["電腦對戰", "四種難度任你挑：越難獎金越多，最多 %d 金幣" % LEVELS[LV_BOSS].win, COIN, render_solo],
 		["連線對戰", "開房間和朋友對打，押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), render_online],
 		["夜市備攤", "選擇出戰攤販，編排 %d 張牌組" % DB.DECK_SIZE, Color("9be38a"), render_prep],
 		["夜市服務處", "花 %d 金幣抽卡包，一包 %d 張" % [PACK_COST, PACK_SIZE], Color("ffb3d1"), render_shop],
@@ -803,29 +845,85 @@ func draw_progress(rect: Rect2, all: Array, title: String = "卡片收藏") -> v
 		label(box, Rect2(rect.size.x - 96, y, 76, 28), "%d／%d" % [got[r], total[r]], 16, CREAM, false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-func start_solo() -> void:
+## 這個難度現在能不能選（引趴斯波要先打贏一次困難）。
+func level_open(i: int) -> bool:
+	return i != LV_BOSS or int(prof.solo_wins[LV_HARD]) > 0
+
+
+## 這一局的難度（連線對戰沒有難度，當成普通）。
+func game_level() -> int:
+	return clampi(int(G.get("level", 1)), 0, LEVELS.size() - 1)
+
+
+## 電腦對戰：選難度。
+func render_solo() -> void:
 	if not deck_ready(my_hero):
 		render_prep(need_deck_msg())
 		return
+	screen_begin("solo", "電腦對戰", render_menu)
+	label(start_layer, Rect2(0, 84, W, 28), "出戰攤販：%s　　選一個難度就開打" % DB.HEROES[my_hero].name, 18, CREAM)
+	for i in LEVELS.size():
+		var lv: Dictionary = LEVELS[i]
+		var open := level_open(i)
+		var b := mk_button(start_layer, Rect2(64.0 + i * 292.0, 132, 276, 400), "", 20, start_solo.bind(i))
+		style_button(b, Color(lv.color))
+		b.disabled = not open
+		var ink := INK if open else Color("9a93ad")
+		label(b, Rect2(0, 20, 276, 56), lv.name, 40, ink, true)
+		label(b, Rect2(0, 78, 276, 30), "★".repeat(i + 1) + "☆".repeat(LEVELS.size() - 1 - i), 22, ink)
+		wrap_label(b, Rect2(24, 118, 228, 132), lv.desc, 16, ink)
+		if open:
+			panel(b, Rect2(28, 262, 220, 50), sb(Color(INK, 0.88), NO_COLOR, 0, 12))
+			label(b, Rect2(28, 262, 220, 50), "打贏 +%d 金幣" % lv.win, 22, MONEY, true)
+			label(b, Rect2(0, 318, 276, 24), "輸了也有 %d 金幣" % SOLO_LOSE, 14, Color(INK, 0.8))
+			var won: int = int(prof.solo_wins[i])
+			label(b, Rect2(0, 346, 276, 26), ("已經贏過 %d 場" % won) if won > 0 else "還沒贏過", 16, ink, true)
+			if i == int(prof.level):
+				label(b, Rect2(0, 372, 276, 22), "上次選的難度", 13, Color(INK, 0.75))
+		else:
+			wrap_label(b, Rect2(24, 262, 228, 110), "還沒開放\n先打贏一次「%s」" % LEVELS[LV_HARD].name, 19, CREAM)
+	wrap_label(start_layer, Rect2(140, 552, 1000, 60),
+		"前三種難度電腦和你的條件一樣，只差在它聰不聰明、牌組強不強。電腦會從另外兩位攤販裡隨機挑一位出戰。",
+		15, Color("d8cfee"))
+
+
+## level：0～3；不給就用上次選的。
+func start_solo(level: int = -1) -> void:
+	if not deck_ready(my_hero):
+		render_prep(need_deck_msg())
+		return
+	if level < 0 or level >= LEVELS.size() or not level_open(level):
+		level = int(prof.level) if level_open(int(prof.level)) else 1
+	prof.level = level
+	save_profile()
 	leave_room()
 	var others: Array = DB.HEROES.keys()
 	others.erase(my_hero)
 	var foe: String = others.pick_random()
-	new_game(my_hero, foe, prof.decks[my_hero], ai_deck(foe, prof.decks[my_hero]))
+	new_game(my_hero, foe, prof.decks[my_hero], ai_deck(foe, prof.decks[my_hero], level), 0, 0, level)
 
 
-## 電腦對手的牌組強度跟著玩家走：玩家的牌組裡有幾張罕見以上的卡，
-## 電腦就把基本牌組裡的幾張換成它自己的強卡（最多換到它的完整牌組為止）。
-func ai_deck(hid: String, player_deck: Array) -> Array:
+## 電腦對手的牌組。簡單：只用基本牌組。
+## 普通：強度跟著玩家走——玩家的牌組裡有幾張罕見以上的卡，電腦就把基本牌組裡的幾張換成它自己的強卡。
+## 困難：比玩家再多 HARD_EXTRA 張強卡。引趴斯波：整副完整牌組。
+func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
+	if level >= LV_BOSS:
+		return DB.deck_of(hid)
 	var strong := 0
 	for id in player_deck:
 		if DB.rar_of(id) >= 2:
 			strong += 1
+	if level == 0:
+		strong = 0
+	elif level == LV_HARD:
+		strong += HARD_EXTRA
 	var deck: Array = DB.starter_of(hid)
 	var ups: Array = DB.deck_of(hid).filter(func(id: String) -> bool: return DB.rar_of(id) >= 2)
+	if strong >= ups.size():
+		return DB.deck_of(hid)   # 強卡全換上去了：直接用它設計好的完整牌組
 	deck.shuffle()
 	ups.shuffle()
-	for i in mini(strong, ups.size()):
+	for i in mini(strong, mini(ups.size(), deck.size())):
 		deck[i] = ups[i]
 	return deck
 
@@ -1546,7 +1644,7 @@ func _on_net_message(msg: Dictionary) -> void:
 # ---- 房主：把目前局面（換成對手的視角）傳給訪客 ----
 
 func net_fx(d: Dictionary) -> void:
-	if net_mode == "host" and peer_id != "":
+	if net_mode == "host" and peer_id != "" and not dry:
 		if snap_dirty:
 			push_snapshot()   # 先把局面傳過去，特效才會演在對的畫面上
 		d["t"] = "fx"
@@ -2164,6 +2262,8 @@ func check_over() -> bool:
 	if not a and not b:
 		return false
 	G.over = "draw" if (a and b) else ("lose" if a else "win")
+	if dry:
+		return true   # 只是試打：知道會分出勝負就好
 	log_msg("對戰結束")
 	settle_game()
 	if not sim:
@@ -2292,12 +2392,25 @@ func mval(m: Dictionary) -> int:
 	return m.atk + m.hp + (1 if m.taunt else 0)
 
 
+## 這一邊的電腦用哪一級的腦袋：0 簡單（會失誤）、1 普通、2 以上是困難（更會算）。
+func brain(pi: int) -> int:
+	if pi == 1 and net_mode == "":
+		return game_level()
+	return dev_brain
+
+
 func ai_turn(pi: int) -> void:
 	await wait(0.6)
-	for round_i in 2:
+	var lv := brain(pi)
+	if lv >= LV_HARD:
+		await ai_turn_think(pi)
+		return
+	for round_i in (1 if lv == 0 else 2):
 		for guard in 15:
 			if G.over != "":
 				return
+			if lv == 0 and randf() < EASY_SKIP_CARD:
+				break   # 簡單：有時候還有牌能出就不出了
 			var ch = ai_pick_card(pi)
 			if ch == null:
 				break
@@ -2306,12 +2419,14 @@ func ai_turn(pi: int) -> void:
 		if G.over != "":
 			return
 		var pw = ai_power(pi)
-		if pw != null:
+		if pw != null and not (lv == 0 and randf() < EASY_SKIP_POWER):
 			await use_power(pi, pw.target)
 			await wait(0.3)
 		for guard in 20:
 			if G.over != "":
 				return
+			if lv == 0 and randf() < EASY_SKIP_ATTACK:
+				break   # 簡單：有時候忘了攻擊
 			var mv = ai_pick_attack(pi)
 			if mv == null:
 				break
@@ -2319,6 +2434,152 @@ func ai_turn(pi: int) -> void:
 			await wait(0.2)
 	if G.over == "":
 		await wait(0.3)
+
+
+# ---- 困難以上：每一步都把能做的動作試打一遍
+# 電腦只看得到它該看到的東西：評分只用雙方的場面、生命、銅板和「手牌張數」，不看對手手上是什麼牌。
+
+func ai_turn_think(pi: int) -> void:
+	for guard in 40:
+		if G.over != "":
+			return
+		var a = await think(pi)
+		if a == null:
+			break
+		await do_act(pi, a)
+		await wait(0.3)
+	if G.over == "":
+		await wait(0.3)
+
+
+## 執行一個動作。k："play" 出牌｜"attack" 攻擊｜"power" 攤販能力；u：哪張牌／哪個手下；t：目標（0 是沒有）。
+func do_act(pi: int, a: Dictionary) -> void:
+	var target = find_char(a.t) if a.t != 0 else null
+	match a.k:
+		"play":
+			await play_card(pi, a.u, target)
+		"attack":
+			var m = find_char(a.u)
+			if m != null and target != null:
+				await attack(m, target)
+		"power":
+			await use_power(pi, target)
+
+
+## 現在所有合法的動作（同名的牌打同一個目標只算一次）。
+func legal_actions(pi: int) -> Array:
+	var p := P(pi)
+	var out: Array = []
+	var tried := {}
+	for c in p.hand:
+		if c.id == "coin" or why_unplayable(pi, c.uid) != "":
+			continue
+		var d: Dictionary = DB.CARDS[c.id]
+		var tids: Array = [0]
+		if d.has("target"):
+			var v := uids(valid_targets(pi, d.target))
+			if not v.is_empty():
+				tids = v
+		for t in tids:
+			var key := "%s>%d" % [c.id, t]
+			if not tried.has(key):
+				tried[key] = true
+				out.append({k = "play", u = c.uid, t = t})
+	var targets := uids(attack_targets(pi))
+	for m in p.board:
+		if can_attack(m):
+			for t in targets:
+				out.append({k = "attack", u = m.uid, t = t})
+	if power_ready(pi):
+		var pw: Dictionary = DB.HEROES[p.hero_id].power
+		if pw.has("target"):
+			for t in uids(valid_targets(pi, pw.target)):
+				out.append({k = "power", u = 0, t = t})
+		elif not (pw.eff.op == "summon" and p.board.size() >= MAX_BOARD):
+			out.append({k = "power", u = 0, t = 0})
+	return out
+
+
+## 挑下一步：每個動作都在複製出來的局面上打打看，回傳打完局面最好的那個；
+## 沒有任何動作比「什麼都不做」好的時候回傳 null（結束回合）。
+func think(pi: int):
+	var p := P(pi)
+	for c in p.hand:   # 紅包：剛好差一枚銅板就能出某張牌的時候才用
+		if c.id == "coin":
+			for x in p.hand:
+				if x.id != "coin" and DB.CARDS[x.id].cost == p.coins + 1:
+					return {k = "play", u = c.uid, t = 0}
+	var acts := legal_actions(pi)
+	if acts.is_empty():
+		return null
+	var real: Dictionary = G
+	var real_uid := uid_seq
+	var real_speed := speed
+	var base: Dictionary = real.duplicate(false)   # 很長又不影響決定的紀錄不用每次都複製
+	base.log = []
+	base.history = []
+	var best = null
+	var best_v := eval_state(pi) + 0.05
+	dry = true
+	speed = 0.0
+	for a in acts:
+		G = base.duplicate(true)
+		uid_seq = real_uid
+		await do_act(pi, a)
+		var v := eval_state(pi)
+		if v > best_v:
+			best_v = v
+			best = a
+	G = real
+	uid_seq = real_uid
+	speed = real_speed
+	dry = false
+	return best
+
+
+func minion_value(m: Dictionary) -> float:
+	var d: Dictionary = DB.CARDS[m.id]
+	var v: float = m.atk * (0.5 if is_frozen(m) else 1.0) + m.hp + 1.0
+	if m.taunt:
+		v += 1.5
+	if m.shield:
+		v += maxf(1.0, m.atk * 0.5)
+	if d.has("deathrattle"):
+		v += 1.0
+	if d.has("end_turn"):
+		v += 2.0
+	v += d.get("spell_power", 0) * 1.5
+	return v
+
+
+## 從 pi 的角度幫現在的局面打分數，越高越好。
+func eval_state(pi: int) -> float:
+	var my := P(pi)
+	var en := P(1 - pi)
+	if en.hero.hp <= 0:
+		return 100000.0 if my.hero.hp > 0 else 0.0
+	if my.hero.hp <= 0:
+		return -100000.0
+	var v := 0.0
+	var threat := 0
+	for m in my.board:
+		if m.hp > 0:
+			v += minion_value(m)
+	for m in en.board:
+		if m.hp > 0:
+			v -= minion_value(m) * W_ENEMY
+			if not is_frozen(m):
+				threat += m.atk
+	v += (my.hand.size() - en.hand.size()) * W_HAND
+	v += (my.max_coins - en.max_coins) * 2.0 + my.coins * 0.15
+	v += my.hero.hp * W_SELF
+	v -= en.hero.hp * W_FACE
+	v += maxi(0, 12 - en.hero.hp) * 0.35   # 對手血越少，每一點傷害越值錢
+	if threat >= my.hero.hp:
+		v -= 25.0   # 對手場上的攻擊力下回合就能打死我
+	if is_frozen(en.hero):
+		v += 1.0
+	return v
 
 
 func ai_cond(cond: String, pi: int) -> bool:
@@ -2360,7 +2621,7 @@ func ai_cond(cond: String, pi: int) -> bool:
 
 func ai_pick_card(pi: int):
 	var p := P(pi)
-	var best = null
+	var cands: Array = []
 	for c in p.hand:
 		var d: Dictionary = DB.CARDS[c.id]
 		if d.cost > p.coins:
@@ -2387,9 +2648,11 @@ func ai_pick_card(pi: int):
 				target = ai_target(pi, d.get("ai", {}), v, d.type == "minion")
 				if target == null:
 					continue
-		var score: float = d.cost + (0.5 if d.type == "minion" else 0.0)
-		if best == null or score > best.score:
-			best = {uid = c.uid, target = target, score = score}
+		cands.append({uid = c.uid, target = target, score = d.cost + (0.5 if d.type == "minion" else 0.0), cost = d.cost})
+	var best = null
+	for c in cands:
+		if best == null or c.score > best.score:
+			best = c
 	return best
 
 
@@ -2483,6 +2746,9 @@ func ai_pick_attack(pi: int):
 	for t in targets:
 		if t.is_hero:
 			face_ok = true
+	var lv := brain(pi)
+	if lv == 0 and randf() < EASY_RANDOM_ATTACK:
+		return {a = atts.pick_random(), t = targets.pick_random()}   # 簡單：有時候隨便打
 	var total := 0
 	for a in atts:
 		total += a.atk
@@ -2513,7 +2779,7 @@ func ai_pick_attack(pi: int):
 # ============================================================ 開局流程
 
 ## deck0／deck1：兩邊的牌組（留空就用電腦的預設牌組）。stake：連線對戰的押注；roll：系統原本開出的數字。
-func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: Array = [], stake: int = 0, roll: int = 0) -> void:
+func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: Array = [], stake: int = 0, roll: int = 0, level: int = 1) -> void:
 	if ai_hero == "":
 		var others: Array = DB.HEROES.keys()
 		others.erase(hero_id)
@@ -2532,14 +2798,22 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 	stake_paid = 0
 	result_note = ""
 	G = {active = -1, turn = 0, phase = "mulligan", over = "", log = [], history = [], hist_n = 0, first = randi() % 2, players = [],
-		mull_done = [false, net_mode != "host"], mull_swap = [], stake = stake, roll = maxi(roll, stake)}
+		mull_done = [false, net_mode != "host"], mull_swap = [], stake = stake, roll = maxi(roll, stake),
+		level = level if net_mode == "" else 1}
 	G.players = [
 		mk_player(0, hero_id, DB.deck_of(hero_id) if deck0.is_empty() else deck0),
 		mk_player(1, ai_hero, DB.deck_of(ai_hero) if deck1.is_empty() else deck1)]
 	if net_mode == "host":
 		pay_stake(stake)
+	var boss: bool = net_mode == "" and level == LV_BOSS
+	if boss:   # 引趴斯波：電腦生命比較多、銅板永遠多一枚、起手多拿幾張
+		P(1).hero.hp = BOSS_HP
+		P(1).hero.max_hp = BOSS_HP
+		P(1).max_coins = 1
 	for pi in 2:
 		var n := 3 if pi == G.first else 4
+		if boss and pi == 1:
+			n += BOSS_CARDS
 		for i in n:
 			P(pi).hand.append(P(pi).deck.pop_back())
 	log_msg("%s 對上 %s" % [DB.HEROES[hero_id].name, DB.HEROES[ai_hero].name])
@@ -2566,6 +2840,12 @@ func show_mulligan() -> void:
 		if int(G.get("roll", 0)) > st:
 			line += "（系統開出 %d，金幣不夠所以調低）" % int(G.roll)
 		label(mull_layer, Rect2(0, 180, W, 28), line, 17, MONEY, true)
+	else:
+		var li := game_level()
+		var note := "難度：%s　打贏可得 %d 金幣" % [LEVELS[li].name, LEVELS[li].win]
+		if li == LV_BOSS:
+			note += "　（電腦 %d 點生命、多 %d 張起手牌、多一枚銅板）" % [BOSS_HP, BOSS_CARDS]
+		label(mull_layer, Rect2(0, 180, W, 28), note, 17, MONEY, true)
 	var hand: Array = P(0).hand
 	var k := 1.5
 	var cw := CARD_SIZE.x * k
@@ -2641,7 +2921,7 @@ func begin_play() -> void:
 			other_swap[int(u)] = true
 	else:
 		for c in P(1).hand:
-			if DB.CARDS[c.id].cost >= 5:
+			if brain(1) > 0 and DB.CARDS[c.id].cost >= 5:   # 簡單的電腦不換牌
 				other_swap[c.uid] = true
 	do_mulligan(1, other_swap)
 	P(1 - G.first).hand.append({uid = next_uid(), id = "coin"})
@@ -2834,7 +3114,7 @@ func shake(c: Control) -> void:
 
 
 func render() -> void:
-	if G.is_empty():
+	if G.is_empty() or fast_sim or dry:
 		return
 	nodes.clear()
 	power_node = null
@@ -3115,6 +3395,8 @@ func render_enemy_hand() -> void:
 # ============================================================ 特效
 
 func float_text(uid: int, text: String, color: Color) -> void:
+	if dry:
+		return
 	net_fx({k = "float", u = uid, s = text, c = color.to_html()})
 	if speed <= 0.0 or not nodes.has(uid):
 		return
@@ -3625,6 +3907,11 @@ func dev_mode() -> void:
 			await dev_shots(a.get_slice("=", 1))
 			get_tree().quit()
 			return
+		if a.begins_with("--simlv="):
+			var parts: PackedStringArray = a.get_slice("=", 1).split(":")   # 場數[:難度[:牌組種類]]
+			await dev_simlv(int(parts[0]), int(parts[1]) if parts.size() > 1 else -1, int(parts[2]) if parts.size() > 2 else -1)
+			get_tree().quit()
+			return
 		if a == "--uitest":
 			await dev_uitest()
 			get_tree().quit()
@@ -3647,6 +3934,45 @@ func dev_mode() -> void:
 			await dev_net("" if a == "--nethost" else a.get_slice("=", 1))
 			get_tree().quit()
 			return
+
+
+## 量每個難度的勝率：讓「普通腦袋的電腦」代替玩家，分別拿新玩家的基本牌組、收集齊全的完整牌組去打四種難度。
+func dev_simlv(count: int, only_lv: int = -1, only_kind: int = -1) -> void:
+	sim = true
+	fast_sim = true
+	speed = 0.0
+	var ids: Array = DB.HEROES.keys()
+	for li in LEVELS.size():
+		if only_lv >= 0 and li != only_lv:
+			continue
+		var line := "LV %d %s：" % [li, LEVELS[li].name]
+		for kind in 2:
+			if only_kind >= 0 and kind != only_kind:
+				continue
+			var won := 0
+			var turns := 0
+			for i in count:
+				var h0: String = ids[i % ids.size()]
+				var h1: String = ids[(i / ids.size() + i + 1) % ids.size()]
+				var d0: Array = DB.starter_of(h0) if kind == 0 else DB.deck_of(h0)
+				new_game(h0, h1, d0, ai_deck(h1, d0, li), 0, 0, li)
+				for c in P(0).hand:
+					if DB.CARDS[c.id].cost >= 5:
+						mull_set[c.uid] = true
+				await begin_play()
+				var guard := 0
+				while G.over == "" and guard < 200:
+					guard += 1
+					await dev_auto_round()
+					if guard % 5 == 0:
+						await get_tree().process_frame
+				if G.over == "win":
+					won += 1
+				turns += G.turn
+				await get_tree().process_frame
+			line += "　%s 玩家贏 %d/%d（平均 %.0f 回合）" % ["基本牌組" if kind == 0 else "完整牌組", won, count, float(turns) / maxi(1, count)]
+		print(line)
+	print("SIMLV OK")
 
 
 ## 把內建的卡牌、攤販、稀有度寫成 JSON，給卡牌工作室當參考資料（tools/studio/base.json）。
@@ -3692,6 +4018,7 @@ func random_deck(hid: String) -> Array:
 
 func dev_sim(count: int) -> void:
 	sim = true
+	fast_sim = true
 	speed = 0.0
 	var ids: Array = DB.HEROES.keys()
 	# 先檢查資料：每副牌組都要合法，每張卡都要有圖
@@ -3753,6 +4080,14 @@ func shot(path: String) -> void:
 func dev_shots(dir: String) -> void:
 	sim = true
 	await shot(dir + "/1_start.png")
+	render_solo()
+	await shot(dir + "/12_solo.png")
+	prof.solo_wins = [3, 5, 1, 0]
+	prof.level = LV_HARD
+	render_solo()
+	await shot(dir + "/13_solo_open.png")
+	prof.solo_wins = [0, 0, 0, 0]
+	prof.level = 1
 	render_online()
 	await shot(dir + "/6_online.png")
 	render_prep()
@@ -3915,7 +4250,12 @@ func dev_uitest() -> void:
 	render_menu()
 	await frames(2)
 	await dev_click(o + Vector2(640, 202))
-	dev_check("按電腦對戰後進入換牌", not G.is_empty() and G.phase == "mulligan" and P(0).hero_id == my_hero and P(0).deck.size() + P(0).hand.size() == 30)
+	dev_check("按電腦對戰會先選難度", screen == "solo" and start_layer.visible)
+	await dev_click(o + Vector2(64 + 292 * 3 + 138, 332))
+	dev_check("引趴斯波一開始是鎖住的", screen == "solo" and start_layer.visible and not level_open(LV_BOSS))
+	await dev_click(o + Vector2(64 + 292 * 2 + 138, 332))
+	dev_check("選好難度後進入換牌", not G.is_empty() and G.phase == "mulligan" and game_level() == 2 and prof.level == 2
+		and P(0).hero_id == my_hero and P(0).deck.size() + P(0).hand.size() == 30)
 	new_game("chicken", "tofu")
 	while G.first != 0:
 		new_game("chicken", "tofu")
@@ -4007,6 +4347,40 @@ func dev_uitest() -> void:
 	P(0).hero.hp = 0
 	check_over()
 	dev_check("打輸電腦領 20 金幣", prof.coins == c1 + 120)
+	new_game("chicken", "tofu", [], [], 0, 0, 0)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打贏簡單領 50 金幣", prof.coins == c1 + 170 and not level_open(LV_BOSS))
+	new_game("chicken", "tofu", [], [], 0, 0, LV_HARD)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打贏困難領 200 金幣，引趴斯波開放", prof.coins == c1 + 370 and level_open(LV_BOSS) and result_note.contains("開放"))
+	new_game("chicken", "tofu", [], [], 0, 0, LV_BOSS)
+	dev_check("引趴斯波的電腦生命、起手牌、銅板都比較多", P(1).hero.hp == BOSS_HP and P(1).max_coins == 1
+		and P(1).hand.size() == (3 if G.first == 1 else 4) + BOSS_CARDS and P(0).hero.hp == 30)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打贏引趴斯波領 500 金幣", prof.coins == c1 + 870 and prof.solo_wins == [1, 1, 1, 1])
+	var strong_n := func(deck: Array) -> int: return deck.filter(func(id): return DB.rar_of(id) >= 2).size()
+	var sd: Array = DB.starter_of("chicken")
+	dev_check("各難度的電腦牌組強度不同", strong_n.call(ai_deck("tofu", sd, 0)) == 0 and strong_n.call(ai_deck("tofu", sd, 1)) == 0
+		and strong_n.call(ai_deck("tofu", sd, LV_HARD)) == HARD_EXTRA and ai_deck("tofu", sd, LV_BOSS) == DB.deck_of("tofu"))
+	# 困難的電腦會在腦中試打每一步：試完之後真正的局面、速度、金幣都不能被動到
+	new_game("chicken", "tofu", [], [], 0, 0, LV_HARD)
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 1
+	P(1).coins = 10
+	P(1).max_coins = 10
+	var think_g: Dictionary = G
+	var think_coins: int = prof.coins
+	speed = 0.05
+	await ai_turn(1)
+	dev_check("困難的電腦會出牌，而且試打不會動到真正的局面", is_same(G, think_g) and not dry and is_equal_approx(speed, 0.05)
+		and prof.coins == think_coins and not settled and P(1).coins < 10)
+	speed = 1.0
+	show_start()
+	prof.coins = c1 + 120
 	net_mode = "host"
 	peer_id = "test"
 	new_game("chicken", "tofu", [], [], 200, 300)
