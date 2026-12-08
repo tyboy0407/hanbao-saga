@@ -1,0 +1,79 @@
+# 每次推送到 main，就把遊戲匯出成網頁版並發佈到 GitHub Pages。
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7-stable
+  GODOT_TEMPLATES_DIR: 4.7.stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the bundled fonts cover every character the game uses
+        run: |
+          pip install --quiet fonttools
+          python tools/make_fonts.py --check
+
+      - name: Cache Godot and the web export templates
+        uses: actions/cache@v6
+        with:
+          path: ~/godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-web-nothreads
+
+      - name: Download Godot and the web export templates
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          if [ ! -x ~/godot-cache/godot ]; then
+            mkdir -p ~/godot-cache/templates /tmp/godot
+            curl -fsSL -o /tmp/godot.zip "${BASE}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            unzip -q /tmp/godot.zip -d /tmp/godot
+            mv "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" ~/godot-cache/godot
+            chmod +x ~/godot-cache/godot
+            curl -fsSL -o /tmp/templates.tpz "${BASE}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            unzip -q -j /tmp/templates.tpz \
+              "templates/web_nothreads_release.zip" "templates/web_nothreads_debug.zip" "templates/version.txt" \
+              -d ~/godot-cache/templates
+          fi
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR}
+          cp ~/godot-cache/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR}/
+
+      - name: Export the web build
+        run: |
+          set -euo pipefail
+          mkdir -p build/web
+          ~/godot-cache/godot --headless --path . --import
+          ~/godot-cache/godot --headless --path . --export-release "Web" build/web/index.html
+          test -s build/web/index.wasm
+          test -s build/web/index.pck
+          cp fonts/LICENSE.txt build/web/font-license.txt
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

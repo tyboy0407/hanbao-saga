@@ -1,0 +1,10 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# 匯出的網頁版（由 GitHub Actions 自動產生）
+/build/
+
+# 本機工具設定
+/.claude/
+__pycache__/

@@ -1,0 +1,2975 @@
+extends Control
+## 憨包戰紀 — 夜市擂台卡牌對戰雛型。
+## 整個畫面用程式碼建立；規則引擎、AI 與介面都在這支腳本裡。
+
+signal never   # 永遠不會發出：被放棄的對局流程會停在這個訊號上（見 wait）
+
+const DB = preload("res://scripts/cards.gd")
+const NET = preload("res://scripts/net.gd")
+
+## 場上手下的小狀態圖示（像素點陣）。k=外框 w=白 y=黃 b=藍
+const ICONS := {
+	skull = ["..kkkkk..", ".kwwwwwk.", "kwwwwwwwk", "kwkkwkkwk", "kwkkwkkwk", "kwwwkwwwk", ".kwwwwwk.", ".kwkwkwk.", "..kkkkk.."],
+	hourglass = ["kkkkkkkkk", ".kwwwwwk.", ".kyyyyyk.", "..kyyyk..", "...kyk...", "..kwywk..", ".kwwywwk.", ".kyyyyyk.", "kkkkkkkkk"],
+	spark = ["....k....", "...kyk...", "...kyk...", ".kkyyykk.", "kyyyyyyyk", ".kkyyykk.", "...kyk...", "...kyk...", "....k...."],
+	sleep = ["kkkkkkkkk", "kbbbbbbbk", "kkkkkbbbk", "...kbbbk.", "..kbbbk..", ".kbbbk...", "kbbbkkkkk", "kbbbbbbbk", "kkkkkkkkk"],
+}
+const ICON_COLORS := {"k": "2a1a12", "w": "fff4dc", "y": "ffd23f", "b": "8fd3ff"}
+
+const W := 1280.0
+const H := 720.0
+const INK := Color("3a2416")
+const CREAM := Color("fff4dc")
+const PAPER := Color("fffaf0")
+const GOLD := Color("d9a441")
+const COIN := Color("f2c035")
+const GREEN := Color("7cfc8a")
+const PICK := Color("ffd23f")
+const ATK_C := Color("f08a1c")
+const HP_C := Color("e0335e")
+const NO_COLOR := Color(0, 0, 0, 0)
+const BOARD_RECT := Rect2(96, 136, 1000, 320)
+const HAND_RECT := Rect2(330, 600, 620, 120)  # 手牌露出來的範圍
+const CARD_SIZE := Vector2(124, 176)
+const MINION_SIZE := Vector2(104, 112)
+const HERO_SIZE := 108.0
+const HERO_Y := [462.0, 22.0]     # [玩家, 對手] 英雄頭像的 y
+const MAX_BOARD := 7
+const MAX_HAND := 10
+const MAX_COINS := 10
+
+var G: Dictionary = {}
+var busy := false
+var sel: Dictionary = {}      # {type: card|minion|power|drag, uid, targets: Array 或 null}
+var press: Dictionary = {}    # 手牌按下／拖曳狀態
+var speed := 1.0
+var sim := false
+var uid_seq := 0
+var seen: Dictionary = {}
+var nodes: Dictionary = {}    # uid -> 目前畫面上的節點
+var mull_set: Dictionary = {}
+var log_count := -1
+var tex_cache: Dictionary = {}
+var mouse_pos := Vector2.ZERO  # 滑鼠位置（畫布座標），由 _input 更新
+
+var font: Font
+var font_bold: Font
+var stage: Control
+var rows: Array = [null, null]
+var hero_boxes: Array = [null, null]
+var info_boxes: Array = [null, null]
+var hand_box: Control
+var enemy_hand_box: Control
+var history_box: Control
+var deck_boxes: Array = [null, null]
+var end_btn: Button
+var turn_lbl: Label
+var board_tip: Label
+var arrow: Control
+var fx: Control
+var preview: Control
+var reveal_box: Control
+var banner_lbl: Label
+var hint_lbl: Label
+var start_layer: Control
+var mull_layer: Control
+var over_layer: Control
+var power_node: Control
+var hint_tween: Tween
+var quit_btn: Button
+var quit_armed_ms := 0
+var game_id := 0              # 每開一局／離開一局就加一，讓上一局還在跑的流程停下來
+
+# ---- 連線對戰 ----
+var net: Node
+var net_mode := ""            # ""：單人對電腦｜"host"：房主（跑規則）｜"guest"：訪客（只顯示房主傳來的畫面）
+var room_code := ""
+var peer_id := ""             # 房主記住的對手連線代號
+var peer_seen_ms := 0
+var net_was_open := false
+var host_broker := 0
+var retry_count := 0
+var my_hero := "chicken"
+var invite_code := ""         # 從網址 ?room= 帶進來的房號
+var join_digits := ""
+var join_start_ms := 0
+var join_sent_ms := 0
+var joined := false
+var mull_sent := false
+var pending_ms := 0           # 訪客送出動作後，等房主回應的起始時間
+var last_snap_hash := 0
+var last_snap_ms := 0
+var snap_dirty := false       # 房主：局面有變、還沒傳給訪客
+var peer_act_n := 0           # 房主：已經處理到訪客的第幾個動作
+var act_seq := 0              # 訪客：自己送出的動作編號
+var pending_act: Dictionary = {}
+var last_applied_hash := 0
+var hb_ms := 0
+var over_shown := false
+var lobby_layer: Control
+var lobby_status: Label
+var net_lbl: Label
+var rotate_lbl: Label
+
+# ---- 觸控 ----
+var touch_mode := false
+var hold_token := 0
+var hold_shown := false
+var debug_input := false      # 網址加上 ?debug=1 時，把觸控／滑鼠事件印到瀏覽器主控台
+
+
+# ============================================================ 啟動
+
+func _ready() -> void:
+	randomize()
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	font = mk_font(500)
+	font_bold = mk_font(800)
+	net = NET.new()
+	add_child(net)
+	net.opened.connect(_on_net_opened)
+	net.closed.connect(_on_net_closed)
+	net.message.connect(_on_net_message)
+	if OS.has_feature("web"):
+		var q = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('room') || ''")
+		if q is String and q.length() == 6 and q.is_valid_int():
+			invite_code = q
+		debug_input = str(JavaScriptBridge.eval("window.location.search")).contains("debug=1")
+	build_stage()
+	resized.connect(_layout_stage)
+	_layout_stage()
+	show_start()
+	dev_mode.call_deferred()
+
+
+## 優先用專案內附的字型（網頁版和手機沒有系統字型可用）；沒有才退回系統字型。
+func mk_font(weight: int) -> Font:
+	var path := "res://fonts/hanbao-%s.ttf" % ("bold" if weight >= 700 else "regular")
+	if ResourceLoader.exists(path):
+		return load(path)
+	var f := SystemFont.new()
+	f.font_names = PackedStringArray(["Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC"])
+	f.font_weight = weight
+	f.allow_system_fallback = true
+	return f
+
+
+func _layout_stage() -> void:
+	stage.position = ((size - Vector2(W, H)) / 2).floor()
+	if rotate_lbl != null:
+		rotate_lbl.visible = size.y > size.x * 1.05   # 直拿手機：提醒轉成橫向
+		rotate_lbl.position = Vector2(0, maxf(0.0, stage.position.y - 250))
+		rotate_lbl.size = Vector2(size.x, 230)
+
+
+func _process(_dt: float) -> void:
+	if arrow != null and sel.get("targets") != null:
+		arrow.queue_redraw()
+	if quit_armed_ms > 0 and Time.get_ticks_msec() - quit_armed_ms >= 3000:
+		quit_armed_ms = 0
+		quit_btn.text = "離開"
+	if net_mode != "":
+		net_tick()
+
+
+# ============================================================ 介面小工具
+
+func sb(bg: Color, border: Color = NO_COLOR, bw: int = 0, radius: int = 0, shadow: Color = NO_COLOR, shadow_size: int = 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(bw)
+	s.set_corner_radius_all(radius)
+	s.shadow_color = shadow
+	s.shadow_size = shadow_size
+	s.anti_aliasing = true
+	return s
+
+
+func panel(parent: Node, rect: Rect2, style: StyleBox) -> Panel:
+	var p := Panel.new()
+	p.position = rect.position
+	p.size = rect.size
+	p.add_theme_stylebox_override("panel", style)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(p)
+	return p
+
+
+func label(parent: Node, rect: Rect2, text: String, fsize: int, color: Color, bold: bool = false, align: int = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_font_override("font", font_bold if bold else font)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	l.position = rect.position
+	l.size = rect.size
+	return l
+
+
+func wrap_label(parent: Node, rect: Rect2, text: String, fsize: int, color: Color, align: int = HORIZONTAL_ALIGNMENT_CENTER, valign: int = VERTICAL_ALIGNMENT_CENTER) -> Label:
+	var l := Label.new()
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(rect.size.x, 0)
+	l.size = rect.size
+	l.text = text
+	l.horizontal_alignment = align
+	l.vertical_alignment = valign
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_font_override("font", font)
+	l.add_theme_constant_override("line_spacing", 0)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	l.position = rect.position
+	l.size = rect.size
+	return l
+
+
+func badge(parent: Node, center: Vector2, r: float, text: String, bg: Color, fcolor: Color, fsize: int, round_shape: bool = true) -> Label:
+	var rr := Vector2(r, r)
+	panel(parent, Rect2(center - rr, rr * 2), sb(bg, INK, maxi(2, roundi(r * 0.17)), roundi(r) if round_shape else roundi(r * 0.35)))
+	var l := label(parent, Rect2(center - rr * 1.5, rr * 3), text, fsize, fcolor, true)
+	l.add_theme_constant_override("outline_size", maxi(3, roundi(fsize * 0.3)))
+	l.add_theme_color_override("font_outline_color", INK)
+	return l
+
+
+func mk_button(parent: Node, rect: Rect2, text: String, fsize: int, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_override("font", font_bold)
+	b.add_theme_font_size_override("font_size", fsize)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(key, INK)
+	b.add_theme_color_override("font_disabled_color", Color("8a8296"))
+	style_button(b, COIN)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	b.position = rect.position
+	b.size = rect.size
+	return b
+
+
+func style_button(b: Button, base: Color) -> void:
+	b.add_theme_stylebox_override("normal", sb(base, INK, 3, 14, Color(0, 0, 0, 0.4), 4))
+	b.add_theme_stylebox_override("hover", sb(base.lightened(0.25), INK, 3, 14, Color(0, 0, 0, 0.4), 4))
+	b.add_theme_stylebox_override("pressed", sb(base.darkened(0.15), INK, 3, 14))
+	b.add_theme_stylebox_override("disabled", sb(Color("4a4260"), Color("2a2440"), 3, 14))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+
+func art_tex(img: String) -> Texture2D:
+	if not tex_cache.has(img):
+		var path := "res://art/%s.png" % img
+		tex_cache[img] = load(path) if ResourceLoader.exists(path) else null
+	return tex_cache[img]
+
+
+## 放一張像素圖（res://art/<img>.png）；找不到圖時退回用 emoji。
+func art_node(parent: Node, rect: Rect2, img: String, fallback: String, fsize: int) -> Control:
+	var tex := art_tex(img)
+	if tex == null:
+		return label(parent, rect, fallback, fsize, Color.WHITE)
+	var t := TextureRect.new()
+	t.texture = tex
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(t)
+	t.position = rect.position
+	t.size = rect.size
+	return t
+
+
+func clear(n: Node) -> void:
+	for c in n.get_children():
+		n.remove_child(c)
+		c.queue_free()
+
+
+func plain(parent: Node, rect: Rect2, filter: int = Control.MOUSE_FILTER_IGNORE) -> Control:
+	var c := Control.new()
+	c.mouse_filter = filter
+	parent.add_child(c)
+	c.position = rect.position
+	c.size = rect.size
+	return c
+
+
+func overlay() -> Control:
+	var o := plain(stage, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.04, 0.11, 0.93)
+	bg.size = Vector2(W, H)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	o.add_child(bg)
+	o.visible = false
+	return o
+
+
+# ============================================================ 建立舞台
+
+func build_stage() -> void:
+	var back := ColorRect.new()
+	back.color = Color("0b0818")
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(back)
+
+	stage = Control.new()
+	stage.size = Vector2(W, H)
+	stage.clip_contents = true
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(stage)
+
+	# 夜空漸層
+	var g := Gradient.new()
+	g.set_color(0, Color("17123a"))
+	g.set_color(1, Color("160f30"))
+	g.add_point(0.55, Color("2c1b50"))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	gt.width = 8
+	gt.height = 256
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.size = Vector2(W, H)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(tr)
+
+	# 燈串
+	var lights := plain(stage, Rect2(0, 0, W, 20))
+	lights.draw.connect(func() -> void:
+		var cols := [Color("ffd166"), Color("ff6b6b"), Color("6bdcff"), Color("9dff9d")]
+		for i in 33:
+			var p := Vector2(i * 40.0, 7.0 + 3.0 * sin(i * 1.3))
+			var col: Color = cols[i % 4]
+			lights.draw_circle(p, 9.0, Color(col, 0.22))
+			lights.draw_circle(p, 4.0, col))
+
+	# 擂台（場地）：上排對手、下排玩家
+	panel(stage, BOARD_RECT, sb(Color("5c1b28"), Color("2a0b12"), 3, 18, Color(0, 0, 0, 0.5), 12))
+	var inner := sb(NO_COLOR, Color(GOLD, 0.55), 2, 13)
+	inner.draw_center = false
+	panel(stage, BOARD_RECT.grow(-8), inner)
+	var mid := BOARD_RECT.get_center()
+	panel(stage, Rect2(BOARD_RECT.position.x + 24, mid.y - 1, BOARD_RECT.size.x - 48, 2), sb(Color(GOLD, 0.3)))
+	var chars := ["憨", "包", "擂", "台"]
+	for i in 4:
+		var cx := mid.x + (i - 1.5) * 220.0
+		panel(stage, Rect2(cx - 16, mid.y - 12, 32, 24), sb(Color("5c1b28")))
+		label(stage, Rect2(cx - 20, mid.y - 14, 40, 28), chars[i], 16, Color(GOLD, 0.7), true)
+	rows[1] = plain(stage, Rect2(BOARD_RECT.position.x, BOARD_RECT.position.y + 4, BOARD_RECT.size.x, 152))
+	rows[0] = plain(stage, Rect2(BOARD_RECT.position.x, BOARD_RECT.position.y + 164, BOARD_RECT.size.x, 152))
+	board_tip = label(stage, Rect2(mid.x - 170, mid.y - 15, 340, 30), "▼ 點一下場地，把牌打出去", 15, PICK, true)
+	board_tip.add_theme_stylebox_override("normal", sb(Color(0.08, 0.06, 0.16, 0.92), Color(GOLD, 0.6), 2, 10))
+	board_tip.visible = false
+
+	# 左側：最近的出牌紀錄（小圖示）
+	panel(stage, Rect2(8, 124, 76, 344), sb(Color(0, 0, 0, 0.3), Color(GOLD, 0.25), 2, 12))
+	history_box = plain(stage, Rect2(14, 130, 64, 332))
+
+	# 右側：牌庫、回合、結束回合
+	deck_boxes[1] = plain(stage, Rect2(1104, 136, 168, 92))
+	deck_boxes[0] = plain(stage, Rect2(1104, 364, 168, 92))
+	turn_lbl = label(stage, Rect2(1104, 238, 168, 24), "", 15, CREAM, true)
+	end_btn = mk_button(stage, Rect2(1112, 266, 152, 60), "結束回合", 22, _on_end_pressed)
+	net_lbl = label(stage, Rect2(1100, 332, 176, 22), "", 12, Color(CREAM, 0.8))
+	quit_btn = mk_button(stage, Rect2(8, 34, 76, 34), "離開", 14, _on_quit_pressed)
+	style_button(quit_btn, Color("c9c2dd"))
+
+	# 銅板：對手在右上、玩家在右下
+	for pi in 2:
+		var iy := 648.0 if pi == 0 else 14.0
+		panel(stage, Rect2(980, iy, 288, 60), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.35), 2, 14))
+		info_boxes[pi] = plain(stage, Rect2(980, iy, 288, 60))
+
+	# 英雄在上下正中間；對手手牌壓在對手英雄後面，玩家手牌疊在最前面
+	enemy_hand_box = plain(stage, Rect2(340, -58, 600, 90))
+	for pi in 2:
+		hero_boxes[pi] = plain(stage, Rect2(400, HERO_Y[pi], 480, HERO_SIZE))
+	hand_box = plain(stage, Rect2(0, 0, W, H))
+
+	arrow = plain(stage, Rect2(0, 0, W, H))
+	arrow.draw.connect(_draw_arrow)
+	fx = plain(stage, Rect2(0, 0, W, H))
+	preview = plain(stage, Rect2(0, 0, 10, 10))
+	preview.visible = false
+	reveal_box = plain(stage, Rect2(112, 168, 186, 264))
+	reveal_box.visible = false
+
+	banner_lbl = label(stage, Rect2(0, 246, W, 100), "", 68, PICK, true)
+	banner_lbl.add_theme_constant_override("outline_size", 18)
+	banner_lbl.add_theme_color_override("font_outline_color", Color("7a1d2a"))
+	banner_lbl.visible = false
+
+	hint_lbl = label(stage, Rect2(410, mid.y - 20, 460, 40), "", 16, CREAM, true)
+	var hs := sb(Color(0.08, 0.06, 0.16, 0.94), GOLD, 2, 12)
+	hs.set_content_margin_all(8)
+	hint_lbl.add_theme_stylebox_override("normal", hs)
+	hint_lbl.visible = false
+
+	start_layer = overlay()
+	mull_layer = overlay()
+	over_layer = overlay()
+	lobby_layer = overlay()
+
+	rotate_lbl = label(self, Rect2(0, 0, 100, 100), "請把手機轉成橫向\n畫面會比較大", 80, PICK, true)
+	rotate_lbl.visible = false
+
+
+func render_start() -> void:
+	clear_keep_bg(start_layer)
+	var t := label(start_layer, Rect2(0, 18, W, 104), "憨包戰紀", 80, PICK, true)
+	t.add_theme_constant_override("outline_size", 20)
+	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
+	label(start_layer, Rect2(0, 122, W, 26), "夜市擂台卡牌對戰 · 雛型 v0.2", 17, Color("d8cfee"))
+	label(start_layer, Rect2(0, 158, W, 28), "先選一位攤主", 19, CREAM, true)
+	var ids: Array = DB.HEROES.keys()
+	for i in ids.size():
+		var hid: String = ids[i]
+		var h: Dictionary = DB.HEROES[hid]
+		var picked := hid == my_hero
+		var card := plain(start_layer, Rect2(190.0 + i * 320.0, 196, 260, 330), Control.MOUSE_FILTER_STOP)
+		var normal_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color(0, 0, 0, 0.5), 20 if picked else 8)
+		var hover_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color.WHITE, 20 if picked else 14)
+		var body := panel(card, Rect2(0, 0, 260, 330), normal_style)
+		if not picked:
+			body.modulate = Color(0.8, 0.8, 0.85)
+		else:
+			label(card, Rect2(170, -14, 100, 28), "已選", 15, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 3, 12))
+		panel(card, Rect2(76, 12, 108, 108), sb(Color(DB.CLS_COLOR[hid]), INK, 4, 18))
+		art_node(card, Rect2(82, 18, 96, 96), "hero_" + hid, h.art, 58)
+		label(card, Rect2(0, 122, 260, 32), h.name, 24, INK, true)
+		wrap_label(card, Rect2(22, 154, 216, 50), h.style, 13, INK)
+		panel(card, Rect2(22, 208, 216, 2), sb(Color(INK, 0.25)))
+		label(card, Rect2(0, 214, 260, 22), "英雄能力（%d 銅板）" % h.power.cost, 13, Color("8a5a2a"), true)
+		var pname: String = h.power.name
+		var px := (260.0 - (38.0 + pname.length() * 21.0)) / 2
+		art_node(card, Rect2(px, 236, 32, 32), h.power.get("img", ""), h.power.art, 20)
+		label(card, Rect2(px + 38, 238, 140, 30), pname, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+		wrap_label(card, Rect2(22, 272, 216, 44), h.power.text, 13, INK)
+		card.mouse_entered.connect(func() -> void: body.add_theme_stylebox_override("panel", hover_style))
+		card.mouse_exited.connect(func() -> void: body.add_theme_stylebox_override("panel", normal_style))
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and my_hero != hid:
+				my_hero = hid
+				render_start.call_deferred())
+	mk_button(start_layer, Rect2(250, 546, 240, 58), "單人對電腦", 22, start_solo)
+	var hb := mk_button(start_layer, Rect2(520, 546, 240, 58), "建立房間", 22, host_room)
+	var jb := mk_button(start_layer, Rect2(790, 546, 240, 58), "加入房間", 22, open_join)
+	style_button(hb, Color("7bd0ff"))
+	style_button(jb, Color("7bd0ff"))
+	if invite_code != "":
+		label(start_layer, Rect2(0, 610, W, 26), "收到邀請房號 %s：選好攤主後按「加入房間」" % invite_code, 16, GREEN, true)
+	wrap_label(start_layer, Rect2(140, 640, 1000, 70),
+		"每回合多一枚銅板（最多 10 枚），用銅板打出手牌。點手牌再點場地（或直接拖上去）出牌；點自己的手下再點目標來攻擊。把對手英雄的生命打到 0 就贏了。\n連線對戰：一個人「建立房間」，把房號告訴另一個人，對方「加入房間」輸入房號。",
+		13, Color("d8cfee"))
+
+
+func start_solo() -> void:
+	leave_room()
+	new_game(my_hero)
+
+
+func _on_quit_pressed() -> void:
+	var now := Time.get_ticks_msec()
+	if quit_armed_ms > 0 and now - quit_armed_ms < 3000:
+		quit_armed_ms = 0
+		quit_btn.text = "離開"
+		show_start()
+		return
+	quit_armed_ms = now
+	quit_btn.text = "確定離開？"   # 再按一次才真的離開，避免誤觸
+
+
+# ============================================================ 房間大廳與連線對戰
+
+func net_send(d: Dictionary) -> void:
+	if net_mode == "host":
+		d["to"] = peer_id   # 房主的訊息只給已經加入的那一位
+	net.send(d)
+
+
+func leave_room() -> void:
+	if net_mode != "":
+		net_send({t = "bye"})
+	net.stop()
+	net_mode = ""
+	room_code = ""
+	peer_id = ""
+	joined = false
+	pending_ms = 0
+	retry_count = 0
+	if net_lbl != null:
+		net_lbl.text = ""
+
+
+func host_room() -> void:
+	leave_room()
+	net_mode = "host"
+	host_broker = 0
+	_host_connect()
+
+
+func _host_connect() -> void:
+	net_was_open = false
+	room_code = "%d%05d" % [host_broker + 1, randi() % 100000]
+	net.start(host_broker, room_code, true)
+	show_lobby("host")
+
+
+func open_join() -> void:
+	leave_room()
+	if invite_code != "" and join_digits == "":
+		join_digits = invite_code
+	show_lobby("join")
+
+
+func join_room() -> void:
+	if join_digits.length() != 6:
+		return
+	var idx := int(join_digits.substr(0, 1)) - 1
+	if idx < 0 or idx >= NET.BROKERS.size():
+		show_lobby("join", "房號不正確，請再確認一次。")
+		return
+	leave_room()
+	game_id += 1
+	net_mode = "guest"
+	room_code = join_digits
+	net_was_open = false
+	mull_sent = false
+	act_seq = 0
+	last_applied_hash = 0
+	join_start_ms = Time.get_ticks_msec()
+	join_sent_ms = 0
+	net.start(idx, room_code, false)
+	show_lobby("wait", "正在連線…")
+
+
+func _numpad(key: String) -> void:
+	if key == "清除":
+		join_digits = ""
+	elif key == "刪除":
+		join_digits = join_digits.substr(0, maxi(0, join_digits.length() - 1))
+	elif join_digits.length() < 6:
+		join_digits += key
+	show_lobby("join")
+
+
+func copy_invite() -> void:
+	var text := room_code
+	if OS.has_feature("web"):
+		var base = JavaScriptBridge.eval("window.location.origin + window.location.pathname")
+		if base is String:
+			text = "%s?room=%s" % [base, room_code]
+	DisplayServer.clipboard_set(text)
+	if lobby_status != null and is_instance_valid(lobby_status):
+		lobby_status.text = "已複製。如果貼不出來，直接把房號告訴對方也可以。"
+
+
+func show_lobby(kind: String, msg: String = "") -> void:
+	clear_keep_bg(lobby_layer)
+	lobby_status = null
+	start_layer.visible = false
+	lobby_layer.visible = true
+	match kind:
+		"host":
+			label(lobby_layer, Rect2(0, 96, W, 60), "建立房間", 44, PICK, true)
+			if net.is_open():
+				label(lobby_layer, Rect2(0, 190, W, 30), "房間號碼", 20, CREAM)
+				var code := label(lobby_layer, Rect2(0, 222, W, 130), " ".join(room_code.split("")), 100, Color.WHITE, true)
+				code.add_theme_constant_override("outline_size", 16)
+				code.add_theme_color_override("font_outline_color", Color("7a1d2a"))
+				wrap_label(lobby_layer, Rect2(240, 366, 800, 60), "把這組號碼傳給朋友，請對方按「加入房間」後輸入。\n對方一加入就會自動開打。", 18, CREAM)
+				lobby_status = label(lobby_layer, Rect2(0, 436, W, 30), "等待對手加入…", 18, GREEN, true)
+				mk_button(lobby_layer, Rect2(W / 2 - 250, 500, 240, 58), "複製邀請連結" if OS.has_feature("web") else "複製房號", 20, copy_invite)
+				mk_button(lobby_layer, Rect2(W / 2 + 10, 500, 240, 58), "取消", 20, show_start)
+			else:
+				lobby_status = label(lobby_layer, Rect2(0, 300, W, 30), "正在連線…", 20, CREAM)
+				mk_button(lobby_layer, Rect2(W / 2 - 120, 400, 240, 58), "取消", 20, show_start)
+		"join":
+			label(lobby_layer, Rect2(0, 60, W, 60), "加入房間", 44, PICK, true)
+			label(lobby_layer, Rect2(0, 122, W, 26), "輸入對方給你的 6 位數房號", 17, CREAM)
+			for i in 6:
+				var bx := W / 2 - 217 + i * 74.0
+				panel(lobby_layer, Rect2(bx, 160, 64, 80), sb(Color(0, 0, 0, 0.45), GOLD if i == join_digits.length() else Color(GOLD, 0.4), 3, 10))
+				if i < join_digits.length():
+					label(lobby_layer, Rect2(bx, 160, 64, 80), join_digits.substr(i, 1), 46, Color.WHITE, true)
+			var keys: Array[String] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "清除", "0", "刪除"]
+			for i in keys.size():
+				var key := keys[i]
+				var kb := mk_button(lobby_layer, Rect2(W / 2 - 175 + (i % 3) * 120.0, 262 + floorf(i / 3.0) * 66.0, 110, 58), key, 24 if key.length() == 1 else 18, _numpad.bind(key))
+				style_button(kb, Color("e9dcc0"))
+			var ok := mk_button(lobby_layer, Rect2(W / 2 - 250, 548, 240, 58), "加入", 22, join_room)
+			ok.disabled = join_digits.length() != 6
+			mk_button(lobby_layer, Rect2(W / 2 + 10, 548, 240, 58), "取消", 22, show_start)
+			lobby_status = label(lobby_layer, Rect2(0, 620, W, 30), msg, 17, Color("ff8a8a"), true)
+		"wait":
+			label(lobby_layer, Rect2(0, 200, W, 60), "加入房間 " + room_code, 40, PICK, true)
+			lobby_status = label(lobby_layer, Rect2(0, 290, W, 30), msg, 20, CREAM)
+			mk_button(lobby_layer, Rect2(W / 2 - 120, 380, 240, 58), "取消", 20, show_start)
+		_:
+			wrap_label(lobby_layer, Rect2(190, 230, 900, 90), msg, 30, CREAM)
+			mk_button(lobby_layer, Rect2(W / 2 - 120, 380, 240, 58), "回主選單", 20, show_start)
+
+
+## 連線出狀況或對手離開：如果這局已經打完就不打擾，否則回到訊息畫面。
+func show_net_error(msg: String) -> void:
+	var finished: bool = not G.is_empty() and G.over != ""
+	leave_room()
+	if finished:
+		return
+	game_id += 1
+	G = {}
+	sel = {}
+	press = {}
+	busy = false
+	mull_layer.visible = false
+	over_layer.visible = false
+	hide_preview()
+	show_lobby("msg", msg)
+
+
+func in_net_game() -> bool:
+	return not G.is_empty() and (joined if net_mode == "guest" else peer_id != "")
+
+
+func _on_net_opened() -> void:
+	net_was_open = true
+	retry_count = 0
+	peer_seen_ms = Time.get_ticks_msec()
+	if in_net_game():
+		# 斷線後重新連上：把局面對齊
+		if net_mode == "host":
+			push_snapshot(true)
+		else:
+			net_send({t = "sync"})
+	elif net_mode == "host":
+		show_lobby("host")
+	elif net_mode == "guest":
+		join_start_ms = Time.get_ticks_msec()
+		show_lobby("wait", "已連上，正在找房間…")
+
+
+func _on_net_closed(_reason: String) -> void:
+	if net_mode == "":
+		return
+	if in_net_game():
+		if G.over != "":
+			return   # 已經打完了，不需要再連
+		retry_count += 1
+		if retry_count > 6:
+			show_net_error("連線中斷了。")
+			return
+		net_lbl.text = "重新連線中…"
+		net_lbl.add_theme_color_override("font_color", Color("ff8a8a"))
+		var room := room_code
+		await get_tree().create_timer(1.0).timeout
+		if net_mode != "" and room_code == room and net.state == "idle":
+			net.start(int(room.substr(0, 1)) - 1, room, net_mode == "host")
+		return
+	if net_mode == "host" and not net_was_open:
+		host_broker += 1
+		if host_broker < NET.BROKERS.size():
+			_host_connect()   # 換下一個連線伺服器再試
+			return
+	if not net_was_open:
+		show_net_error("連不上連線伺服器，請檢查網路後再試一次。")
+	else:
+		show_net_error("連線中斷了。")
+
+
+func net_tick() -> void:
+	var now := Time.get_ticks_msec()
+	if not net.is_open():
+		return
+	if net_mode == "guest" and now - hb_ms > 4000:
+		hb_ms = now
+		net_send({t = "hb"})
+	if net_mode == "host" and in_net_game():
+		# 局面有變就傳（最快每 80 毫秒一次）；沒變也每 2.5 秒重傳一次。
+		# 公開伺服器偶爾會掉訊息，這樣掉了也會自己對齊回來。
+		if snap_dirty and now - last_snap_ms >= 80:
+			push_snapshot()
+		elif now - last_snap_ms >= 2500:
+			push_snapshot(true)
+	if net_mode == "guest":
+		if not joined:
+			if now - join_start_ms > 14000:
+				show_net_error("找不到這個房間，請確認房號，或請對方重新建立房間。")
+				return
+			if now - join_sent_ms > 1500:
+				join_sent_ms = now
+				net_send({t = "join", hero = my_hero})
+		elif pending_ms > 0 and now - pending_ms > 3000:
+			pending_ms = now
+			net_send(pending_act.duplicate())   # 沒收到回應：同一個動作再送一次（房主會略過重複的）
+	if not in_net_game():
+		return
+	if now - peer_seen_ms > 12000:
+		net_lbl.text = "對手沒有回應…"
+		net_lbl.add_theme_color_override("font_color", Color("ff8a8a"))
+	else:
+		net_lbl.text = "連線對戰 · 房號 " + room_code
+		net_lbl.add_theme_color_override("font_color", Color(CREAM, 0.8))
+
+
+func _on_net_message(msg: Dictionary) -> void:
+	var t := str(msg.get("t", ""))
+	var cid := str(msg.get("cid", ""))
+	var now := Time.get_ticks_msec()
+	if net_mode == "host":
+		if t == "join":
+			var hero := str(msg.get("hero", ""))
+			if peer_id == "" and DB.HEROES.has(hero):
+				peer_id = cid
+				peer_seen_ms = now
+				lobby_layer.visible = false
+				new_game(my_hero, hero)
+			elif cid == peer_id:
+				peer_seen_ms = now
+				push_snapshot(true)
+			else:
+				net.send({t = "full", to = cid})
+			return
+		if cid != peer_id or peer_id == "":
+			return
+		peer_seen_ms = now
+		match t:
+			"mull":
+				if not G.is_empty() and G.phase == "mulligan" and not G.mull_done[1]:
+					var swap = msg.get("swap", [])
+					G.mull_swap = swap if swap is Array else []
+					G.mull_done[1] = true
+					if G.mull_done[0]:
+						begin_play()
+					else:
+						push_snapshot(true)
+			"act":
+				var n := int(msg.get("n", 0))
+				if n <= peer_act_n:
+					push_snapshot(true)   # 重複送來的動作：不再執行，只回報目前局面
+				else:
+					peer_act_n = n
+					remote_action(str(msg.get("k", "")), int(msg.get("u", 0)), int(msg.get("x", 0)))
+			"sync":
+				push_snapshot(true)
+			"bye":
+				show_net_error("對手離開了。")
+	elif net_mode == "guest":
+		if str(msg.get("to", "")) != net.client_id:
+			return
+		peer_seen_ms = now
+		match t:
+			"snap":
+				if msg.get("g") is Dictionary:
+					apply_snapshot(msg.g)
+			"fx":
+				if joined:
+					apply_fx(msg)
+			"full":
+				show_net_error("這個房間已經有人了。")
+			"bye":
+				show_net_error("對手離開了。")
+
+
+# ---- 房主：把目前局面（換成對手的視角）傳給訪客 ----
+
+func net_fx(d: Dictionary) -> void:
+	if net_mode == "host" and peer_id != "":
+		if snap_dirty:
+			push_snapshot()   # 先把局面傳過去，特效才會演在對的畫面上
+		d["t"] = "fx"
+		net_send(d)
+
+
+func player_view(p: Dictionary, own: bool) -> Dictionary:
+	var now := Time.get_ticks_msec()
+	var board: Array = []
+	for m in p.board:
+		var c: Dictionary = m.duplicate()
+		c.owner = 1 - m.owner
+		c.hit = now - m.hit_at < 350
+		c.hit_at = 0
+		board.append(c)
+	var hero: Dictionary = p.hero.duplicate()
+	hero.owner = 1 - hero.owner
+	hero.hit = now - p.hero.hit_at < 350
+	hero.hit_at = 0
+	var hand: Array = []
+	for c in p.hand:
+		hand.append(c.duplicate() if own else {uid = 0, id = ""})   # 對手的手牌只給張數
+	var deck: Array = []
+	deck.resize(p.deck.size())                                       # 牌庫只給張數
+	return {pi = 1 - p.pi, hero_id = p.hero_id, hero = hero, coins = p.coins, max_coins = p.max_coins,
+		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used}
+
+
+func snapshot_for_guest() -> Dictionary:
+	var flip := {"": "", "win": "lose", "lose": "win", "draw": "draw"}
+	var hist: Array = []
+	for h in G.history.slice(maxi(0, G.history.size() - 5)):
+		var e: Dictionary = h.duplicate(true)
+		e.pi = 1 - e.pi
+		if not e.tgt.is_empty():
+			e.tgt.owner = 1 - e.tgt.owner
+		hist.append(e)
+	return {
+		active = (1 - G.active) if G.active >= 0 else -1, turn = G.turn, phase = G.phase, over = flip[G.over],
+		first = 1 - G.first, history = hist, hist_n = G.hist_n, log = [], busy = busy, ack = peer_act_n,
+		mull_done = [G.mull_done[1], G.mull_done[0]],
+		players = [player_view(P(1), true), player_view(P(0), false)],
+	}
+
+
+func push_snapshot(force: bool = false) -> void:
+	if net_mode != "host" or peer_id == "" or G.is_empty() or not net.is_open():
+		return
+	snap_dirty = false
+	var snap := snapshot_for_guest()
+	var h := hash(var_to_bytes(snap))
+	if not force and h == last_snap_hash:
+		return
+	last_snap_hash = h
+	last_snap_ms = Time.get_ticks_msec()
+	net_send({t = "snap", g = snap})
+
+
+## 房主：執行訪客送來的動作（先檢查合不合法；不合法就把正確局面再傳一次）。
+func remote_action(k: String, u: int, x: int) -> void:
+	if G.is_empty() or G.phase != "play" or G.active != 1 or busy or G.over != "":
+		push_snapshot(true)
+		return
+	var target = find_char(x) if x != 0 else null
+	var ok := false
+	match k:
+		"play":
+			if why_unplayable(1, u) == "":
+				var d: Dictionary = DB.CARDS[hand_card(1, u).id]
+				var v: Array = uids(valid_targets(1, d.target)) if d.has("target") else []
+				if v.is_empty():
+					target = null
+					ok = true
+				else:
+					ok = target != null and v.has(x)
+				if ok:
+					act(play_card.bind(1, u, target))
+		"attack":
+			var m = find_char(u)
+			if m != null and not m.is_hero and m.owner == 1 and can_attack(m) and target != null and uids(attack_targets(1)).has(x):
+				ok = true
+				act(attack.bind(m, target))
+		"power":
+			var p := P(1)
+			var pw: Dictionary = DB.HEROES[p.hero_id].power
+			if not p.power_used and p.coins >= pw.cost:
+				if pw.has("target"):
+					ok = target != null and uids(valid_targets(1, pw.target)).has(x)
+				else:
+					target = null
+					ok = not (pw.eff.op == "summon" and p.board.size() >= MAX_BOARD)
+				if ok:
+					act(use_power.bind(1, target))
+		"end":
+			ok = true
+			act(remote_end_flow)
+	if not ok:
+		push_snapshot(true)
+
+
+func remote_end_flow() -> void:
+	await end_turn(1)
+	if G.over != "":
+		return
+	await start_turn(0)
+
+
+# ---- 訪客：套用房主傳來的局面與特效 ----
+
+func apply_snapshot(g: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	var acked: bool = int(g.get("ack", 0)) >= act_seq   # 房主處理到我最後送出的動作了嗎
+	if acked:
+		pending_ms = 0
+	var h := hash(var_to_bytes(g))
+	if joined and h == last_applied_hash:
+		return   # 定時重傳、內容沒變：不用重畫
+	last_applied_hash = h
+	for p in g.players:
+		p.hero.hit_at = now if p.hero.get("hit", false) else -9999
+		for m in p.board:
+			m.hit_at = now if m.get("hit", false) else -9999
+	G = g
+	busy = g.busy if acked else true
+	if not joined:
+		joined = true
+		seen.clear()
+		log_count = -1
+		over_shown = false
+		lobby_layer.visible = false
+		start_layer.visible = false
+		over_layer.visible = false
+		clear(fx)
+		hide_preview()
+	if mull_sent:
+		G.mull_done[0] = true
+	if not idle():
+		sel = {}
+		press = {}
+	if G.phase == "mulligan":
+		if not G.mull_done[0] and not mull_layer.visible:
+			show_mulligan()
+	else:
+		mull_layer.visible = false
+	render()
+	if G.over != "" and not over_shown:
+		over_shown = true
+		show_game_over()
+
+
+func apply_fx(m: Dictionary) -> void:
+	match str(m.get("k", "")):
+		"float":
+			float_text(int(m.get("u", 0)), str(m.get("s", "")), Color(str(m.get("c", "ffffff"))))
+		"lunge":
+			lunge(int(m.get("a", 0)), int(m.get("b", 0)))
+		"banner":
+			banner("你的回合" if int(m.get("pi", 1)) == 0 else "對手的回合")
+		"reveal":
+			if DB.CARDS.has(str(m.get("id", ""))):
+				reveal(str(m.id))
+
+
+func show_start() -> void:
+	leave_room()
+	game_id += 1
+	G = {}
+	sel = {}
+	press = {}
+	busy = false
+	over_layer.visible = false
+	mull_layer.visible = false
+	lobby_layer.visible = false
+	hide_preview()
+	render_start()
+	start_layer.visible = true
+
+
+# ============================================================ 規則引擎
+
+func next_uid() -> int:
+	uid_seq += 1
+	return uid_seq
+
+
+func P(pi: int) -> Dictionary:
+	return G.players[pi]
+
+
+func who(pi: int) -> String:
+	return "你" if pi == 0 else "對手"
+
+
+func log_msg(text: String) -> void:
+	G.log.append(text)
+
+
+func wait(t: float) -> void:
+	if speed <= 0.0:
+		return
+	var gid := game_id
+	await get_tree().create_timer(t * speed).timeout
+	if gid != game_id:
+		await never   # 這一局已經結束或被放棄：還沒跑完的流程就停在這裡，不會動到新的一局
+
+
+func mk_player(pi: int, hero_id: String) -> Dictionary:
+	var deck: Array = []
+	for id in DB.deck_of(hero_id):
+		deck.append({uid = next_uid(), id = id})
+	deck.shuffle()
+	return {
+		pi = pi, hero_id = hero_id,
+		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999},
+		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false,
+	}
+
+
+func mk_minion(id: String, pi: int) -> Dictionary:
+	var d: Dictionary = DB.CARDS[id]
+	var kw: Array = d.get("kw", [])
+	return {
+		uid = next_uid(), id = id, is_hero = false, owner = pi,
+		atk = d.atk, hp = d.hp, max_hp = d.hp,
+		taunt = kw.has("taunt"), shield = kw.has("shield"),
+		sick = not kw.has("charge"), attacks_left = 1, hit_at = -9999,
+	}
+
+
+func all_minions() -> Array:
+	return P(0).board + P(1).board
+
+
+func find_char(uid: int):
+	for pi in 2:
+		if P(pi).hero.uid == uid:
+			return P(pi).hero
+		for m in P(pi).board:
+			if m.uid == uid:
+				return m
+	return null
+
+
+func hand_card(pi: int, uid: int):
+	for c in P(pi).hand:
+		if c.uid == uid:
+			return c
+	return null
+
+
+func erase_uid(arr: Array, uid: int) -> void:
+	for i in arr.size():
+		if arr[i].uid == uid:
+			arr.remove_at(i)
+			return
+
+
+func uids(arr: Array) -> Array:
+	var out: Array = []
+	for x in arr:
+		out.append(x.uid)
+	return out
+
+
+func valid_targets(pi: int, spec: String) -> Array:
+	var my := P(pi)
+	var en := P(1 - pi)
+	match spec:
+		"any":
+			return [my.hero] + my.board + [en.hero] + en.board
+		"minion":
+			return my.board + en.board
+		"enemy_minion":
+			return en.board.duplicate()
+		"friendly_minion":
+			return my.board.duplicate()
+		"enemy":
+			return [en.hero] + en.board
+	return []
+
+
+func attack_targets(pi: int) -> Array:
+	var en := P(1 - pi)
+	var taunts: Array = []
+	for m in en.board:
+		if m.taunt and m.hp > 0:
+			taunts.append(m)
+	if not taunts.is_empty():
+		return taunts
+	return [en.hero] + en.board
+
+
+func can_attack(m: Dictionary) -> bool:
+	return not m.sick and m.attacks_left > 0 and m.atk > 0 and m.hp > 0
+
+
+func why_unplayable(pi: int, uid: int) -> String:
+	var c = hand_card(pi, uid)
+	if c == null:
+		return "找不到這張牌"
+	var d: Dictionary = DB.CARDS[c.id]
+	var p := P(pi)
+	if d.cost > p.coins:
+		return "銅板不夠！"
+	if d.type == "minion" and p.board.size() >= MAX_BOARD:
+		return "場上已經滿了！"
+	if d.type == "spell" and d.has("target") and valid_targets(pi, d.target).is_empty():
+		return "沒有可以指定的目標"
+	return ""
+
+
+func sdmg(pi: int, n: int) -> int:
+	for m in P(pi).board:
+		if m.hp > 0:
+			n += DB.CARDS[m.id].get("spell_power", 0)
+	return n
+
+
+func damage(t, n: int) -> int:
+	if t == null or n <= 0:
+		return 0
+	if not t.is_hero:
+		if t.hp <= 0:
+			return 0
+		if t.shield:
+			t.shield = false
+			float_text(t.uid, "鍋蓋！", PICK)
+			return 0
+	t.hp -= n
+	t.hit_at = Time.get_ticks_msec()
+	float_text(t.uid, "-%d" % n, Color("ff4d4d"))
+	return n
+
+
+func heal(t, n: int) -> int:
+	if t == null:
+		return 0
+	var v: int = mini(n, t.max_hp - t.hp)
+	if v > 0:
+		t.hp += v
+		float_text(t.uid, "+%d" % v, Color("7dff8f"))
+	return v
+
+
+func buff(m, a: int, h: int) -> void:
+	if m == null or m.is_hero:
+		return
+	m.atk += a
+	m.hp += h
+	m.max_hp += h
+	float_text(m.uid, "+%d/+%d" % [a, h], PICK)
+
+
+func destroy(m) -> void:
+	if m == null or m.is_hero:
+		return
+	m.shield = false
+	m.hp = 0
+	float_text(m.uid, "消滅", Color("ff4d4d"))
+
+
+func summon(pi: int, id: String):
+	var p := P(pi)
+	if p.board.size() >= MAX_BOARD:
+		return null
+	var m := mk_minion(id, pi)
+	p.board.append(m)
+	return m
+
+
+func draw_card(pi: int) -> void:
+	var p := P(pi)
+	if p.deck.is_empty():
+		p.fatigue += 1
+		log_msg("%s的牌庫空了，餓肚子受到 %d 點傷害" % [who(pi), p.fatigue])
+		damage(p.hero, p.fatigue)
+		return
+	var c = p.deck.pop_back()
+	if p.hand.size() >= MAX_HAND:
+		log_msg("%s手牌滿了，【%s】被丟掉" % [who(pi), DB.CARDS[c.id].name])
+		return
+	p.hand.append(c)
+
+
+func run_effect(eff, pi: int, me, target) -> void:
+	var list: Array = eff if eff is Array else [eff]
+	var my := P(pi)
+	var en := P(1 - pi)
+	for e in list:
+		var n: int = e.get("n", 0)
+		if e.get("spell", false):
+			n = sdmg(pi, n)
+		match e.op:
+			"gain_coin":
+				my.coins += n
+			"draw":
+				for i in n:
+					draw_card(pi)
+			"damage_target":
+				damage(target, n)
+			"damage_enemy_minions":
+				for m in en.board.duplicate():
+					damage(m, n)
+			"damage_all_enemies":
+				damage(en.hero, n)
+				for m in en.board.duplicate():
+					damage(m, n)
+			"damage_enemy_hero":
+				damage(en.hero, n)
+			"damage_random_enemy":
+				var pool: Array = [en.hero]
+				for m in en.board:
+					if m.hp > 0:
+						pool.append(m)
+				damage(pool.pick_random(), n)
+			"heal_target":
+				heal(target, n)
+			"heal_hero":
+				heal(my.hero, n)
+			"summon":
+				for i in e.get("count", 1):
+					summon(pi, e.id)
+			"buff_target":
+				buff(target, e.a, e.h)
+			"buff_others":
+				for m in my.board:
+					if me == null or m.uid != me.uid:
+						buff(m, e.a, e.h)
+			"buff_all":
+				for m in my.board:
+					buff(m, e.a, e.h)
+			"buff_self_per_other":
+				var k: int = my.board.size() - 1
+				if k > 0:
+					buff(me, k, k)
+			"destroy_target":
+				destroy(target)
+			"destroy_atk_ge":
+				for m in all_minions():
+					if m.atk >= n:
+						destroy(m)
+			"set_atk_target":
+				if target != null and not target.is_hero:
+					target.atk = n
+					float_text(target.uid, "攻擊力變 %d" % n, Color("c9a6ff"))
+			_:
+				push_warning("未知的效果：%s" % str(e.op))
+
+
+func resolve_deaths() -> void:
+	for guard in 20:
+		var dead: Array = []
+		for m in all_minions():
+			if m.hp <= 0:
+				dead.append(m)
+		if dead.is_empty():
+			break
+		render()
+		if speed > 0.0:
+			for m in dead:
+				if nodes.has(m.uid):
+					var n: Control = nodes[m.uid]
+					var tw := create_tween().set_parallel(true)
+					tw.tween_property(n, "modulate:a", 0.0, 0.34 * speed)
+					tw.tween_property(n, "scale", Vector2(0.6, 0.6), 0.34 * speed)
+		await wait(0.4)
+		for m in dead:
+			erase_uid(P(m.owner).board, m.uid)
+			log_msg("【%s】陣亡" % DB.CARDS[m.id].name)
+		render()
+		for m in dead:
+			var d: Dictionary = DB.CARDS[m.id]
+			if d.has("deathrattle"):
+				run_effect(d.deathrattle, m.owner, m, null)
+				render()
+				await wait(0.35)
+	render()
+	check_over()
+
+
+func check_over() -> bool:
+	if G.over != "":
+		return true
+	var a: bool = P(0).hero.hp <= 0
+	var b: bool = P(1).hero.hp <= 0
+	if not a and not b:
+		return false
+	G.over = "draw" if (a and b) else ("lose" if a else "win")
+	log_msg("對戰結束")
+	if not sim:
+		show_game_over()
+	return true
+
+
+func play_card(pi: int, uid: int, target) -> void:
+	if G.over != "":
+		return
+	var card = hand_card(pi, uid)
+	if card == null:
+		return
+	var p := P(pi)
+	var d: Dictionary = DB.CARDS[card.id]
+	p.coins -= d.cost
+	erase_uid(p.hand, uid)
+	log_msg("%s打出【%s】" % [who(pi), d.name])
+	add_history({pi = pi, kind = "play", img = card.id, card = card.id, bg = DB.CLS_COLOR[d.get("cls", "neutral")],
+		name = d.name, tgt = target_desc(target)})
+	render()
+	if pi == 1:
+		await reveal(card.id)
+	else:
+		net_fx({k = "reveal", id = card.id})
+	if d.type == "minion":
+		var m := mk_minion(card.id, pi)
+		p.board.append(m)
+		render()
+		await wait(0.35)
+		if d.has("battlecry"):
+			run_effect(d.battlecry, pi, m, target)
+			render()
+			await wait(0.4)
+	else:
+		run_effect(d.play, pi, null, target)
+		render()
+		await wait(0.45)
+	await resolve_deaths()
+
+
+func attack(att: Dictionary, tgt: Dictionary) -> void:
+	if G.over != "" or att.hp <= 0:
+		return
+	att.attacks_left -= 1
+	var tname: String = "英雄" if tgt.is_hero else "【%s】" % DB.CARDS[tgt.id].name
+	log_msg("%s的【%s】攻擊%s" % [who(att.owner), DB.CARDS[att.id].name, tname])
+	add_history({pi = att.owner, kind = "attack", img = att.id, img2 = char_img(tgt), card = "", bg = DB.CLS_COLOR[DB.CARDS[att.id].get("cls", "neutral")],
+		name = DB.CARDS[att.id].name, tgt = target_desc(tgt)})
+	render()
+	await lunge(att.uid, tgt.uid)
+	var back: int = 0 if tgt.is_hero else tgt.atk
+	damage(tgt, att.atk)
+	damage(att, back)
+	render()
+	await wait(0.35)
+	await resolve_deaths()
+
+
+func use_power(pi: int, target) -> void:
+	if G.over != "":
+		return
+	var p := P(pi)
+	var pw: Dictionary = DB.HEROES[p.hero_id].power
+	p.coins -= pw.cost
+	p.power_used = true
+	log_msg("%s使用能力【%s】" % [who(pi), pw.name])
+	add_history({pi = pi, kind = "power", img = pw.get("img", ""), card = "", bg = DB.CLS_COLOR[p.hero_id],
+		name = pw.name, text = pw.text, tgt = target_desc(target)})
+	run_effect(pw.eff, pi, null, target)
+	render()
+	await wait(0.45)
+	await resolve_deaths()
+
+
+func start_turn(pi: int) -> void:
+	G.active = pi
+	G.turn += 1
+	var p := P(pi)
+	p.max_coins = mini(MAX_COINS, p.max_coins + 1)
+	p.coins = p.max_coins
+	p.power_used = false
+	for m in p.board:
+		m.sick = false
+		m.attacks_left = 1
+	render()
+	net_fx({k = "banner", pi = 1 - pi})
+	await banner("你的回合" if pi == 0 else "對手的回合")
+	draw_card(pi)
+	render()
+	await wait(0.35)
+	await resolve_deaths()
+
+
+func end_turn(pi: int) -> void:
+	for m in P(pi).board.duplicate():
+		var d: Dictionary = DB.CARDS[m.id]
+		if d.has("end_turn") and m.hp > 0:
+			run_effect(d.end_turn, pi, m, null)
+			render()
+			await wait(0.35)
+	await resolve_deaths()
+
+
+## 玩家（0）結束回合。單人：接著跑電腦的回合；連線：換對手操作，房主在這裡等。
+func end_turn_flow() -> void:
+	await end_turn(0)
+	if G.over != "":
+		return
+	await start_turn(1)
+	if G.over != "" or net_mode == "host":
+		return
+	await ai_turn(1)
+	if G.over != "":
+		return
+	await end_turn(1)
+	if G.over != "":
+		return
+	await start_turn(0)
+
+
+# ============================================================ 電腦對手
+
+func mval(m: Dictionary) -> int:
+	return m.atk + m.hp + (1 if m.taunt else 0)
+
+
+func ai_turn(pi: int) -> void:
+	await wait(0.6)
+	for round_i in 2:
+		for guard in 15:
+			if G.over != "":
+				return
+			var ch = ai_pick_card(pi)
+			if ch == null:
+				break
+			await play_card(pi, ch.uid, ch.target)
+			await wait(0.3)
+		if G.over != "":
+			return
+		var pw = ai_power(pi)
+		if pw != null:
+			await use_power(pi, pw.target)
+			await wait(0.3)
+		for guard in 20:
+			if G.over != "":
+				return
+			var mv = ai_pick_attack(pi)
+			if mv == null:
+				break
+			await attack(mv.a, mv.t)
+			await wait(0.2)
+	if G.over == "":
+		await wait(0.3)
+
+
+func ai_cond(cond: String, pi: int) -> bool:
+	var my := P(pi)
+	var en := P(1 - pi)
+	match cond:
+		"enemy_min2":
+			return en.board.size() >= 2
+		"own_min2":
+			return my.board.size() >= 2
+		"board_room":
+			return my.board.size() <= MAX_BOARD - 2
+		"fryer":
+			return en.board.size() >= 2 or en.hero.hp <= sdmg(pi, 3)
+		"cane":
+			var mine := 0
+			var theirs := 0
+			for m in my.board:
+				if m.atk >= 4:
+					mine += 1
+			for m in en.board:
+				if m.atk >= 4:
+					theirs += 1
+			return theirs > mine
+	return true
+
+
+func ai_pick_card(pi: int):
+	var p := P(pi)
+	var best = null
+	for c in p.hand:
+		var d: Dictionary = DB.CARDS[c.id]
+		if d.cost > p.coins:
+			continue
+		if c.id == "coin":
+			var useful := false
+			for x in p.hand:
+				if x.id != "coin" and DB.CARDS[x.id].cost == p.coins + 1:
+					useful = true
+			if useful:
+				return {uid = c.uid, target = null, score = 99.0}
+			continue
+		if d.type == "minion" and p.board.size() >= MAX_BOARD:
+			continue
+		if d.has("ai_cond") and not ai_cond(d.ai_cond, pi):
+			continue
+		var target = null
+		if d.has("target"):
+			var v := valid_targets(pi, d.target)
+			if v.is_empty():
+				if d.type == "spell":
+					continue
+			else:
+				target = ai_target(pi, d.get("ai", {}), v, d.type == "minion")
+				if target == null:
+					continue
+		var score: float = d.cost + (0.5 if d.type == "minion" else 0.0)
+		if best == null or score > best.score:
+			best = {uid = c.uid, target = target, score = score}
+	return best
+
+
+func ai_target(pi: int, ai: Dictionary, v: Array, force: bool):
+	var en_i := 1 - pi
+	var enemy_min: Array = []
+	var own_min: Array = []
+	var enemy_hero = null
+	var own_hero = null
+	for t in v:
+		if t.is_hero:
+			if t.owner == en_i:
+				enemy_hero = t
+			else:
+				own_hero = t
+		elif t.owner == en_i:
+			enemy_min.append(t)
+		else:
+			own_min.append(t)
+	enemy_min.sort_custom(func(a, b): return mval(a) > mval(b))
+	match ai.get("kind", ""):
+		"damage":
+			var n: int = ai.get("n", 1)
+			if ai.get("spell", false):
+				n = sdmg(pi, n)
+			if enemy_hero != null and enemy_hero.hp <= n:
+				return enemy_hero
+			for m in enemy_min:
+				if m.hp <= n and not m.shield and (mval(m) >= n - 1 or enemy_hero == null):
+					return m
+			if enemy_hero != null:
+				return enemy_hero
+			if not enemy_min.is_empty():
+				return enemy_min[0]
+		"buff":
+			own_min.sort_custom(func(a, b): return a.atk > b.atk)
+			if not own_min.is_empty():
+				return own_min[0]
+		"heal":
+			var n2: int = ai.get("n", 2)
+			var cands: Array = own_min.duplicate()
+			if own_hero != null:
+				cands.append(own_hero)
+			cands = cands.filter(func(t): return t.max_hp - t.hp >= mini(n2, 2))
+			cands.sort_custom(func(a, b): return (a.max_hp - a.hp) > (b.max_hp - b.hp))
+			if not cands.is_empty():
+				return cands[0]
+			if force and own_hero != null:
+				return own_hero
+		"destroy":
+			if not enemy_min.is_empty() and (mval(enemy_min[0]) >= 7 or force):
+				return enemy_min[0]
+		"debuff":
+			var strong: Array = enemy_min.filter(func(m): return m.atk >= 4)
+			strong.sort_custom(func(a, b): return a.atk > b.atk)
+			if not strong.is_empty():
+				return strong[0]
+	if force and not v.is_empty():
+		return enemy_hero if enemy_hero != null else v[0]
+	return null
+
+
+func ai_power(pi: int):
+	var p := P(pi)
+	var pw: Dictionary = DB.HEROES[p.hero_id].power
+	if p.power_used or p.coins < pw.cost:
+		return null
+	if pw.has("target"):
+		var t = ai_target(pi, pw.get("ai", {}), valid_targets(pi, pw.target), false)
+		if t == null:
+			return null
+		return {target = t}
+	if pw.eff.op == "summon" and p.board.size() >= MAX_BOARD:
+		return null
+	return {target = null}
+
+
+func ai_pick_attack(pi: int):
+	var p := P(pi)
+	var e := P(1 - pi)
+	var atts: Array = p.board.filter(can_attack)
+	if atts.is_empty():
+		return null
+	var targets := attack_targets(pi)
+	var face_ok := false
+	for t in targets:
+		if t.is_hero:
+			face_ok = true
+	var total := 0
+	for a in atts:
+		total += a.atk
+	if face_ok and total >= e.hero.hp:
+		return {a = atts[0], t = e.hero}
+	var best = null
+	for a in atts:
+		for t in targets:
+			var s: float
+			if t.is_hero:
+				s = 2.0 + a.atk * 0.3
+			else:
+				var kills: bool = a.atk >= t.hp and not t.shield
+				var dies: bool = t.atk >= a.hp and not a.shield
+				if kills and not dies:
+					s = 10.0 + mval(t) - a.atk * 0.1
+				elif kills and dies:
+					s = mval(t) - mval(a) + 3.0
+				elif not dies:
+					s = 2.5 if t.shield else 1.0
+				else:
+					s = -5.0 + (2.0 if t.shield else 0.0)
+			if best == null or s > best.s:
+				best = {a = a, t = t, s = s}
+	return best
+
+
+# ============================================================ 開局流程
+
+func new_game(hero_id: String, ai_hero: String = "") -> void:
+	if ai_hero == "":
+		var others: Array = DB.HEROES.keys()
+		others.erase(hero_id)
+		ai_hero = others.pick_random()
+	game_id += 1
+	uid_seq = 0
+	seen.clear()
+	sel = {}
+	press = {}
+	busy = false
+	log_count = -1
+	over_shown = false
+	last_snap_hash = 0
+	peer_act_n = 0
+	G = {active = -1, turn = 0, phase = "mulligan", over = "", log = [], history = [], hist_n = 0, first = randi() % 2, players = [],
+		mull_done = [false, net_mode != "host"], mull_swap = []}
+	G.players = [mk_player(0, hero_id), mk_player(1, ai_hero)]
+	for pi in 2:
+		var n := 3 if pi == G.first else 4
+		for i in n:
+			P(pi).hand.append(P(pi).deck.pop_back())
+	log_msg("%s 對上 %s" % [DB.HEROES[hero_id].name, DB.HEROES[ai_hero].name])
+	log_msg("你是先手" if G.first == 0 else "對手先手，你多拿一張牌和紅包")
+	start_layer.visible = false
+	over_layer.visible = false
+	hide_preview()
+	clear(fx)
+	render()
+	show_mulligan()
+
+
+func show_mulligan() -> void:
+	clear_keep_bg(mull_layer)
+	mull_set.clear()
+	label(mull_layer, Rect2(0, 80, W, 60), "起手換牌", 46, PICK, true)
+	var info := "你是先手。" if G.first == 0 else "你是後手：多拿一張牌，開打後還會拿到一個「紅包」。"
+	label(mull_layer, Rect2(0, 146, W, 28), info + "點一下想換掉的牌，再按下開打。", 17, CREAM)
+	var hand: Array = P(0).hand
+	var k := 1.5
+	var cw := CARD_SIZE.x * k
+	var total := hand.size() * cw + (hand.size() - 1) * 34.0
+	var x := (W - total) / 2
+	for c in hand:
+		var card := make_card(c.id, k)
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		mull_layer.add_child(card)
+		card.position = Vector2(x, 220)
+		var mark := label(card, Rect2(0, 0, cw, CARD_SIZE.y * k), "換掉", 40, Color("ff4d4d"), true)
+		mark.add_theme_constant_override("outline_size", 12)
+		mark.add_theme_color_override("font_outline_color", Color.WHITE)
+		mark.visible = false
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				if mull_set.has(c.uid):
+					mull_set.erase(c.uid)
+				else:
+					mull_set[c.uid] = true
+				mark.visible = mull_set.has(c.uid)
+				card.modulate = Color(0.6, 0.6, 0.6) if mull_set.has(c.uid) else Color.WHITE)
+		x += cw + 34.0
+	mk_button(mull_layer, Rect2(W / 2 - 130, 520, 260, 64), "就這樣，開打！", 24, confirm_mulligan)
+	mull_layer.visible = true
+
+
+func clear_keep_bg(layer: Control) -> void:
+	var kids := layer.get_children()
+	for i in range(1, kids.size()):
+		layer.remove_child(kids[i])
+		kids[i].queue_free()
+
+
+func do_mulligan(pi: int, swap: Dictionary) -> void:
+	var p := P(pi)
+	var out: Array = p.hand.filter(func(c): return swap.has(c.uid))
+	if out.is_empty():
+		return
+	p.hand = p.hand.filter(func(c): return not swap.has(c.uid))
+	var fresh: Array = []
+	for i in out.size():
+		fresh.append(p.deck.pop_back())
+	p.deck.append_array(out)
+	p.deck.shuffle()
+	p.hand.append_array(fresh)
+	log_msg("%s換了 %d 張牌" % [who(pi), out.size()])
+
+
+func confirm_mulligan() -> void:
+	if G.is_empty() or G.phase != "mulligan" or G.mull_done[0]:
+		return
+	mull_layer.visible = false
+	G.mull_done[0] = true
+	if net_mode == "guest":
+		mull_sent = true
+		net_send({t = "mull", swap = mull_set.keys()})
+		render()
+	elif G.mull_done[1]:
+		begin_play()
+	else:
+		render()   # 連線：等對手也換完牌
+
+
+func begin_play() -> void:
+	if G.is_empty() or G.phase != "mulligan":
+		return
+	mull_layer.visible = false
+	do_mulligan(0, mull_set)
+	var other_swap: Dictionary = {}
+	if net_mode == "host":
+		for u in G.mull_swap:
+			other_swap[int(u)] = true
+	else:
+		for c in P(1).hand:
+			if DB.CARDS[c.id].cost >= 5:
+				other_swap[c.uid] = true
+	do_mulligan(1, other_swap)
+	P(1 - G.first).hand.append({uid = next_uid(), id = "coin"})
+	G.phase = "play"
+	busy = true
+	render()
+	await start_turn(G.first)
+	if G.first == 1 and G.over == "" and net_mode != "host":
+		await ai_turn(1)
+		if G.over == "":
+			await end_turn(1)
+		if G.over == "":
+			await start_turn(0)
+	busy = false
+	render()
+
+
+func show_game_over() -> void:
+	await wait(0.9)
+	var texts := {win = "你贏了！", lose = "你輸了…", draw = "平手"}
+	var subs := {win = "對手的攤位被你掀了。", lose = "今天先收攤，明天再來。", draw = "兩邊同時倒下。"}
+	if G.is_empty() or not texts.has(G.over):
+		return
+	clear_keep_bg(over_layer)
+	var t := label(over_layer, Rect2(0, 200, W, 120), texts[G.over], 96, PICK if G.over == "win" else Color("c9c2dd"), true)
+	t.add_theme_constant_override("outline_size", 20)
+	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
+	label(over_layer, Rect2(0, 330, W, 34), "%s（共 %d 回合）" % [subs[G.over], int((G.turn + 1) / 2.0)], 20, CREAM)
+	mk_button(over_layer, Rect2(W / 2 - 120, 420, 240, 64), "回主選單" if net_mode != "" else "再來一局", 24, show_start)
+	over_layer.visible = true
+
+
+# ============================================================ 繪製
+
+func idle() -> bool:
+	return not G.is_empty() and G.phase == "play" and G.active == 0 and not busy and G.over == ""
+
+
+func is_target(uid: int) -> bool:
+	var t = sel.get("targets")
+	return t != null and t.has(uid)
+
+
+func card_text(d: Dictionary) -> String:
+	var names: Array = []
+	for k in d.get("kw", []):
+		names.append(DB.KW[k].name)
+	var parts: Array = []
+	if not names.is_empty():
+		parts.append("、".join(names))
+	if d.has("text"):
+		parts.append(d.text)
+	return "\n".join(parts)
+
+
+func tips_for(d: Dictionary) -> Array:
+	var out: Array = []
+	for k in d.get("kw", []):
+		out.append(DB.KW[k])
+	for k in ["battlecry", "deathrattle", "end_turn", "spell_power"]:
+		if d.has(k):
+			out.append(DB.KW[k])
+	return out
+
+
+func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR) -> Control:
+	var d: Dictionary = DB.CARDS[id]
+	var c := Control.new()
+	c.size = CARD_SIZE * k
+	c.custom_minimum_size = CARD_SIZE * k
+	c.pivot_offset = CARD_SIZE * k / 2
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var spell: bool = d.type == "spell"
+	var body_style := sb(PAPER, INK, roundi(3 * k), roundi(12 * k), Color(0, 0, 0, 0.45), 6)
+	if glow.a > 0.0:
+		body_style = sb(PAPER, INK, roundi(3 * k), roundi(12 * k), glow, 14)
+	panel(c, Rect2(Vector2.ZERO, CARD_SIZE * k), body_style)
+	var cls_col := Color(DB.CLS_COLOR[d.get("cls", "neutral")])
+	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col, INK, roundi(2 * k), roundi((34 if spell else 8) * k)))
+	art_node(c, Rect2(30 * k, 19 * k, 64 * k, 64 * k), id, d.art, roundi(36 * k))
+	label(c, Rect2(0, 85 * k, 124 * k, 20 * k), d.name, roundi(14 * k), INK, true)
+	wrap_label(c, Rect2(8 * k, 104 * k, 108 * k, 49 * k), card_text(d), roundi(11 * k), INK)
+	badge(c, Vector2(9, 9) * k, 17 * k, str(d.cost), COIN, Color.WHITE, roundi(19 * k))
+	if spell:
+		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("6b4fa3"), INK, maxi(1, roundi(1.5 * k)), roundi(8 * k)))
+		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "法術", roundi(10 * k), Color.WHITE, true)
+	else:
+		badge(c, Vector2(11, 165) * k, 15 * k, str(d.atk), ATK_C, Color.WHITE, roundi(18 * k), false)
+		badge(c, Vector2(113, 165) * k, 15 * k, str(d.hp), HP_C, Color.WHITE, roundi(18 * k))
+	return c
+
+
+## 場上的手下：頭像式（像素圖 + 攻擊／生命），完整卡面用滑鼠移上去看。
+func make_minion(m: Dictionary) -> Control:
+	var d: Dictionary = DB.CARDS[m.id]
+	var c := Control.new()
+	c.size = MINION_SIZE
+	c.pivot_offset = MINION_SIZE / 2
+	var glow := Color(0, 0, 0, 0.45)
+	var gs := 5
+	if is_target(m.uid):
+		glow = PICK
+		gs = 16
+	elif sel.get("type", "") == "minion" and sel.uid == m.uid:
+		glow = Color.WHITE
+		gs = 16
+	elif idle() and m.owner == 0 and can_attack(m):
+		glow = GREEN
+		gs = 13
+	var cls_col := Color(DB.CLS_COLOR[d.get("cls", "neutral")]).lerp(PAPER, 0.3)
+	if m.taunt:
+		# 擋路：外面多一圈方正的鐵框
+		panel(c, Rect2(-4, -6, 112, 112), sb(Color("8d99ae"), INK, 3, 10, glow, gs))
+		panel(c, Rect2(-1, -3, 106, 106), sb(Color("6b7488"), NO_COLOR, 0, 8))
+		panel(c, Rect2(4, 2, 96, 96), sb(cls_col, INK, 3, 14))
+	else:
+		panel(c, Rect2(2, 0, 100, 100), sb(cls_col, INK, 3, 22, glow, gs))
+	art_node(c, Rect2(4, 2, 96, 96), m.id, d.art, 56)
+	var icons: Array[String] = []
+	if d.has("deathrattle"):
+		icons.append("skull")
+	if d.has("end_turn"):
+		icons.append("hourglass")
+	if d.has("spell_power"):
+		icons.append("spark")
+	for i in icons.size():
+		pix_icon(c, Vector2(88 - i * 20.0, -10), icons[i], 2.0)
+	if m.sick:
+		pix_icon(c, Vector2(-8, -12), "sleep", 3.0)
+	if m.shield:
+		panel(c, Rect2(-8, -10, 120, 120), sb(Color(1.0, 0.85, 0.3, 0.2), Color("ffe08a"), 3, 60))
+	var atk_col := Color.WHITE
+	if m.atk > d.atk:
+		atk_col = Color("9dff9d")
+	elif m.atk < d.atk:
+		atk_col = Color("ffb0b0")
+	var hp_col := Color.WHITE
+	if m.hp < m.max_hp:
+		hp_col = Color("ffe14d")
+	elif m.max_hp > d.hp:
+		hp_col = Color("9dff9d")
+	badge(c, Vector2(12, 96), 17, str(m.atk), ATK_C, atk_col, 20, false)
+	badge(c, Vector2(92, 96), 17, str(maxi(m.hp, 0)), HP_C, hp_col, 20)
+	return c
+
+
+## 用程式畫的小像素圖示（見 ICONS），px 是每一格的大小。
+func pix_icon(parent: Node, pos: Vector2, icon: String, px: float) -> Control:
+	var grid: Array = ICONS[icon]
+	var c := plain(parent, Rect2(pos, Vector2(9, 9) * px))
+	c.draw.connect(func() -> void:
+		for y in grid.size():
+			var line: String = grid[y]
+			for x in line.length():
+				var ch := line[x]
+				if ch != ".":
+					c.draw_rect(Rect2(x * px, y * px, px, px), Color(ICON_COLORS[ch])))
+	return c
+
+
+func pop_in(c: Control) -> void:
+	if speed <= 0.0:
+		return
+	c.scale = Vector2(0.3, 0.3)
+	create_tween().tween_property(c, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func shake(c: Control) -> void:
+	if speed <= 0.0:
+		return
+	var x := c.position.x
+	var tw := create_tween()
+	tw.tween_property(c, "position:x", x - 6, 0.05)
+	tw.tween_property(c, "position:x", x + 6, 0.08)
+	tw.tween_property(c, "position:x", x, 0.05)
+
+
+func render() -> void:
+	if G.is_empty():
+		return
+	nodes.clear()
+	power_node = null
+	for pi in 2:
+		render_hero(pi)
+		render_info(pi)
+		render_deck(pi)
+		render_row(pi)
+	render_hand()
+	render_enemy_hand()
+	if log_count != G.hist_n:
+		log_count = G.hist_n
+		render_history()
+	turn_lbl.text = "第 %d 回合" % maxi(1, int((G.turn + 1) / 2.0))
+	var mine := idle()
+	end_btn.disabled = not mine
+	end_btn.text = "結束回合" if (mine or G.active == 0) else "對手回合"
+	style_button(end_btn, Color("69d86f") if (mine and not has_moves()) else COIN)
+	if G.phase == "mulligan" and G.mull_done[0]:
+		board_tip.text = "等待對手換牌…"
+		board_tip.visible = true
+	else:
+		board_tip.text = "▼ 點一下場地，把牌打出去"
+		board_tip.visible = sel.get("type", "") == "card" and sel.get("targets") == null
+	arrow.queue_redraw()
+	snap_dirty = true
+
+
+func has_moves() -> bool:
+	var p := P(0)
+	for c in p.hand:
+		if why_unplayable(0, c.uid) == "":
+			return true
+	for m in p.board:
+		if can_attack(m):
+			return true
+	return not p.power_used and p.coins >= DB.HEROES[p.hero_id].power.cost
+
+
+func render_row(pi: int) -> void:
+	var row: Control = rows[pi]
+	clear(row)
+	var b: Array = P(pi).board
+	var total := b.size() * MINION_SIZE.x + maxi(0, b.size() - 1) * 10.0
+	var x := (BOARD_RECT.size.x - total) / 2
+	for m in b:
+		var c := make_minion(m)
+		row.add_child(c)
+		c.position = Vector2(x, 22)
+		if sel.get("type", "") == "minion" and sel.uid == m.uid:
+			c.position.y -= 8
+		nodes[m.uid] = c
+		c.gui_input.connect(_on_char_input.bind(m.uid))
+		c.mouse_entered.connect(_on_minion_hover.bind(m.uid, m.id))
+		c.mouse_exited.connect(hide_preview)
+		if not seen.has(m.uid):
+			seen[m.uid] = true
+			pop_in(c)
+		elif Time.get_ticks_msec() - m.hit_at < 350:
+			shake(c)
+		x += MINION_SIZE.x + 10.0
+
+
+## 英雄列：名字（左）、頭像（正中間）、英雄能力（右）。
+func render_hero(pi: int) -> void:
+	var box: Control = hero_boxes[pi]
+	clear(box)
+	var p := P(pi)
+	var h: Dictionary = DB.HEROES[p.hero_id]
+	var pw: Dictionary = h.power
+	var name_lbl := label(box, Rect2(0, 40, 176, 28), h.name, 17, CREAM, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	name_lbl.add_theme_constant_override("outline_size", 6)
+	name_lbl.add_theme_color_override("font_outline_color", Color("160f30"))
+	# 頭像
+	var port := plain(box, Rect2(186, 0, HERO_SIZE, HERO_SIZE), Control.MOUSE_FILTER_STOP)
+	var glow := Color(GOLD, 0.7)
+	var gs := 4
+	if is_target(p.hero.uid):
+		glow = PICK
+		gs = 18
+	panel(port, Rect2(0, 0, HERO_SIZE, HERO_SIZE), sb(Color(DB.CLS_COLOR[p.hero_id]), INK, 4, 22, glow, gs))
+	art_node(port, Rect2(6, 6, 96, 96), "hero_" + p.hero_id, h.art, 60)
+	badge(port, Vector2(98, 98), 20, str(p.hero.hp), HP_C, Color("ffe14d") if p.hero.hp < p.hero.max_hp else Color.WHITE, 22)
+	nodes[p.hero.uid] = port
+	port.gui_input.connect(_on_char_input.bind(p.hero.uid))
+	if Time.get_ticks_msec() - p.hero.hit_at < 350:
+		shake(port)
+	# 英雄能力
+	var pbox := plain(box, Rect2(306, 16, 76, 76), Control.MOUSE_FILTER_STOP)
+	var usable: bool = pi == 0 and idle() and not p.power_used and p.coins >= pw.cost
+	var pglow := Color(0, 0, 0, 0.45)
+	var pgs := 4
+	if pi == 0 and sel.get("type", "") == "power":
+		pglow = Color.WHITE
+		pgs = 14
+	elif usable:
+		pglow = GREEN
+		pgs = 12
+	panel(pbox, Rect2(0, 0, 76, 76), sb(Color("3a2a6b") if not p.power_used else Color("2a2538"), GOLD if not p.power_used else Color("5a5470"), 3, 38, pglow, pgs))
+	var picon := art_node(pbox, Rect2(6, 6, 64, 64), pw.get("img", ""), pw.art, 34)
+	if p.power_used:
+		picon.modulate = Color(1, 1, 1, 0.35)
+	badge(pbox, Vector2(38, 2), 12, str(pw.cost), COIN, Color.WHITE, 14)
+	pbox.mouse_entered.connect(show_tip.bind(pbox, "%s（%d 銅板）" % [pw.name, pw.cost], pw.text + ("\n這回合已經用過了。" if p.power_used else "")))
+	pbox.mouse_exited.connect(hide_preview)
+	if pi == 0:
+		power_node = pbox
+		pbox.gui_input.connect(_on_power_input)
+
+
+func render_info(pi: int) -> void:
+	var box: Control = info_boxes[pi]
+	clear(box)
+	var p := P(pi)
+	label(box, Rect2(14, 6, 110, 24), "銅板 %d / %d" % [p.coins, p.max_coins], 17, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	for i in maxi(MAX_COINS, p.coins):
+		var col := Color(0, 0, 0, 0.35)
+		var border := Color(1, 1, 1, 0.15)
+		if i < p.coins:
+			col = COIN
+			border = INK
+		elif i < p.max_coins:
+			col = Color("6b5a2a")
+			border = INK
+		panel(box, Rect2(14 + i * 26.0, 32, 20, 20), sb(col, border, 2, 10))
+
+
+func card_back(parent: Node, pos: Vector2) -> Control:
+	var b := plain(parent, Rect2(pos, Vector2(58, 84)))
+	b.pivot_offset = Vector2(29, 42)
+	panel(b, Rect2(0, 0, 58, 84), sb(Color("b3261e"), INK, 3, 8, Color(0, 0, 0, 0.4), 3))
+	var inner := sb(NO_COLOR, Color(GOLD, 0.8), 2, 5)
+	inner.draw_center = false
+	panel(b, Rect2(6, 6, 46, 72), inner)
+	label(b, Rect2(0, 20, 58, 44), "憨", 22, GOLD, true)
+	return b
+
+
+func render_deck(pi: int) -> void:
+	var box: Control = deck_boxes[pi]
+	clear(box)
+	var p := P(pi)
+	var n: int = p.deck.size()
+	if n > 0:
+		for i in mini(3, int(ceil(n / 10.0))):
+			card_back(box, Vector2(14 - i * 3.0, 6 - i * 2.0))
+	else:
+		var empty := sb(NO_COLOR, Color(1, 1, 1, 0.25), 2, 8)
+		empty.draw_center = false
+		panel(box, Rect2(14, 6, 58, 84), empty)
+	label(box, Rect2(82, 8, 80, 20), "牌庫", 13, Color(CREAM, 0.8), false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(box, Rect2(82, 26, 80, 36), str(n), 28, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(box, Rect2(82, 64, 84, 20), "手牌 %d 張" % p.hand.size(), 12, Color(CREAM, 0.7), false, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+## 左側小圖示列：最近 5 個動作，最新的在最上面。
+func render_history() -> void:
+	clear(history_box)
+	var items: Array = G.history.slice(maxi(0, G.history.size() - 5))
+	items.reverse()
+	for i in items.size():
+		var h: Dictionary = items[i]
+		var tile := plain(history_box, Rect2(0, i * 67.0, 64, 64), Control.MOUSE_FILTER_STOP)
+		panel(tile, Rect2(0, 0, 64, 64), sb(Color(h.bg), Color("69d86f") if h.pi == 0 else Color("ff6b6b"), 3, 10))
+		art_node(tile, Rect2(0, 0, 64, 64), h.img, "?", 30)
+		if h.has("img2"):
+			panel(tile, Rect2(33, 33, 34, 34), sb(Color("2a2438"), INK, 2, 8))
+			art_node(tile, Rect2(34, 34, 32, 32), h.img2, "", 14)
+			badge(tile, Vector2(11, 53), 10, "攻", HP_C, Color.WHITE, 11)
+		tile.modulate.a = 1.0 - i * 0.1
+		tile.mouse_entered.connect(_on_history_hover.bind(h, tile))
+		tile.gui_input.connect(func(ev: InputEvent) -> void:
+			if touch_mode and ev is InputEventMouseButton and ev.pressed:
+				_on_history_hover(h, tile))
+		tile.mouse_exited.connect(hide_preview)
+
+
+func _on_history_hover(h: Dictionary, tile: Control) -> void:
+	if not is_instance_valid(tile):
+		return
+	var who_s := who(h.pi)
+	var body := ""
+	if not h.tgt.is_empty():
+		body = "目標：" + (("你的英雄" if h.tgt.owner == 0 else "對手的英雄") if h.tgt.hero else "【%s】" % h.tgt.name)
+	match h.kind:
+		"play":
+			show_preview(h.card, tile, "side", NO_COLOR, who_s + "打出" + ("　" + body if body != "" else ""))
+		"attack":
+			show_tip(tile, "%s的【%s】攻擊" % [who_s, h.name], body)
+		_:
+			show_tip(tile, "%s使用【%s】" % [who_s, h.name], str(h.get("text", "")) + ("\n" + body if body != "" else ""))
+
+
+func add_history(entry: Dictionary) -> void:
+	G.history.append(entry)
+	G.hist_n += 1
+
+
+func target_desc(t) -> Dictionary:
+	if t == null:
+		return {}
+	return {hero = t.is_hero, owner = t.owner, name = "" if t.is_hero else DB.CARDS[t.id].name}
+
+
+func char_name(t) -> String:
+	if t == null:
+		return ""
+	if t.is_hero:
+		return "你的英雄" if t.owner == 0 else "對手的英雄"
+	return "【%s】" % DB.CARDS[t.id].name
+
+
+func char_img(t) -> String:
+	return ("hero_" + P(t.owner).hero_id) if t.is_hero else t.id
+
+
+## 玩家手牌：扇形排在最底下、只露出上半截；滑鼠移上去會升起放大。
+func render_hand() -> void:
+	clear(hand_box)
+	if G.phase == "mulligan":
+		return
+	var hand: Array = P(0).hand
+	var n := hand.size()
+	var step := 100.0
+	if n > 1:
+		step = minf(step, (HAND_RECT.size.x - CARD_SIZE.x) / (n - 1))
+	var spread := minf(4.5, 28.0 / maxf(1.0, n - 1.0))
+	var can_act := idle()
+	for i in n:
+		var c = hand[i]
+		var off := i - (n - 1) / 2.0
+		var slot := plain(hand_box, Rect2(W / 2 - CARD_SIZE.x / 2 + off * step, HAND_RECT.position.y, CARD_SIZE.x, HAND_RECT.size.y), Control.MOUSE_FILTER_STOP)
+		var picked: bool = sel.get("type", "") in ["card", "drag"] and sel.uid == c.uid
+		var glow := NO_COLOR
+		if picked:
+			glow = Color.WHITE
+		elif can_act and why_unplayable(0, c.uid) == "":
+			glow = GREEN
+		var card := make_card(c.id, 1.0, glow)
+		slot.add_child(card)
+		if picked:
+			card.position = Vector2(0, -70)
+			slot.z_index = 4
+		else:
+			card.position = Vector2(0, 6 + off * off * 1.5)
+			card.rotation_degrees = off * spread
+		nodes[c.uid] = card
+		slot.gui_input.connect(_on_hand_input.bind(c.uid))
+		slot.mouse_entered.connect(_on_hand_hover.bind(c.uid, c.id, slot, card, glow))
+		slot.mouse_exited.connect(_on_hand_exit.bind(c.uid, slot, card))
+		if not seen.has(c.uid):
+			seen[c.uid] = true
+			pop_in(card)
+
+
+func render_enemy_hand() -> void:
+	clear(enemy_hand_box)
+	var n: int = P(1).hand.size()
+	var step := 40.0
+	if n > 1:
+		step = minf(step, 400.0 / (n - 1))
+	for i in n:
+		var off := i - (n - 1) / 2.0
+		var b := card_back(enemy_hand_box, Vector2(300 - 29 + off * step, -absf(off) * absf(off) * 1.2))
+		b.rotation_degrees = -off * 3.0
+
+
+# ============================================================ 特效
+
+func float_text(uid: int, text: String, color: Color) -> void:
+	net_fx({k = "float", u = uid, s = text, c = color.to_html()})
+	if speed <= 0.0 or not nodes.has(uid):
+		return
+	var n: Control = nodes[uid]
+	if not is_instance_valid(n):
+		return
+	var c := n.global_position - stage.global_position + n.size / 2
+	var l := label(fx, Rect2(c.x - 110 + randf_range(-14, 14), c.y - 30 + randf_range(-8, 8), 220, 52), text, 34 if text.length() <= 4 else 22, color, true)
+	l.add_theme_constant_override("outline_size", 10)
+	l.add_theme_color_override("font_outline_color", Color("1a1020"))
+	var tw := create_tween()
+	tw.tween_property(l, "position:y", l.position.y - 46, 0.9).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.9).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(l.queue_free)
+
+
+func lunge(a_uid: int, t_uid: int) -> void:
+	net_fx({k = "lunge", a = a_uid, b = t_uid})
+	if speed <= 0.0 or not nodes.has(a_uid) or not nodes.has(t_uid):
+		return
+	var a: Control = nodes[a_uid]
+	var t: Control = nodes[t_uid]
+	if not is_instance_valid(a) or not is_instance_valid(t):
+		return
+	a.z_index = 20
+	var delta := (t.global_position + t.size / 2 - a.global_position - a.size / 2) * 0.8
+	create_tween().tween_property(a, "position", a.position + delta, 0.2 * speed).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await wait(0.21)
+
+
+func banner(text: String) -> void:
+	if speed <= 0.0:
+		return
+	banner_lbl.text = text
+	banner_lbl.modulate.a = 0.0
+	banner_lbl.visible = true
+	var tw := create_tween()
+	tw.tween_property(banner_lbl, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(0.45)
+	tw.tween_property(banner_lbl, "modulate:a", 0.0, 0.25)
+	await wait(0.95)
+	banner_lbl.visible = false
+
+
+func reveal(id: String) -> void:
+	if speed <= 0.0:
+		return
+	clear(reveal_box)
+	panel(reveal_box, Rect2(-8, -36, 202, 312), sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 2, 12))
+	label(reveal_box, Rect2(0, -32, 186, 24), "對手打出", 15, PICK, true)
+	reveal_box.add_child(make_card(id, 1.5))
+	reveal_box.visible = true
+	await wait(1.0)
+	reveal_box.visible = false
+
+
+func hint(text: String) -> void:
+	if speed <= 0.0:
+		return
+	hint_lbl.text = text
+	hint_lbl.visible = true
+	hint_lbl.modulate.a = 1.0
+	if hint_tween != null:
+		hint_tween.kill()
+	hint_tween = create_tween()
+	hint_tween.tween_interval(1.2)
+	hint_tween.tween_property(hint_lbl, "modulate:a", 0.0, 0.4)
+
+
+## 放大卡面。mode = "hand"：貼齊畫面底部、蓋在手牌上；"side"：放在來源旁邊。
+func show_preview(id: String, src: Control, mode: String = "side", glow: Color = NO_COLOR, header: String = "") -> void:
+	if press.get("on", false):
+		return
+	clear(preview)
+	var k := 2.0 if touch_mode else 1.5   # 手機螢幕小，放大一點
+	var f := k / 1.5
+	var cs := CARD_SIZE * k
+	preview.add_child(make_card(id, k, glow))
+	if header != "":
+		var hl := label(preview, Rect2(-20, -34, cs.x + 40, 26), header, 14, PICK, true)
+		hl.add_theme_stylebox_override("normal", sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 2, 10))
+	var total_w := cs.x
+	var tips := tips_for(DB.CARDS[id])
+	if not tips.is_empty():
+		var tp := panel(preview, Rect2(cs.x + 10, 0, 196 * f, 10), sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 2, 10))
+		var y := 8.0
+		for t in tips:
+			label(tp, Rect2(12, y, 172 * f, 22 * f), t.name, roundi(15 * f), PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+			wrap_label(tp, Rect2(12, y + 22 * f, 172 * f, 38 * f), t.tip, roundi(13 * f), CREAM, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+			y += 66.0 * f
+		tp.size.y = y + 2
+		total_w += 196 * f + 10
+	var sp := src.global_position - stage.global_position
+	var pos: Vector2
+	if mode == "hand":
+		# 觸控時放在手牌上方，才不會被手指擋住
+		pos = Vector2(sp.x + src.size.x / 2 - cs.x / 2, (HAND_RECT.position.y - cs.y - 8) if touch_mode else (H - cs.y - 12))
+	else:
+		pos = Vector2(sp.x + src.size.x + 16, sp.y + src.size.y / 2 - cs.y / 2)
+		if pos.x + total_w > W - 6:
+			pos.x = sp.x - 16 - total_w
+	pos.x = clampf(pos.x, 6, W - total_w - 6)
+	pos.y = clampf(pos.y, 40.0 if header != "" else 6.0, H - cs.y - 6)
+	preview.position = pos
+	preview.visible = true
+
+
+## 小說明框（英雄能力、沒有卡面的紀錄）。
+func show_tip(src: Control, title: String, body: String) -> void:
+	if press.get("on", false) or not is_instance_valid(src):
+		return
+	clear(preview)
+	var tp := panel(preview, Rect2(0, 0, 236, 96), sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 2, 10))
+	label(tp, Rect2(12, 8, 212, 22), title, 15, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(tp, Rect2(12, 34, 212, 54), body, 13, CREAM, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+	var sp := src.global_position - stage.global_position
+	var pos := Vector2(sp.x + src.size.x + 12, sp.y + src.size.y / 2 - 48)
+	if pos.x + 236 > W - 6:
+		pos.x = sp.x - 248
+	pos.y = clampf(pos.y, 6, H - 102)
+	preview.position = pos
+	preview.visible = true
+
+
+func hide_preview() -> void:
+	if preview != null:
+		preview.visible = false
+
+
+func _draw_arrow() -> void:
+	if sel.get("targets") == null or sel.get("type", "") == "drag":
+		return
+	var src = power_node if sel.type == "power" else nodes.get(sel.uid)
+	if src == null or not is_instance_valid(src):
+		return
+	var a: Vector2 = src.global_position - stage.global_position + src.size / 2
+	var b: Vector2 = (mouse_pos - stage.global_position)
+	if a.distance_to(b) < 30:
+		return
+	var c := (a + b) / 2 + Vector2(0, -70)
+	var pts := PackedVector2Array()
+	for i in 25:
+		var t := i / 24.0
+		pts.append(a.lerp(c, t).lerp(c.lerp(b, t), t))
+	var dir := (pts[24] - pts[22]).normalized()
+	var nrm := Vector2(-dir.y, dir.x)
+	pts[24] = b - dir * 16
+	var col := Color("ff5a5a")
+	arrow.draw_polyline(pts, Color("3a0b12"), 12.0, true)
+	arrow.draw_polyline(pts, col, 7.0, true)
+	arrow.draw_colored_polygon(PackedVector2Array([b + dir * 6, b - dir * 22 + nrm * 15, b - dir * 22 - nrm * 15]), col)
+
+
+# ============================================================ 玩家操作
+
+func act(fn: Callable) -> void:
+	if busy:
+		return
+	busy = true
+	sel = {}
+	hide_preview()
+	render()
+	await fn.call()
+	busy = false
+	render()
+
+
+func cancel_sel() -> void:
+	press = {}
+	if not sel.is_empty():
+		sel = {}
+	render()
+
+
+## 玩家的動作統一從這裡送出：單人／房主直接執行，訪客則傳給房主。
+func do_action(k: String, u: int = 0, target = null) -> void:
+	if net_mode == "guest":
+		if busy:
+			return
+		sel = {}
+		busy = true
+		pending_ms = Time.get_ticks_msec()
+		act_seq += 1
+		pending_act = {t = "act", n = act_seq, k = k, u = u, x = (target.uid if target != null else 0)}
+		hide_preview()
+		render()
+		net_send(pending_act.duplicate())
+		return
+	match k:
+		"play":
+			act(play_card.bind(0, u, target))
+		"attack":
+			var m = find_char(u)
+			if m != null:
+				act(attack.bind(m, target))
+		"power":
+			act(use_power.bind(0, target))
+		"end":
+			act(end_turn_flow)
+
+
+func exec_sel(t) -> void:
+	var s := sel
+	sel = {}
+	match s.type:
+		"card":
+			do_action("play", s.uid, t)
+		"minion":
+			do_action("attack", s.uid, t)
+		"power":
+			do_action("power", 0, t)
+
+
+func _on_end_pressed() -> void:
+	if idle():
+		do_action("end")
+
+
+func _on_char_input(ev: InputEvent, uid: int) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		click_char.call_deferred(uid)
+		if touch_mode:
+			hold_start(uid)
+
+
+func _on_power_input(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		click_power.call_deferred()
+
+
+func _on_hand_input(ev: InputEvent, uid: int) -> void:
+	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if idle():
+		press = {uid = uid, pos = mouse_pos, on = false, off = Vector2.ZERO}
+	if touch_mode:
+		touch_peek(uid)
+
+
+func _on_hand_hover(uid: int, id: String, slot: Control, card: Control, glow: Color) -> void:
+	if press.get("on", false) or not is_instance_valid(card):
+		return
+	if not (sel.get("type", "") == "card" and sel.uid == uid):
+		card.modulate.a = 0.0   # 放大的那張取代它，看起來像整張升起來
+	show_preview(id, slot, "hand", glow)
+
+
+func _on_hand_exit(_uid: int, _slot: Control, card: Control) -> void:
+	if press.get("on", false) or not is_instance_valid(card):
+		return
+	card.modulate.a = 1.0
+	hide_preview()
+
+
+func _on_minion_hover(uid: int, id: String) -> void:
+	if touch_mode:
+		return   # 觸控沒有「滑過」，改成按住不放看卡面
+	if nodes.has(uid) and is_instance_valid(nodes[uid]):
+		show_preview(id, nodes[uid], "side")
+
+
+## 觸控：按住場上的手下不放，顯示完整卡面。
+func hold_start(uid: int) -> void:
+	hold_token += 1
+	var tok := hold_token
+	var pos := mouse_pos
+	await get_tree().create_timer(0.4).timeout
+	if tok != hold_token or mouse_pos.distance_to(pos) > 16 or G.is_empty():
+		return
+	var t = find_char(uid)
+	if t == null or t.is_hero or not nodes.has(uid) or not is_instance_valid(nodes[uid]):
+		return
+	hold_shown = true
+	show_preview(t.id, nodes[uid], "side")
+
+
+## 觸控：手指按在手牌上時，在手牌上方顯示放大的卡面。
+func touch_peek(uid: int) -> void:
+	var c = hand_card(0, uid)
+	var card = nodes.get(uid)
+	if c == null or card == null or not is_instance_valid(card):
+		return
+	_on_hand_hover(uid, c.id, card.get_parent(), card, NO_COLOR)
+
+
+func click_char(uid: int) -> void:
+	if not idle():
+		return
+	var t = find_char(uid)
+	if t == null:
+		return
+	if not sel.is_empty():
+		if sel.get("targets") != null:
+			if sel.targets.has(uid):
+				exec_sel(t)
+				return
+			if sel.type == "minion" and t.owner == 1:
+				hint("必須先攻擊有「擋路」的手下！")
+				return
+		elif sel.type == "card" and not t.is_hero:
+			exec_sel(null)
+			return
+	if not t.is_hero and t.owner == 0:
+		if sel.get("type", "") == "minion" and sel.uid == uid:
+			sel = {}
+		elif can_attack(t):
+			sel = {type = "minion", uid = uid, targets = uids(attack_targets(0))}
+		else:
+			sel = {}
+			if t.sick:
+				hint("剛上場的手下要等下一回合才能攻擊")
+			elif t.atk <= 0:
+				hint("攻擊力是 0，沒辦法攻擊")
+			else:
+				hint("這個手下這回合已經攻擊過了")
+		render()
+		return
+	if not sel.is_empty():
+		sel = {}
+		render()
+
+
+func click_hand(uid: int) -> void:
+	if not idle():
+		return
+	if sel.get("type", "") == "card" and sel.uid == uid:
+		sel = {}
+		render()
+		return
+	var why := why_unplayable(0, uid)
+	if why != "":
+		sel = {}
+		render()
+		hint(why)
+		return
+	var d: Dictionary = DB.CARDS[hand_card(0, uid).id]
+	var targets = null
+	if d.has("target"):
+		var v := valid_targets(0, d.target)
+		if not v.is_empty():
+			targets = uids(v)
+	sel = {type = "card", uid = uid, targets = targets}
+	render()
+
+
+func click_power() -> void:
+	if not idle():
+		return
+	var p := P(0)
+	var pw: Dictionary = DB.HEROES[p.hero_id].power
+	if p.power_used:
+		hint("這回合已經用過英雄能力了")
+		return
+	if p.coins < pw.cost:
+		hint("銅板不夠！")
+		return
+	if pw.has("target"):
+		if sel.get("type", "") == "power":
+			sel = {}
+		else:
+			sel = {type = "power", uid = 0, targets = uids(valid_targets(0, pw.target))}
+		render()
+		return
+	if pw.eff.op == "summon" and p.board.size() >= MAX_BOARD:
+		hint("場上已經滿了！")
+		return
+	do_action("power", 0, null)
+
+
+func char_under_mouse(cands: Array) -> int:
+	var mp := mouse_pos
+	for uid in cands:
+		if nodes.has(uid) and is_instance_valid(nodes[uid]):
+			var n: Control = nodes[uid]
+			if Rect2(n.global_position, n.size).has_point(mp):
+				return uid
+	return 0
+
+
+func drag_move() -> void:
+	var mp := mouse_pos
+	if not press.on:
+		if mp.distance_to(press.pos) < 12:
+			return
+		if not idle():
+			press = {}
+			return
+		var why := why_unplayable(0, press.uid)
+		if why != "":
+			press = {}
+			hint(why)
+			return
+		var d: Dictionary = DB.CARDS[hand_card(0, press.uid).id]
+		var targets = null
+		if d.has("target"):
+			var v := valid_targets(0, d.target)
+			if not v.is_empty():
+				targets = uids(v)
+		press.on = true
+		hide_preview()
+		sel = {type = "drag", uid = press.uid, targets = targets}
+		render()
+		var fresh: Control = nodes[press.uid]
+		fresh.position = Vector2.ZERO
+		fresh.rotation = 0.0
+		fresh.get_parent().z_index = 50
+		press.off = fresh.global_position - press.pos
+	var card = nodes.get(press.uid)
+	if card != null and is_instance_valid(card):
+		card.global_position = mp + press.off
+
+
+func drop_card(uid: int) -> void:
+	sel = {}
+	var c = hand_card(0, uid)
+	if not idle() or c == null:
+		render()
+		return
+	var d: Dictionary = DB.CARDS[c.id]
+	var on_board: bool = (mouse_pos - stage.global_position).y < HAND_RECT.position.y - 6
+	var targets: Array = []
+	if d.has("target"):
+		targets = uids(valid_targets(0, d.target))
+	if not targets.is_empty():
+		# 法術：直接拖到目標上。有登場目標的手下：先拖上場，再點目標（避免誤傷自己人）。
+		var t_uid := char_under_mouse(targets) if d.type == "spell" else 0
+		if t_uid != 0:
+			do_action("play", uid, find_char(t_uid))
+		elif d.type == "minion" and on_board:
+			sel = {type = "card", uid = uid, targets = targets}
+			render()
+			hint("選擇【登場】的目標")
+		else:
+			render()
+		return
+	if on_board:
+		do_action("play", uid, null)
+	else:
+		render()
+
+
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch:
+		touch_mode = true
+	if debug_input and (ev is InputEventScreenTouch or ev is InputEventMouseButton):
+		print("INPUT ", ev.as_text(), " @", ev.position, " device=", ev.device)
+	if ev is InputEventMouse:
+		mouse_pos = ev.position
+	if G.is_empty():
+		return
+	if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+		cancel_sel()
+	elif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
+		cancel_sel()
+	elif ev is InputEventMouseMotion and not press.is_empty():
+		drag_move()
+	elif ev is InputEventMouseButton and not ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		hold_token += 1
+		var was_hold := hold_shown
+		hold_shown = false
+		if not press.is_empty():
+			var p := press
+			press = {}
+			if p.on:
+				drop_card(p.uid)
+			else:
+				click_hand(p.uid)
+		if touch_mode or was_hold:
+			hide_preview()   # 觸控：手指放開就收起放大的卡面
+			if touch_mode:
+				render()
+
+
+func _unhandled_input(ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if sel.is_empty() or not idle():
+		return
+	if sel.type == "card" and sel.get("targets") == null and BOARD_RECT.has_point((mouse_pos - stage.global_position)):
+		exec_sel(null)
+	else:
+		sel = {}
+		render()
+
+
+# ============================================================ 開發用：自動對戰與截圖
+# 例：godot --path . -- --sim=30          （跑 30 場電腦互打，檢查規則有沒有出錯）
+#     godot --path . -- --shots=C:/tmp    （存幾張畫面截圖）
+
+func dev_mode() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sim="):
+			await dev_sim(int(a.get_slice("=", 1)))
+			get_tree().quit()
+			return
+		if a.begins_with("--shots="):
+			await dev_shots(a.get_slice("=", 1))
+			get_tree().quit()
+			return
+		if a == "--uitest":
+			await dev_uitest()
+			get_tree().quit()
+			return
+		if a == "--nethost" or a.begins_with("--netjoin="):
+			await dev_net("" if a == "--nethost" else a.get_slice("=", 1))
+			get_tree().quit()
+			return
+
+
+func dev_auto_round() -> void:
+	await ai_turn(0)
+	if G.over == "":
+		await end_turn_flow()
+
+
+func dev_sim(count: int) -> void:
+	sim = true
+	speed = 0.0
+	var ids: Array = DB.HEROES.keys()
+	for id in ids:
+		var n: int = DB.deck_of(id).size()
+		if n != 30:
+			printerr("牌組張數不對：%s = %d" % [id, n])
+	var wins := {}
+	var turns := 0
+	for i in count:
+		var h0: String = ids[i % ids.size()]
+		var h1: String = ids[(i / ids.size() + i + 1) % ids.size()]
+		new_game(h0, h1)
+		await begin_play()
+		var guard := 0
+		while G.over == "" and guard < 200:
+			guard += 1
+			await dev_auto_round()
+			if guard % 5 == 0:
+				await get_tree().process_frame
+		var key := "%s vs %s -> %s" % [h0, h1, G.over if G.over != "" else "未分勝負"]
+		wins[key] = wins.get(key, 0) + 1
+		turns += G.turn
+		await get_tree().process_frame
+	for k in wins:
+		print("%s x%d" % [k, wins[k]])
+	print("SIM OK：%d 場，平均 %.1f 個回合" % [count, float(turns) / maxi(1, count)])
+
+
+func shot(path: String) -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("saved ", path)
+
+
+func dev_shots(dir: String) -> void:
+	sim = true
+	await shot(dir + "/1_start.png")
+	new_game("boba", "tofu")
+	await shot(dir + "/2_mulligan.png")
+	speed = 0.0
+	# 找一個場上和手上都有東西的局面
+	for attempt in 8:
+		await begin_play()
+		for i in 10:
+			if G.over != "":
+				break
+			if i >= 3 and P(0).board.size() >= 2 and P(0).hand.size() >= 4 and P(1).board.size() >= 2:
+				break
+			await dev_auto_round()
+		if G.over == "" and P(0).hand.size() >= 3 and not P(0).board.is_empty():
+			break
+		new_game("boba", "tofu")
+		mull_layer.visible = false
+	speed = 1.0
+	mull_layer.visible = false
+	for m in all_minions():
+		seen[m.uid] = true
+	for c in P(0).hand:
+		seen[c.uid] = true
+	render()
+	await shot(dir + "/3_board.png")
+	for m in P(0).board:
+		if can_attack(m):
+			sel = {type = "minion", uid = m.uid, targets = uids(attack_targets(0))}
+			break
+	render()
+	if not P(1).board.is_empty():
+		var m = P(1).board[0]
+		show_preview(m.id, nodes[m.uid], "side")
+	await shot(dir + "/4_select.png")
+	sel = {}
+	render()
+	var hc = P(0).hand[P(0).hand.size() / 2]
+	var hcard: Control = nodes[hc.uid]
+	_on_hand_hover(hc.uid, hc.id, hcard.get_parent(), hcard, GREEN)
+	await shot(dir + "/5_hand_hover.png")
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func dev_mouse(pos: Vector2, pressed = null) -> void:
+	var ev: InputEventMouse
+	if pressed == null:
+		ev = InputEventMouseMotion.new()
+	else:
+		ev = InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+	ev.position = pos
+	ev.global_position = pos
+	Input.parse_input_event(ev)
+	await frames(2)
+
+
+func dev_click(pos: Vector2) -> void:
+	await dev_mouse(pos)
+	await dev_mouse(pos, true)
+	await dev_mouse(pos, false)
+	await frames(2)
+
+
+func dev_center(uid: int) -> Vector2:
+	var n: Control = nodes[uid]
+	var par := n.get_parent() as Control
+	if par != null and par.get_parent() == hand_box:
+		return par.global_position + Vector2(par.size.x / 2, 50)   # 手牌：點露出來的上半截
+	return n.get_global_transform() * (n.size / 2)
+
+
+func dev_wait_idle() -> void:
+	for i in 2000:
+		if idle() or G.over != "":
+			return
+		await frames(1)
+
+
+func dev_check(label_text: String, ok: bool) -> void:
+	print(("PASS  " if ok else "FAIL  ") + label_text)
+
+
+func dev_uitest() -> void:
+	sim = true
+	speed = 0.05
+	await frames(3)
+	# 開始畫面：點第二位英雄，再按「單人對電腦」
+	await dev_click(stage.global_position + Vector2(640, 400))
+	dev_check("點英雄會選取", my_hero == DB.HEROES.keys()[1])
+	await dev_click(stage.global_position + Vector2(370, 575))
+	dev_check("按單人對電腦後進入換牌", not G.is_empty() and G.phase == "mulligan")
+	new_game("chicken", "tofu")
+	while G.first != 0:
+		new_game("chicken", "tofu")
+	await frames(2)
+	await dev_click(stage.global_position + Vector2(640, 552))
+	await dev_wait_idle()
+	dev_check("按下開打後輪到玩家", idle() and G.turn == 1)
+	var p := P(0)
+	var e := P(1)
+	p.hand = [{uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "corn"}, {uid = next_uid(), id = "pepper"}, {uid = next_uid(), id = "sausage"}]
+	p.coins = 10
+	p.max_coins = 10
+	render()
+	await frames(2)
+	# 點選出牌
+	await dev_click(dev_center(p.hand[0].uid))
+	dev_check("點手牌會選取", sel.get("type", "") == "card")
+	await dev_click(stage.global_position + BOARD_RECT.get_center())
+	await dev_wait_idle()
+	dev_check("點場地打出手下", p.board.size() == 1 and p.board[0].id == "cat" and p.coins == 9)
+	# 拖曳出牌
+	var from := dev_center(p.hand[0].uid)
+	var to: Vector2 = stage.global_position + BOARD_RECT.get_center() + Vector2(100, 60)
+	await dev_mouse(from)
+	await dev_mouse(from, true)
+	for i in 6:
+		await dev_mouse(from.lerp(to, (i + 1) / 6.0))
+	await dev_mouse(to, false)
+	await dev_wait_idle()
+	dev_check("拖曳打出手下", p.board.size() == 2 and p.board[1].id == "corn" and p.coins == 7)
+	# 衝衝衝手下攻擊英雄
+	await dev_click(dev_center(p.board[0].uid))
+	dev_check("點手下會選為攻擊者", sel.get("type", "") == "minion")
+	await dev_click(dev_center(e.hero.uid))
+	await dev_wait_idle()
+	dev_check("攻擊敵方英雄", e.hero.hp == 29)
+	await dev_click(dev_center(p.board[1].uid))
+	dev_check("剛上場的手下不能攻擊", sel.is_empty())
+	# 指定目標的法術
+	await dev_click(dev_center(p.hand[0].uid))
+	await dev_click(dev_center(e.hero.uid))
+	await dev_wait_idle()
+	dev_check("法術指定敵方英雄", e.hero.hp == 27 and p.coins == 6)
+	# 有登場目標的手下：拖到場上再選目標
+	from = dev_center(p.hand[0].uid)
+	await dev_mouse(from)
+	await dev_mouse(from, true)
+	for i in 6:
+		await dev_mouse(from.lerp(to, (i + 1) / 6.0))
+	await dev_mouse(to, false)
+	dev_check("拖出登場手下後進入選目標", sel.get("type", "") == "card" and sel.get("targets") != null)
+	await dev_click(dev_center(e.hero.uid))
+	await dev_wait_idle()
+	dev_check("登場效果打中目標", e.hero.hp == 26 and p.board.size() == 3)
+	# 英雄能力
+	await dev_click(power_node.global_position + power_node.size / 2)
+	dev_check("點英雄能力會選取", sel.get("type", "") == "power")
+	await dev_click(dev_center(e.hero.uid))
+	await dev_wait_idle()
+	dev_check("英雄能力造成傷害", e.hero.hp == 25 and p.power_used and p.coins == 1)
+	# 右鍵取消
+	await dev_click(dev_center(p.board[0].uid))
+	sel = {type = "power", uid = 0, targets = []}
+	cancel_sel()
+	dev_check("取消選取", sel.is_empty())
+	# 結束回合
+	var turn_before: int = G.turn
+	await dev_click(end_btn.global_position + end_btn.size / 2)
+	await frames(3)
+	dev_check("按結束回合後換對手", G.active == 1 or G.turn > turn_before)
+	await dev_wait_idle()
+	dev_check("對手回合結束後回到玩家", G.over != "" or (idle() and G.turn == turn_before + 2))
+	speed = 1.0
+	render()
+	await shot(OS.get_user_data_dir() + "/uitest.png")
+	await dev_click(quit_btn.global_position + quit_btn.size / 2)
+	dev_check("離開鈕按一下只會先確認", not G.is_empty())
+	await dev_click(quit_btn.global_position + quit_btn.size / 2)
+	dev_check("離開鈕再按一下回主選單", G.is_empty() and start_layer.visible)
+
+
+## 連線測試用的自動玩家：輪到自己就照電腦的邏輯出一步。
+func dev_bot_step() -> void:
+	if not idle():
+		return
+	var ch = ai_pick_card(0)
+	if ch != null:
+		do_action("play", ch.uid, ch.target)
+		return
+	var pw = ai_power(0)
+	if pw != null:
+		do_action("power", 0, pw.target)
+		return
+	var mv = ai_pick_attack(0)
+	if mv != null:
+		do_action("attack", mv.a.uid, mv.t)
+		return
+	do_action("end")
+
+
+## --nethost：建立房間並印出房號；--netjoin=房號：加入。兩邊都自動打到分出勝負。
+func dev_net(code: String) -> void:
+	speed = 0.15
+	var stall_ms := 30000
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--netspeed="):
+			speed = float(a.get_slice("=", 1))
+		if a.begins_with("--netstall="):
+			stall_ms = int(a.get_slice("=", 1)) * 1000
+	if code == "":
+		my_hero = "boba"
+		host_room()
+	else:
+		my_hero = "tofu"
+		join_digits = code
+		join_room()
+	net.debug = OS.get_cmdline_user_args().has("--netdebug")
+	var t0 := Time.get_ticks_msec()
+	var printed := false
+	var steps := 0
+	var progress := ""
+	var progress_ms := t0
+	while Time.get_ticks_msec() - t0 < 600000:
+		await frames(2)
+		var mark := "" if G.is_empty() else "%d/%d/%s/%s" % [G.turn, steps, G.phase, str(busy)]
+		if mark != progress:
+			progress = mark
+			progress_ms = Time.get_ticks_msec()
+		elif Time.get_ticks_msec() - progress_ms > stall_ms:
+			print("NET STALL（太久沒有進展）active=%s busy=%s" % [str(G.get("active", "?")), str(busy)])
+			break
+		if net_mode == "":
+			print("NET ABORT（連線結束）")
+			break
+		if net_mode == "host" and net.is_open() and not printed:
+			printed = true
+			print("ROOM ", room_code)
+		if G.is_empty():
+			continue
+		if G.phase == "mulligan":
+			if not G.mull_done[0]:
+				confirm_mulligan()
+			continue
+		if G.over != "":
+			break
+		if idle():
+			steps += 1
+			dev_bot_step()
+	if not G.is_empty():
+		print("NET RESULT mode=%s over=%s turn=%d my_hp=%d opp_hp=%d steps=%d" % [net_mode, G.over, G.turn, P(0).hero.hp, P(1).hero.hp, steps])
+	else:
+		print("NET RESULT 沒有進入對局")
+	await get_tree().create_timer(2.0).timeout   # 讓最後的訊息送出去
+
