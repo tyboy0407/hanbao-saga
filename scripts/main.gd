@@ -13,6 +13,7 @@ const ICONS := {
 	hourglass = ["kkkkkkkkk", ".kwwwwwk.", ".kyyyyyk.", "..kyyyk..", "...kyk...", "..kwywk..", ".kwwywwk.", ".kyyyyyk.", "kkkkkkkkk"],
 	spark = ["....k....", "...kyk...", "...kyk...", ".kkyyykk.", "kyyyyyyyk", ".kkyyykk.", "...kyk...", "...kyk...", "....k...."],
 	sleep = ["kkkkkkkkk", "kbbbbbbbk", "kkkkkbbbk", "...kbbbk.", "..kbbbk..", ".kbbbk...", "kbbbkkkkk", "kbbbbbbbk", "kkkkkkkkk"],
+	snow = ["....k....", ".k.kbk.k.", "kbkkbkkbk", ".kkbbbkk.", "kbbbwbbbk", ".kkbbbkk.", "kbkkbkkbk", ".k.kbk.k.", "....k...."],
 }
 const ICON_COLORS := {"k": "2a1a12", "w": "fff4dc", "y": "ffd23f", "b": "8fd3ff"}
 
@@ -27,6 +28,7 @@ const GREEN := Color("7cfc8a")
 const PICK := Color("ffd23f")
 const ATK_C := Color("f08a1c")
 const HP_C := Color("e0335e")
+const ICE := Color("8fd3ff")
 const NO_COLOR := Color(0, 0, 0, 0)
 const BOARD_RECT := Rect2(96, 136, 1000, 320)
 const HAND_RECT := Rect2(330, 600, 620, 120)  # 手牌露出來的範圍
@@ -1630,7 +1632,7 @@ func remote_action(k: String, u: int, x: int) -> void:
 		"power":
 			var p := P(1)
 			var pw: Dictionary = DB.HEROES[p.hero_id].power
-			if not p.power_used and p.coins >= pw.cost:
+			if power_ready(1):
 				if pw.has("target"):
 					ok = target != null and uids(valid_targets(1, pw.target)).has(x)
 				else:
@@ -1765,7 +1767,7 @@ func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 	deck.shuffle()
 	return {
 		pi = pi, hero_id = hero_id,
-		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999},
+		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999, frozen = 0},
 		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false,
 	}
 
@@ -1777,7 +1779,7 @@ func mk_minion(id: String, pi: int) -> Dictionary:
 		uid = next_uid(), id = id, is_hero = false, owner = pi,
 		atk = d.atk, hp = d.hp, max_hp = d.hp,
 		taunt = kw.has("taunt"), shield = kw.has("shield"),
-		sick = not kw.has("charge"), attacks_left = 1, hit_at = -9999,
+		sick = not kw.has("charge"), attacks_left = 1, hit_at = -9999, frozen = 0,
 	}
 
 
@@ -1845,7 +1847,99 @@ func attack_targets(pi: int) -> Array:
 
 
 func can_attack(m: Dictionary) -> bool:
-	return not m.sick and m.attacks_left > 0 and m.atk > 0 and m.hp > 0
+	return not m.sick and m.attacks_left > 0 and m.atk > 0 and m.hp > 0 and not is_frozen(m)
+
+
+func is_frozen(t) -> bool:
+	return t != null and t.get("frozen", 0) > 0
+
+
+## 這位玩家現在能不能用攤販能力（不管目標）。
+func power_ready(pi: int) -> bool:
+	var p := P(pi)
+	return not p.power_used and p.coins >= DB.HEROES[p.hero_id].power.cost and not is_frozen(p.hero)
+
+
+## 凍結：frozen 是「還要凍過幾個自己的回合結束」。
+## 通常是 1（對手凍我 → 我的下一個回合不能動）。如果是在自己的回合被凍、而且這回合本來就不能再出手，
+## 就算 2，不然回合一結束就解凍，等於沒凍到。
+func freeze(t) -> void:
+	if t == null or t.hp <= 0:
+		return
+	var spent: bool = P(t.owner).power_used if t.is_hero else not can_attack(t)
+	var turns := 2 if (G.active == t.owner and spent and not is_frozen(t)) else 1
+	t.frozen = maxi(int(t.get("frozen", 0)), turns)
+	float_text(t.uid, "凍結", ICE)
+
+
+## 回合結束時解凍。
+func thaw(pi: int) -> void:
+	var p := P(pi)
+	for t in [p.hero] + p.board:
+		if is_frozen(t):
+			t.frozen = int(t.frozen) - 1
+
+
+## 偷對手的牌（from_deck：從牌庫偷；不然從手牌偷），放進自己的手牌。回傳有沒有偷到。
+func steal(pi: int, from_deck: bool) -> bool:
+	var my := P(pi)
+	var en := P(1 - pi)
+	var src: Array = en.deck if from_deck else en.hand
+	var place := "牌庫" if from_deck else "手牌"
+	if src.is_empty():
+		log_msg("%s想偷牌，但%s的%s是空的" % [who(pi), who(1 - pi), place])
+		float_text(en.hero.uid, "沒牌可偷", CREAM)
+		return false
+	var c = src.pick_random()
+	erase_uid(src, c.uid)
+	float_text(en.hero.uid, "被偷走一張牌！", Color("c9a6ff"))   # 不寫是哪一張：對手不該看到
+	if my.hand.size() >= MAX_HAND:
+		log_msg("%s偷到【%s】，但手牌滿了，只好丟掉" % [who(pi), DB.CARDS[c.id].name])
+		return true
+	my.hand.append(c)
+	log_msg("%s從%s的%s偷走一張牌" % [who(pi), who(1 - pi), place])
+	return true
+
+
+func live_count(pi: int) -> int:
+	var n := 0
+	for m in P(pi).board:
+		if m.hp > 0:
+			n += 1
+	return n
+
+
+## coin_if 的條件（清單在 cards.gd 的 CONDS）。me：發動效果的手下（法術是 null）。
+func cond_ok(cond: String, pi: int, me) -> bool:
+	var my := P(pi)
+	var en := P(1 - pi)
+	match cond:
+		"enemy_frozen":
+			for t in [en.hero] + en.board:
+				if is_frozen(t) and t.hp > 0:
+					return true
+			return false
+		"enemy_no_minion":
+			return live_count(1 - pi) == 0
+		"more_minions":
+			return live_count(pi) > live_count(1 - pi)
+		"fewer_minions":
+			return live_count(pi) < live_count(1 - pi)
+		"no_other":
+			for m in my.board:
+				if m.hp > 0 and (me == null or m.uid != me.uid):
+					return false
+			return true
+		"own_hurt":
+			for m in my.board:
+				if m.hp > 0 and m.hp < m.max_hp:
+					return true
+			return false
+		"hand_fewer":
+			return my.hand.size() < en.hand.size()
+		"hp_lower":
+			return my.hero.hp < en.hero.hp
+	return false
 
 
 func why_unplayable(pi: int, uid: int) -> String:
@@ -2010,6 +2104,23 @@ func run_effect(eff, pi: int, me, target) -> void:
 				if target != null and not target.is_hero:
 					target.atk = n
 					float_text(target.uid, "攻擊力變 %d" % n, Color("c9a6ff"))
+			"steal_hand":
+				for i in n:
+					if not steal(pi, false):
+						break
+			"steal_deck":
+				for i in n:
+					if not steal(pi, true):
+						break
+			"freeze_target":
+				freeze(target)
+			"freeze_enemies":
+				for t in [en.hero] + en.board:
+					freeze(t)
+			"coin_if":
+				if cond_ok(str(e.get("cond", "")), pi, me):
+					my.coins += n
+					float_text(my.hero.uid, "銅板 +%d" % n, PICK)
 			_:
 				push_warning("未知的效果：%s" % str(e.op))
 
@@ -2154,6 +2265,7 @@ func end_turn(pi: int) -> void:
 			run_effect(d.end_turn, pi, m, null)
 			render()
 			await wait(0.35)
+	thaw(pi)
 	await resolve_deaths()
 
 
@@ -2223,6 +2335,16 @@ func ai_cond(cond: String, pi: int) -> bool:
 			return en.board.size() >= 2 or en.hero.hp <= sdmg(pi, 3)
 		"fireworks":
 			return en.board.size() >= my.board.size() + 2
+		"freeze_all":
+			var hot := 0
+			for m in en.board:
+				if m.atk > 0 and not is_frozen(m):
+					hot += 1
+			return hot >= 2
+		"steal_hand":
+			return not en.hand.is_empty() and my.hand.size() < MAX_HAND
+		"steal_deck":
+			return not en.deck.is_empty() and my.hand.size() < MAX_HAND
 		"cane":
 			var mine := 0
 			var theirs := 0
@@ -2325,6 +2447,11 @@ func ai_target(pi: int, ai: Dictionary, v: Array, force: bool):
 			strong.sort_custom(func(a, b): return a.atk > b.atk)
 			if not strong.is_empty():
 				return strong[0]
+		"freeze":
+			var hot: Array = enemy_min.filter(func(m): return m.atk >= (1 if force else 3) and not is_frozen(m))
+			hot.sort_custom(func(a, b): return a.atk > b.atk)
+			if not hot.is_empty():
+				return hot[0]
 	if force and not v.is_empty():
 		return enemy_hero if enemy_hero != null else v[0]
 	return null
@@ -2333,7 +2460,7 @@ func ai_target(pi: int, ai: Dictionary, v: Array, force: bool):
 func ai_power(pi: int):
 	var p := P(pi)
 	var pw: Dictionary = DB.HEROES[p.hero_id].power
-	if p.power_used or p.coins < pw.cost:
+	if not power_ready(pi):
 		return null
 	if pw.has("target"):
 		var t = ai_target(pi, pw.get("ai", {}), valid_targets(pi, pw.target), false)
@@ -2584,6 +2711,8 @@ func tips_for(d: Dictionary) -> Array:
 	for k in ["battlecry", "deathrattle", "end_turn", "spell_power"]:
 		if d.has(k):
 			out.append(DB.KW[k])
+	if DB.has_freeze(d):
+		out.append(DB.KW.freeze)
 	return out
 
 
@@ -2655,6 +2784,9 @@ func make_minion(m: Dictionary) -> Control:
 		pix_icon(c, Vector2(-8, -12), "sleep", 3.0)
 	if m.shield:
 		panel(c, Rect2(-8, -10, 120, 120), sb(Color(1.0, 0.85, 0.3, 0.2), Color("ffe08a"), 3, 60))
+	if is_frozen(m):
+		panel(c, Rect2(2, 0, 100, 100), sb(Color(0.56, 0.83, 1.0, 0.42), Color("d6f1ff"), 3, 14 if m.taunt else 22))
+		pix_icon(c, Vector2(38, -16), "snow", 3.0)
 	var atk_col := Color.WHITE
 	if m.atk > d.atk:
 		atk_col = Color("9dff9d")
@@ -2739,7 +2871,7 @@ func has_moves() -> bool:
 	for m in p.board:
 		if can_attack(m):
 			return true
-	return not p.power_used and p.coins >= DB.HEROES[p.hero_id].power.cost
+	return power_ready(0)
 
 
 func render_row(pi: int) -> void:
@@ -2785,6 +2917,10 @@ func render_hero(pi: int) -> void:
 		gs = 18
 	panel(port, Rect2(0, 0, HERO_SIZE, HERO_SIZE), sb(Color(DB.CLS_COLOR[p.hero_id]), INK, 4, 22, glow, gs))
 	art_node(port, Rect2(6, 6, 96, 96), "hero_" + p.hero_id, h.art, 60)
+	var cold := is_frozen(p.hero)
+	if cold:
+		panel(port, Rect2(0, 0, HERO_SIZE, HERO_SIZE), sb(Color(0.56, 0.83, 1.0, 0.42), Color("d6f1ff"), 4, 22))
+		pix_icon(port, Vector2(40, -18), "snow", 3.0)
 	badge(port, Vector2(98, 98), 20, str(p.hero.hp), HP_C, Color("ffe14d") if p.hero.hp < p.hero.max_hp else Color.WHITE, 22)
 	nodes[p.hero.uid] = port
 	port.gui_input.connect(_on_char_input.bind(p.hero.uid))
@@ -2792,7 +2928,7 @@ func render_hero(pi: int) -> void:
 		shake(port)
 	# 英雄能力
 	var pbox := plain(box, Rect2(306, 16, 76, 76), Control.MOUSE_FILTER_STOP)
-	var usable: bool = pi == 0 and idle() and not p.power_used and p.coins >= pw.cost
+	var usable: bool = pi == 0 and idle() and power_ready(pi)
 	var pglow := Color(0, 0, 0, 0.45)
 	var pgs := 4
 	if pi == 0 and sel.get("type", "") == "power":
@@ -2801,12 +2937,18 @@ func render_hero(pi: int) -> void:
 	elif usable:
 		pglow = GREEN
 		pgs = 12
-	panel(pbox, Rect2(0, 0, 76, 76), sb(Color("3a2a6b") if not p.power_used else Color("2a2538"), GOLD if not p.power_used else Color("5a5470"), 3, 38, pglow, pgs))
+	var off: bool = p.power_used or cold
+	panel(pbox, Rect2(0, 0, 76, 76), sb(Color("3a2a6b") if not off else Color("2a2538"), GOLD if not off else Color("5a5470"), 3, 38, pglow, pgs))
 	var picon := art_node(pbox, Rect2(6, 6, 64, 64), pw.get("img", ""), pw.art, 34)
-	if p.power_used:
+	if off:
 		picon.modulate = Color(1, 1, 1, 0.35)
 	badge(pbox, Vector2(38, 2), 12, str(pw.cost), COIN, Color.WHITE, 14)
-	pbox.mouse_entered.connect(show_tip.bind(pbox, "%s（%d 銅板）" % [pw.name, pw.cost], pw.text + ("\n這回合已經用過了。" if p.power_used else "")))
+	var pnote := ""
+	if cold:
+		pnote = "\n被凍結了，這回合不能用。"
+	elif p.power_used:
+		pnote = "\n這回合已經用過了。"
+	pbox.mouse_entered.connect(show_tip.bind(pbox, "%s（%d 銅板）" % [pw.name, pw.cost], pw.text + pnote))
 	pbox.mouse_exited.connect(hide_preview)
 	if pi == 0:
 		power_node = pbox
@@ -3231,7 +3373,11 @@ func _on_minion_hover(uid: int, id: String) -> void:
 	if touch_mode:
 		return   # 觸控沒有「滑過」，改成按住不放看卡面
 	if nodes.has(uid) and is_instance_valid(nodes[uid]):
-		show_preview(id, nodes[uid], "side")
+		show_preview(id, nodes[uid], "side", NO_COLOR, frozen_note(find_char(uid)))
+
+
+func frozen_note(t) -> String:
+	return "凍結中：輪到它時不能攻擊" if is_frozen(t) else ""
 
 
 ## 觸控：按住場上的手下不放，顯示完整卡面。
@@ -3246,7 +3392,7 @@ func hold_start(uid: int) -> void:
 	if t == null or t.is_hero or not nodes.has(uid) or not is_instance_valid(nodes[uid]):
 		return
 	hold_shown = true
-	show_preview(t.id, nodes[uid], "side")
+	show_preview(t.id, nodes[uid], "side", NO_COLOR, frozen_note(t))
 
 
 ## 觸控：手指按在手牌上時，在手牌上方顯示放大的卡面。
@@ -3282,7 +3428,9 @@ func click_char(uid: int) -> void:
 			sel = {type = "minion", uid = uid, targets = uids(attack_targets(0))}
 		else:
 			sel = {}
-			if t.sick:
+			if is_frozen(t):
+				hint("這個手下被凍結了，這回合不能攻擊")
+			elif t.sick:
 				hint("剛上場的手下要等下一回合才能攻擊")
 			elif t.atk <= 0:
 				hint("攻擊力是 0，沒辦法攻擊")
@@ -3325,6 +3473,9 @@ func click_power() -> void:
 	var pw: Dictionary = DB.HEROES[p.hero_id].power
 	if p.power_used:
 		hint("這回合已經用過英雄能力了")
+		return
+	if is_frozen(p.hero):
+		hint("被凍結了，這回合不能用攤販能力")
 		return
 	if p.coins < pw.cost:
 		hint("銅板不夠！")
@@ -3511,13 +3662,13 @@ func dev_dumpdb(path: String) -> void:
 	for hid in DB.HEROES:
 		heroes.append({id = str(hid), name = DB.HEROES[hid].name, color = DB.CLS_COLOR[hid]})
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, neutral_color = DB.CLS_COLOR.neutral,
-		ops = DB.OPS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS,
+		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS,
 		series = [DB.SERIES[0]], pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		printerr("寫不進去：" + path)
 		return
-	f.store_string(JSON.stringify(data, "\t"))
+	f.store_string(JSON.stringify(data, "\t", false))   # 不排序：條件和效果照 cards.gd 裡寫的順序
 	f.close()
 	print("DUMP OK ", path)
 
@@ -3908,6 +4059,52 @@ func dev_uitest() -> void:
 	var hp0: int = P(1).hero.hp
 	await play_card(0, P(0).hand[0].uid, P(1).hero)
 	dev_check("自訂卡片打得出來，效果會發動", P(0).board.size() == 1 and P(0).board[0].taunt and P(1).hero.hp == hp0 - 2)
+	# 偷牌、凍結、達成條件拿銅板
+	DB.add_custom({cards = [
+		{id = "c_fx1", name = "測試偷", type = "spell", cost = 1.0, rar = 0.0, play = [{op = "steal_hand", n = 1.0}, {op = "steal_deck", n = 2.0}]},
+		{id = "c_fx2", name = "測試冰", type = "spell", cost = 1.0, rar = 0.0, target = "enemy",
+			play = [{op = "freeze_target"}, {op = "coin_if", n = 1.0, cond = "enemy_frozen"}]},
+		{id = "c_fx3", name = "測試寒", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 0.0,
+			battlecry = [{op = "freeze_enemies"}, {op = "coin_if", n = 2.0, cond = "hp_lower"}, {op = "coin_if", n = 3.0, cond = "亂寫"}]},
+	]})
+	var fx2: Dictionary = DB.CARDS.get("c_fx2", {})
+	dev_check("新效果的自訂卡讀得進來", DB.CARDS.has("c_fx1") and fx2.get("target") == "enemy" and fx2.ai.kind == "freeze"
+		and DB.CARDS.c_fx3.battlecry[2].cond == "enemy_frozen" and tips_for(fx2).has(DB.KW.freeze))
+	var me := P(0)
+	var foe_p := P(1)
+	me.coins = 10
+	me.hand = [{uid = next_uid(), id = "c_fx1"}, {uid = next_uid(), id = "c_fx2"}, {uid = next_uid(), id = "c_fx3"}]
+	foe_p.hand = [{uid = next_uid(), id = "cat"}]
+	var foe := mk_minion("cat", 1)
+	foe.sick = false
+	foe_p.board = [foe]
+	foe_p.coins = 10
+	var deck_n: int = foe_p.deck.size()
+	await play_card(0, me.hand[0].uid, null)
+	var got_cat := false
+	for hc in me.hand:
+		if hc.id == "cat":
+			got_cat = true
+	dev_check("偷走對手的手牌和牌庫的牌", foe_p.hand.is_empty() and foe_p.deck.size() == deck_n - 2 and me.hand.size() == 5 and got_cat)
+	me.hand = me.hand.slice(0, 2)
+	await play_card(0, me.hand[0].uid, foe)
+	dev_check("凍結指定的敵人，被凍結的手下不能攻擊", is_frozen(foe) and not can_attack(foe))
+	dev_check("達成條件時拿到銅板", me.coins == 9)
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("凍結所有敵人，英雄被凍結不能用能力", is_frozen(foe_p.hero) and not power_ready(1) and foe.frozen == 1)
+	dev_check("條件沒達成就拿不到銅板", me.coins == 9 - 1 + 3)
+	await end_turn(0)
+	dev_check("自己的回合結束不會幫對手解凍", is_frozen(foe) and is_frozen(foe_p.hero))
+	G.active = 1
+	await end_turn(1)
+	dev_check("被凍結的一方回合結束後解凍", not is_frozen(foe) and not is_frozen(foe_p.hero) and can_attack(foe) and power_ready(1))
+	foe.attacks_left = 0
+	freeze(foe)
+	dev_check("在自己回合、已經出過手時被凍結，會凍到下一個回合", foe.frozen == 2)
+	freeze(foe_p.hero)
+	G.active = 0
+	render()
+	await shot(OS.get_user_data_dir() + "/uitest_freeze.png")
 	show_start()
 
 

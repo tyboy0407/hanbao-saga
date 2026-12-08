@@ -11,6 +11,7 @@ const KW := {
 	deathrattle = {name = "收攤", tip = "這個手下陣亡時觸發。"},
 	end_turn = {name = "打烊", tip = "在你的回合結束時觸發。"},
 	spell_power = {name = "重口味", tip = "你的法術傷害增加。"},
+	freeze = {name = "凍結", tip = "被凍結的手下，下一個回合不能攻擊；英雄被凍結則不能用攤販能力。"},
 }
 
 ## 稀有度由低到高。rate：抽卡機率（%）；limit：一副牌組最多放幾張；dust：多出來放不進牌組的卡換成多少金幣。
@@ -254,7 +255,7 @@ static var SERIES: Array = [
 ]
 
 ## 效果積木。args：需要的數字；target：要指定目標（"any" 誰都行、"minion" 只能指定手下）；
-## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下。
+## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下；cond：要選一個條件（見 CONDS）。
 const OPS := {
 	damage_target = {args = ["n"], target = "any", dmg = true},
 	heal_target = {args = ["n"], target = "any"},
@@ -276,7 +277,24 @@ const OPS := {
 	buff_self_per_other = {args = []},
 	destroy_atk_ge = {args = ["n"]},
 	give_shield_all = {args = []},
+	steal_hand = {args = ["n"]},
+	steal_deck = {args = ["n"]},
+	freeze_target = {args = [], target = "any"},
+	freeze_enemies = {args = []},
+	coin_if = {args = ["n"], cond = true},
 }
+## coin_if 可以選的條件（順序就是工作室選單的順序）。判斷寫在 main.gd 的 cond_ok()。
+const CONDS := {
+	enemy_frozen = "有敵人被凍結",
+	enemy_no_minion = "對手場上沒有手下",
+	more_minions = "你的手下比對手多",
+	fewer_minions = "你的手下比對手少",
+	no_other = "你場上沒有其他手下",
+	own_hurt = "你有受傷的手下",
+	hand_fewer = "你的手牌比對手少",
+	hp_lower = "你的英雄生命比對手低",
+}
+const FREEZE_OPS := ["freeze_target", "freeze_enemies"]
 const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10]}
 const TARGET_SPECS := ["any", "enemy", "minion", "enemy_minion", "friendly_minion"]
 const MAX_STEPS := 4   # 一個時機最多幾個效果
@@ -445,6 +463,10 @@ static func _build_card(c: Dictionary):
 				step[a] = _int(e.get(a), ARG_RANGE[a][0], ARG_RANGE[a][1], 1)
 			if spec.has("id"):
 				step.id = str(e.get("id", ""))
+			if spec.has("cond"):
+				step.cond = str(e.get("cond", ""))
+				if not CONDS.has(step.cond):
+					step.cond = str(CONDS.keys()[0])
 			if spec.get("dmg", false) and key == "play":
 				step.spell = true
 			list.append(step)
@@ -479,6 +501,8 @@ static func _derive_ai(d: Dictionary) -> void:
 				d.ai = {kind = "destroy"}
 			"set_atk_target":
 				d.ai = {kind = "debuff"}
+			"freeze_target":
+				d.ai = {kind = "freeze"}
 	if ops.is_empty() or d.has("target"):
 		return
 	if _all_in(ops, ["damage_enemy_minions", "destroy_atk_ge"]):
@@ -489,6 +513,22 @@ static func _derive_ai(d: Dictionary) -> void:
 		d.ai_cond = "own_min2"
 	elif not minion and _all_in(ops, ["summon"]):
 		d.ai_cond = "board_room"
+	elif not minion and _all_in(ops, ["freeze_enemies"]):
+		d.ai_cond = "freeze_all"
+	elif not minion and _all_in(ops, ["steal_hand"]):
+		d.ai_cond = "steal_hand"
+	elif not minion and _all_in(ops, ["steal_deck"]):
+		d.ai_cond = "steal_deck"
+
+
+## 這張卡有沒有「凍結」的效果（卡面旁邊要不要顯示凍結的說明）。
+static func has_freeze(d: Dictionary) -> bool:
+	for key in ["battlecry", "deathrattle", "end_turn", "play"]:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):   # 內建卡只有一個效果時是直接寫成字典
+			if FREEZE_OPS.has(e.op):
+				return true
+	return false
 
 
 static func _all_in(ops: Array, allowed: Array) -> bool:

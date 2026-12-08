@@ -151,6 +151,10 @@ def clean(data, base):
                     if not isinstance(e.get("id"), str) or not re.match(r"^[a-z0-9_]{2,24}$", e["id"]):
                         raise Invalid("%s要召喚的手下沒有選" % what)
                     step["id"] = e["id"]
+                if spec.get("cond"):
+                    if e.get("cond") not in base.get("conds", {}):
+                        raise Invalid("%s的條件沒有選" % what)
+                    step["cond"] = e["cond"]
                 clean_steps.append(step)
             if clean_steps:
                 out[key] = clean_steps

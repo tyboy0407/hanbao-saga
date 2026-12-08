@@ -82,7 +82,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--coin); }
 .step { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .step select.op { flex: 1 1 240px; }
 .step .arg { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); font-weight: 800; }
-.step .arg input { width: 64px; } .step .arg select { width: 170px; }
+.step .arg input { width: 64px; } .step .arg select { width: 170px; } .step .arg select.wide { width: 210px; }
 .bar { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .tiles { display: flex; flex-wrap: wrap; gap: 22px 18px; padding: 12px 8px; }
 .tile { all: unset; cursor: pointer; border-radius: 14px; }
@@ -155,6 +155,11 @@ const OPS_UI = {
   buff_self_per_other: { label: "場上每有一個其他友方手下，自己 +1/+1", args: {}, only: ["battlecry", "end_turn"] },
   destroy_atk_ge: { label: "消滅所有攻擊力達到 N 的手下（雙方都算）", args: { n: "攻擊力" } },
   give_shield_all: { label: "自己的所有手下獲得鍋蓋", args: {} },
+  steal_hand: { label: "隨機偷對手的手牌", args: { n: "張數" }, max: { n: 3 } },
+  steal_deck: { label: "隨機偷對手牌庫裡的牌", args: { n: "張數" }, max: { n: 3 } },
+  freeze_target: { label: "凍結指定的目標", args: {}, target: "enemy" },
+  freeze_enemies: { label: "凍結所有敵人（英雄和手下）", args: {} },
+  coin_if: { label: "達成條件時，獲得銅板", args: { n: "枚數" }, max: { n: 10 } },
 };
 const TRIGGERS = {
   battlecry: ["登場", "從手牌打出來的時候"],
@@ -208,7 +213,12 @@ function targetOptions(c) { return needTarget(c) === "minion" ? MINION_ONLY : B(
 function fixTarget(c) {
   const need = needTarget(c);
   if (!need) { delete c.target; return; }
-  if (!targetOptions(c).includes(c.target)) c.target = need === "minion" ? (c.target === "enemy" ? "enemy_minion" : "minion") : "any";
+  if (targetOptions(c).includes(c.target)) return;
+  if (need === "minion") { c.target = c.target === "enemy" ? "enemy_minion" : "minion"; return; }
+  // 第一次需要目標：照那個效果最常見的用法預設（例如凍結預設是指定敵人）
+  let first = null;
+  for (const key of triggersOf(c)) for (const e of c[key] || []) if (!first && B().ops[e.op].target) first = e.op;
+  c.target = OPS_UI[first]?.target || "any";
 }
 function opAllowed(op, key) {
   const spec = B().ops[op], ui = OPS_UI[op];
@@ -220,6 +230,7 @@ function newStep(op) {
   const step = { op };
   for (const a of B().ops[op].args) step[a] = a === "times" ? 2 : 1;
   if (B().ops[op].id) step.id = "lil";
+  if (B().ops[op].cond) step.cond = Object.keys(B().conds)[0];
   return step;
 }
 function phrase(e, c) {
@@ -245,6 +256,11 @@ function phrase(e, c) {
     case "buff_self_per_other": return "場上每有一個其他友方手下，自己 +1/+1";
     case "destroy_atk_ge": return `消滅所有攻擊力 ${e.n} 以上的手下`;
     case "give_shield_all": return "你的所有手下獲得【鍋蓋】";
+    case "steal_hand": return e.n > 1 ? `隨機偷走對手 ${e.n} 張手牌` : "隨機偷走對手一張手牌";
+    case "steal_deck": return e.n > 1 ? `從對手的牌庫隨機偷 ${e.n} 張牌` : "從對手的牌庫隨機偷一張牌";
+    case "freeze_target": return `凍結${T}`;
+    case "freeze_enemies": return "凍結所有敵人";
+    case "coin_if": return `如果${B().conds[e.cond] || "達成條件"}，獲得 ${e.n} 枚銅板`;
   }
   return "";
 }
@@ -335,6 +351,10 @@ function stepHTML(c, key, e, i) {
     args += `<label class="arg">誰<select data-trg="${key}" data-i="${i}" data-k="id" data-re="1">${
       minionChoices(c.id).map((m) => opt(m.id, `${m.name}（${m.atk}/${m.hp}）`, e.id)).join("")}</select></label>`;
   }
+  if (spec.cond) {
+    args = `<label class="arg">條件<select class="wide" data-trg="${key}" data-i="${i}" data-k="cond">${
+      Object.entries(B().conds).map(([id, text]) => opt(id, text, e.cond)).join("")}</select></label>` + args;
+  }
   return `<div class="step"><select class="op" aria-label="效果" data-trg="${key}" data-i="${i}" data-k="op" data-re="1">${options}</select>${args}
     <button class="btn small grey" data-act="delStep" data-trg="${key}" data-i="${i}" aria-label="拿掉這個效果">✕</button></div>`;
 }
@@ -359,7 +379,8 @@ function cardForm(c) {
       ${["taunt", "charge", "shield"].map((k) => `<label><input type="checkbox" data-kw="${k}" ${c.kw.includes(k) ? "checked" : ""}>${B().kw[k].name} <small>${B().kw[k].tip}</small></label>`).join("")}
       <label>重口味 +<input type="number" min="0" max="5" value="${c.spell_power}" data-f="spell_power" style="width:64px"> <small>你的法術傷害增加（0 就是沒有）</small></label></div>`;
   }
-  html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。</p>`;
+  html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
+    ${esc(B().kw.freeze.name)}：${esc(B().kw.freeze.tip)}</p>`;
   for (const key of triggersOf(c)) {
     const steps = c[key] || [];
     html += `<div class="trg"><header>${TRIGGERS[key][0]} <span>${TRIGGERS[key][1]}</span>
@@ -480,8 +501,12 @@ function onEdit(ev) {
     c.kw = ["taunt", "charge", "shield"].filter((k) => (k === el.dataset.kw ? el.checked : c.kw.includes(k)));
   } else if (el.dataset.trg) {                          // 效果裡的欄位
     const e = c[el.dataset.trg][+el.dataset.i], k = el.dataset.k;
-    if (k === "op") c[el.dataset.trg][+el.dataset.i] = newStep(el.value);
-    else if (k === "id") e.id = el.value;
+    if (k === "op") {
+      c[el.dataset.trg][+el.dataset.i] = newStep(el.value);
+      const targeted = triggersOf(c).flatMap((key) => c[key] || []).filter((x) => B().ops[x.op].target).length;
+      if (targeted <= 1) delete c.target;   // 換了效果：目標對象回到那個效果的預設
+    }
+    else if (k === "id" || k === "cond") e[k] = el.value;
     else if (ev.type === "change" || el.value !== "") e[k] = num(el);
   } else if (el.dataset.f) {
     const f = el.dataset.f;
@@ -610,6 +635,7 @@ window.addEventListener("beforeunload", (ev) => { if (dirty) { ev.preventDefault
     setStatus("讀不到資料，請重新開啟「開啟卡牌工作室」。", "err");
     return;
   }
+  if (S.base && S.base.cards && !S.base.conds) { setStatus("內建卡牌的參考資料是舊的，請告訴 Claude 更新 tools/studio/base.json。", "err"); return; }
   if (!S.base || !S.base.cards) { setStatus("找不到內建卡牌的參考資料（tools/studio/base.json）。", "err"); return; }
   custom = S.custom; art = new Set(S.art);
   for (const c of custom.cards) {       // 補上舊資料可能缺的欄位
