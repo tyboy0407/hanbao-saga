@@ -90,6 +90,7 @@ var nodes: Dictionary = {}    # uid -> 目前畫面上的節點
 var mull_set: Dictionary = {}
 var log_count := -1
 var tex_cache: Dictionary = {}
+var text_size_cache: Dictionary = {}
 var mouse_pos := Vector2.ZERO  # 滑鼠位置（畫布座標），由 _input 更新
 
 var font: Font
@@ -3090,6 +3091,19 @@ func card_text(d: Dictionary) -> String:
 	return "\n".join(parts)
 
 
+## 卡面說明的字級：放不進說明欄（108×49）就一級一級縮小，最小到 7。
+func card_text_size(text: String, k: float) -> int:
+	var key := "%s|%.3f" % [text, k]
+	if text_size_cache.has(key):
+		return text_size_cache[key]
+	var fs := roundi(11 * k)
+	var lowest := mini(fs, roundi(7 * k))
+	while fs > lowest and font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, 108 * k, fs).y > 49 * k:
+		fs -= 1
+	text_size_cache[key] = fs
+	return fs
+
+
 func tips_for(d: Dictionary) -> Array:
 	var out: Array = []
 	for k in d.get("kw", []):
@@ -3121,7 +3135,8 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR) -> Control:
 	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col, INK, roundi(2 * k), roundi((34 if spell else 8) * k)))
 	art_node(c, Rect2(30 * k, 19 * k, 64 * k, 64 * k), id, d.art, roundi(36 * k))
 	label(c, Rect2(0, 85 * k, 124 * k, 20 * k), d.name, roundi(14 * k), INK, true)
-	wrap_label(c, Rect2(8 * k, 104 * k, 108 * k, 49 * k), card_text(d), roundi(11 * k), INK)
+	var body_text := card_text(d)
+	wrap_label(c, Rect2(8 * k, 104 * k, 108 * k, 49 * k), body_text, card_text_size(body_text, k), INK)
 	badge(c, Vector2(9, 9) * k, 17 * k, str(d.cost), COIN, Color.WHITE, roundi(19 * k))
 	if d.has("rar"):
 		gem(c, Vector2(113, 10) * k, 6.5 * k, d.rar)
@@ -4360,6 +4375,25 @@ func dev_shots(dir: String) -> void:
 			give_shield(P(0).board[0])
 		render()
 		await shot(dir + "/16_new_heroes.png")
+	# 說明最長的六張卡：檢查文字有沒有壓到數值
+	var lt_ids: Array = DB.CARDS.keys()
+	lt_ids.sort_custom(func(a, b):
+		return font.get_multiline_string_size(card_text(DB.CARDS[a]), HORIZONTAL_ALIGNMENT_CENTER, 108, 11).y \
+			> font.get_multiline_string_size(card_text(DB.CARDS[b]), HORIZONTAL_ALIGNMENT_CENTER, 108, 11).y)
+	var lt_bg := ColorRect.new()
+	lt_bg.color = Color("2b2440")
+	lt_bg.size = Vector2(W, H)
+	stage.add_child(lt_bg)
+	for lt_i in mini(6, lt_ids.size()):
+		var lt_card := make_card(lt_ids[lt_i], 1.6)
+		lt_card.position = Vector2(22 + lt_i * 208, 200)
+		lt_bg.add_child(lt_card)
+	for lt_i in mini(8, lt_ids.size()):
+		var lt_small := make_card(lt_ids[lt_i], 1.0)
+		lt_small.position = Vector2(22 + lt_i * 132, 8)
+		lt_bg.add_child(lt_small)
+	await shot(dir + "/17_long_text.png")
+	lt_bg.queue_free()
 
 
 func frames(n: int) -> void:
@@ -4810,6 +4844,15 @@ func dev_uitest() -> void:
 	damage(nh_iron, 1)
 	await end_turn(0)
 	dev_check("鐵鍋師傅打烊時重新蓋上鍋蓋", nh_iron.shield and nh_iron.hp > 0)
+	var tf_bad: Array = []
+	for tf_id in DB.CARDS:
+		var tf_text := card_text(DB.CARDS[tf_id])
+		for tf_k in [1.0, 2.0]:
+			if font.get_multiline_string_size(tf_text, HORIZONTAL_ALIGNMENT_CENTER, 108 * tf_k, card_text_size(tf_text, tf_k)).y > 49 * tf_k:
+				tf_bad.append(DB.CARDS[tf_id].name)
+	if not tf_bad.is_empty():
+		print("說明放不下的卡：", tf_bad)
+	dev_check("每張卡的說明都放得進說明欄", tf_bad.is_empty())
 	show_start()
 
 
