@@ -2,10 +2,15 @@
 	"series": [
 		{
 			"id": "s_mxeootnikz",
-			"name": "夜市擴充包",
+			"name": "夜市擴充包-經典攤位",
 			"desc": "夜市擴充包：夜市基本包的擴充版本，可以抽到很奇特的卡牌。",
-			"color": "d77070",
-			"base_commons": true
+			"color": "d77070"
+		},
+		{
+			"id": "s_mxg2dj34fm",
+			"name": "新系列",
+			"desc": "",
+			"color": "2e9b6b"
 		}
 	],
 	"cards": [
@@ -294,6 +299,92 @@
 				{
 					"op": "steal_hand",
 					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxg2dwsbdp",
+			"series": "s_mxeootnikz",
+			"name": "雞排妹",
+			"type": "minion",
+			"cost": 8,
+			"rar": 4,
+			"cls": "chicken",
+			"text": "【登場】召喚 2 個 2/2 的雞排學徒【收攤】得到 3 枚銅板。",
+			"auto_text": false,
+			"art_desc": "一個手拿雞排的女生",
+			"atk": 5,
+			"hp": 7,
+			"kw": [
+				"shield"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "apprentice"
+				}
+			],
+			"deathrattle": [
+				{
+					"op": "gain_coin",
+					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_mxg2ipzhmn",
+			"series": "s_mxeootnikz",
+			"name": "我的豆花30塊",
+			"type": "spell",
+			"cost": 3,
+			"rar": 4,
+			"cls": "tofu",
+			"text": "銅板上限變成 3，對敵方英雄及手下造成 3 點傷害，英雄回復 3 點生命。",
+			"auto_text": false,
+			"art_desc": "一個台灣迷因，一個學生看到掉在地上的豆花感到很錯愕",
+			"play": [
+				{
+					"op": "max_coins",
+					"n": 3
+				},
+				{
+					"op": "damage_enemy_hero",
+					"n": 3
+				},
+				{
+					"op": "damage_enemy_minions",
+					"n": 3
+				},
+				{
+					"op": "heal_hero",
+					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_mxg2n7qfb1",
+			"series": "s_mxeootnikz",
+			"name": "雙粉兄弟",
+			"type": "minion",
+			"cost": 4,
+			"rar": 4,
+			"cls": "boba",
+			"text": "【登場】隨機對敵人造成 1 點傷害，共 4 次。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 2,
+			"hp": 5,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 4
 				}
 			]
 		}
