@@ -661,7 +661,7 @@
 			"type": "minion",
 			"cost": 4,
 			"atk": 3,
-			"hp": 6,
+			"hp": 5,
 			"cls": "tofu",
 			"rar": 1,
 			"kw": [
@@ -673,7 +673,7 @@
 			"id": "cane",
 			"name": "阿嬤的藤條",
 			"type": "spell",
-			"cost": 5,
+			"cost": 6,
 			"atk": 0,
 			"hp": 0,
 			"cls": "tofu",
@@ -719,7 +719,7 @@
 			"kw": [
 				"taunt"
 			],
-			"text": "【登場】你的英雄回復 6 點生命。"
+			"text": "【登場】你的英雄回復 4 點生命。"
 		},
 		{
 			"id": "sage",
@@ -727,14 +727,354 @@
 			"type": "minion",
 			"cost": 8,
 			"atk": 5,
-			"hp": 10,
+			"hp": 9,
 			"cls": "tofu",
 			"rar": 4,
 			"kw": [
 				"taunt",
 				"shield"
 			],
-			"text": "【打烊】你的英雄回復 4 點生命。"
+			"text": "【打烊】你的英雄回復 3 點生命。"
+		},
+		{
+			"id": "snowball",
+			"name": "雪球",
+			"type": "spell",
+			"cost": 1,
+			"atk": 0,
+			"hp": 0,
+			"cls": "ice",
+			"rar": 0,
+			"kw": [],
+			"text": "造成 1 點傷害，並凍結目標。"
+		},
+		{
+			"id": "slushie",
+			"name": "冰沙小弟",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "ice",
+			"rar": 0,
+			"kw": [],
+			"text": "【登場】凍結一個敵方手下。"
+		},
+		{
+			"id": "shatter",
+			"name": "敲冰塊",
+			"type": "spell",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "ice",
+			"rar": 1,
+			"kw": [],
+			"text": "消滅一個被凍結的敵方手下。"
+		},
+		{
+			"id": "popsicle",
+			"name": "冰棒衛兵",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 4,
+			"cls": "ice",
+			"rar": 1,
+			"kw": [
+				"taunt"
+			],
+			"text": "【收攤】凍結一個隨機敵方手下。"
+		},
+		{
+			"id": "coldwave",
+			"name": "寒流來襲",
+			"type": "spell",
+			"cost": 4,
+			"atk": 0,
+			"hp": 0,
+			"cls": "ice",
+			"rar": 2,
+			"kw": [],
+			"text": "對所有敵方手下造成 1 點傷害，然後凍結所有敵人。"
+		},
+		{
+			"id": "mangoice",
+			"name": "芒果冰騎士",
+			"type": "minion",
+			"cost": 4,
+			"atk": 4,
+			"hp": 4,
+			"cls": "ice",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】對所有被凍結的敵人造成 2 點傷害。"
+		},
+		{
+			"id": "icemachine",
+			"name": "剉冰機",
+			"type": "minion",
+			"cost": 3,
+			"atk": 1,
+			"hp": 4,
+			"cls": "ice",
+			"rar": 2,
+			"kw": [],
+			"text": "【打烊】凍結一個隨機敵方手下。"
+		},
+		{
+			"id": "snowgiant",
+			"name": "雪花冰巨人",
+			"type": "minion",
+			"cost": 6,
+			"atk": 5,
+			"hp": 6,
+			"cls": "ice",
+			"rar": 3,
+			"kw": [
+				"taunt"
+			],
+			"text": "【登場】凍結所有敵人。"
+		},
+		{
+			"id": "icelord",
+			"name": "八寶冰大帝",
+			"type": "minion",
+			"cost": 8,
+			"atk": 6,
+			"hp": 7,
+			"cls": "ice",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】凍結所有敵人。\n【打烊】被凍結的敵人受到 2 點傷害。"
+		},
+		{
+			"id": "scoopkid",
+			"name": "撈魚小鬼",
+			"type": "minion",
+			"cost": 2,
+			"atk": 1,
+			"hp": 2,
+			"cls": "goldfish",
+			"rar": 0,
+			"kw": [],
+			"text": "【登場】從對手的牌庫撈走一張牌。"
+		},
+		{
+			"id": "papernet",
+			"name": "紙網",
+			"type": "spell",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "goldfish",
+			"rar": 0,
+			"kw": [],
+			"text": "把一個手下撈回主人的手牌。"
+		},
+		{
+			"id": "bigscoop",
+			"name": "大撈特撈",
+			"type": "spell",
+			"cost": 4,
+			"atk": 0,
+			"hp": 0,
+			"cls": "goldfish",
+			"rar": 1,
+			"kw": [],
+			"text": "從對手的手牌和牌庫各撈走一張牌。"
+		},
+		{
+			"id": "blackfish",
+			"name": "黑金魚打手",
+			"type": "minion",
+			"cost": 4,
+			"atk": 3,
+			"hp": 4,
+			"cls": "goldfish",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】如果你的手牌比對手多，獲得 +1/+1。"
+		},
+		{
+			"id": "sweepnet",
+			"name": "一網打盡",
+			"type": "spell",
+			"cost": 5,
+			"atk": 0,
+			"hp": 0,
+			"cls": "goldfish",
+			"rar": 2,
+			"kw": [],
+			"text": "把所有敵方手下撈回對手的手牌。"
+		},
+		{
+			"id": "abacus",
+			"name": "算盤金魚",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "goldfish",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】如果你的手牌比對手多，本回合多得到 1 枚銅板。"
+		},
+		{
+			"id": "dragoneye",
+			"name": "龍睛金魚",
+			"type": "minion",
+			"cost": 4,
+			"atk": 2,
+			"hp": 5,
+			"cls": "goldfish",
+			"rar": 2,
+			"kw": [],
+			"text": "【打烊】從對手的牌庫撈走一張牌。"
+		},
+		{
+			"id": "champion",
+			"name": "撈魚冠軍",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 4,
+			"cls": "goldfish",
+			"rar": 3,
+			"kw": [],
+			"text": "【登場】隨機把一個攻擊力 3 以下的敵方手下撈過來，變成你的。"
+		},
+		{
+			"id": "koi",
+			"name": "黃金錦鯉王",
+			"type": "minion",
+			"cost": 8,
+			"atk": 4,
+			"hp": 4,
+			"cls": "goldfish",
+			"rar": 4,
+			"kw": [
+				"taunt"
+			],
+			"text": "【登場】你每有一張手牌，就 +1/+1。"
+		},
+		{
+			"id": "friedrice",
+			"name": "蛋炒飯小兵",
+			"type": "minion",
+			"cost": 1,
+			"atk": 2,
+			"hp": 1,
+			"cls": "wok",
+			"rar": 0,
+			"kw": [
+				"shield"
+			],
+			"text": ""
+		},
+		{
+			"id": "highfire",
+			"name": "大火快炒",
+			"type": "spell",
+			"cost": 1,
+			"atk": 0,
+			"hp": 0,
+			"cls": "wok",
+			"rar": 0,
+			"kw": [],
+			"text": "使一個友方手下 +2 攻擊力，並解除凍結。"
+		},
+		{
+			"id": "kungpao",
+			"name": "宮保辣子兵",
+			"type": "minion",
+			"cost": 3,
+			"atk": 3,
+			"hp": 2,
+			"cls": "wok",
+			"rar": 1,
+			"kw": [
+				"charge",
+				"shield"
+			],
+			"text": ""
+		},
+		{
+			"id": "noodle",
+			"name": "炒麵打手",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "wok",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】使一個友方手下獲得【鍋蓋】。"
+		},
+		{
+			"id": "stirfry",
+			"name": "爆炒",
+			"type": "spell",
+			"cost": 3,
+			"atk": 0,
+			"hp": 0,
+			"cls": "wok",
+			"rar": 2,
+			"kw": [],
+			"text": "你有【鍋蓋】的手下 +2/+2。"
+		},
+		{
+			"id": "waitress",
+			"name": "點菜小妹",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 3,
+			"cls": "wok",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】你每有一個有【鍋蓋】的手下，就抽一張牌。"
+		},
+		{
+			"id": "ironwok",
+			"name": "鐵鍋師傅",
+			"type": "minion",
+			"cost": 4,
+			"atk": 3,
+			"hp": 4,
+			"cls": "wok",
+			"rar": 2,
+			"kw": [
+				"shield"
+			],
+			"text": "【打烊】重新獲得【鍋蓋】。"
+		},
+		{
+			"id": "bosslady",
+			"name": "熱炒店老闆娘",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 5,
+			"cls": "wok",
+			"rar": 3,
+			"kw": [],
+			"text": "【登場】你的所有手下獲得【鍋蓋】，其他手下再 +1/+1。"
+		},
+		{
+			"id": "wokking",
+			"name": "鑊氣之王",
+			"type": "minion",
+			"cost": 8,
+			"atk": 6,
+			"hp": 6,
+			"cls": "wok",
+			"rar": 4,
+			"kw": [
+				"charge",
+				"shield"
+			],
+			"text": "【打烊】你的所有手下獲得【鍋蓋】。"
 		}
 	],
 	"heroes": [
@@ -752,6 +1092,21 @@
 			"id": "tofu",
 			"name": "豆花阿嬤",
 			"color": "c8e6b0"
+		},
+		{
+			"id": "ice",
+			"name": "剉冰小妹",
+			"color": "b5d9ff"
+		},
+		{
+			"id": "goldfish",
+			"name": "撈金魚老闆",
+			"color": "f5b5c8"
+		},
+		{
+			"id": "wok",
+			"name": "熱炒大哥",
+			"color": "f2d76b"
 		}
 	],
 	"rarity": [
@@ -969,6 +1324,7 @@
 		"no_other": "你場上沒有其他手下",
 		"own_hurt": "你有受傷的手下",
 		"hand_fewer": "你的手牌比對手少",
+		"hand_more": "你的手牌比對手多",
 		"hp_lower": "你的英雄生命比對手低"
 	},
 	"arg_range": {

@@ -35,6 +35,7 @@ const HAND_RECT := Rect2(330, 600, 620, 120)  # 手牌露出來的範圍
 const CARD_SIZE := Vector2(124, 176)
 const MINION_SIZE := Vector2(104, 112)
 const HERO_SIZE := 108.0
+const HERO_CARD_W := 196.0        # 夜市備攤裡一張攤販介紹卡的寬度（六張排一排）
 const HERO_Y := [462.0, 22.0]     # [玩家, 對手] 英雄頭像的 y
 const MAX_BOARD := 7
 const MAX_HAND := 10
@@ -884,7 +885,7 @@ func render_solo() -> void:
 		else:
 			wrap_label(b, Rect2(24, 262, 228, 110), "還沒開放\n先打贏一次「%s」" % LEVELS[LV_HARD].name, 19, CREAM)
 	wrap_label(start_layer, Rect2(140, 552, 1000, 60),
-		"前三種難度電腦和你的條件一樣，只差在它聰不聰明、牌組強不強。電腦會從另外兩位攤販裡隨機挑一位出戰。",
+		"前三種難度電腦和你的條件一樣，只差在它聰不聰明、牌組強不強。電腦會從其他攤販裡隨機挑一位出戰。",
 		15, Color("d8cfee"))
 
 
@@ -950,25 +951,26 @@ func render_online(msg: String = "") -> void:
 ## 攤販介紹卡。
 func hero_card(pos: Vector2, hid: String, picked: bool) -> Control:
 	var h: Dictionary = DB.HEROES[hid]
-	var card := plain(start_layer, Rect2(pos, Vector2(260, 330)), Control.MOUSE_FILTER_STOP)
+	var cw := HERO_CARD_W
+	var card := plain(start_layer, Rect2(pos, Vector2(cw, 330)), Control.MOUSE_FILTER_STOP)
 	var normal_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color(0, 0, 0, 0.5), 20 if picked else 8)
 	var hover_style := sb(PAPER, INK, 4, 18, GREEN if picked else Color.WHITE, 20 if picked else 14)
-	var body := panel(card, Rect2(0, 0, 260, 330), normal_style)
+	var body := panel(card, Rect2(0, 0, cw, 330), normal_style)
 	if not picked:
 		body.modulate = Color(0.8, 0.8, 0.85)
 	else:
-		label(card, Rect2(160, -14, 110, 28), "出戰中", 15, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 3, 12))
-	panel(card, Rect2(76, 12, 108, 108), sb(Color(DB.CLS_COLOR[hid]), INK, 4, 18))
-	art_node(card, Rect2(82, 18, 96, 96), "hero_" + hid, h.art, 58)
-	label(card, Rect2(0, 122, 260, 32), h.name, 24, INK, true)
-	wrap_label(card, Rect2(22, 154, 216, 50), h.style, 13, INK)
-	panel(card, Rect2(22, 208, 216, 2), sb(Color(INK, 0.25)))
-	label(card, Rect2(0, 214, 260, 22), "英雄能力（%d 銅板）" % h.power.cost, 13, Color("8a5a2a"), true)
+		label(card, Rect2(cw - 92, -14, 100, 28), "出戰中", 15, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 3, 12))
+	panel(card, Rect2((cw - 108) / 2, 12, 108, 108), sb(Color(DB.CLS_COLOR[hid]), INK, 4, 18))
+	art_node(card, Rect2((cw - 96) / 2, 18, 96, 96), "hero_" + hid, h.art, 58)
+	label(card, Rect2(0, 122, cw, 32), h.name, 24, INK, true)
+	wrap_label(card, Rect2(12, 152, cw - 24, 56), h.style, 13, INK)
+	panel(card, Rect2(14, 210, cw - 28, 2), sb(Color(INK, 0.25)))
+	label(card, Rect2(0, 215, cw, 22), "英雄能力（%d 銅板）" % h.power.cost, 13, Color("8a5a2a"), true)
 	var pname: String = h.power.name
-	var px := (260.0 - (38.0 + pname.length() * 21.0)) / 2
-	art_node(card, Rect2(px, 236, 32, 32), h.power.get("img", ""), h.power.art, 20)
-	label(card, Rect2(px + 38, 238, 140, 30), pname, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-	wrap_label(card, Rect2(22, 272, 216, 44), h.power.text, 13, INK)
+	var px := (cw - (38.0 + pname.length() * 21.0)) / 2
+	art_node(card, Rect2(px, 238, 32, 32), h.power.get("img", ""), h.power.art, 20)
+	label(card, Rect2(px + 38, 240, 140, 30), pname, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(card, Rect2(12, 274, cw - 24, 46), h.power.text, 13, INK)
 	card.mouse_entered.connect(func() -> void: body.add_theme_stylebox_override("panel", hover_style))
 	card.mouse_exited.connect(func() -> void: body.add_theme_stylebox_override("panel", normal_style))
 	return card
@@ -981,7 +983,7 @@ func render_prep(msg: String = "") -> void:
 	var ids: Array = DB.HEROES.keys()
 	for i in ids.size():
 		var hid: String = ids[i]
-		var x := 190.0 + i * 320.0
+		var x := (W - ids.size() * HERO_CARD_W - (ids.size() - 1) * 12.0) / 2 + i * (HERO_CARD_W + 12.0)
 		var card := hero_card(Vector2(x, 118), hid, hid == my_hero)
 		card.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and my_hero != hid:
@@ -989,8 +991,8 @@ func render_prep(msg: String = "") -> void:
 				save_profile()
 				render_prep.call_deferred())
 		var n: int = prof.decks[hid].size()
-		label(start_layer, Rect2(x, 454, 260, 26), "牌組 %d／%d 張" % [n, DB.DECK_SIZE], 17, GREEN if n == DB.DECK_SIZE else Color("ff8a8a"), true)
-		style_button(mk_button(start_layer, Rect2(x + 30, 486, 200, 52), "編排牌組", 20, open_editor.bind(hid)), Color("9be38a"))
+		label(start_layer, Rect2(x, 454, HERO_CARD_W, 26), "牌組 %d／%d 張" % [n, DB.DECK_SIZE], 17, GREEN if n == DB.DECK_SIZE else Color("ff8a8a"), true)
+		style_button(mk_button(start_layer, Rect2(x + 10, 486, HERO_CARD_W - 20, 52), "編排牌組", 20, open_editor.bind(hid)), Color("9be38a"))
 	label(start_layer, Rect2(0, 556, W, 28), msg, 18, Color("ff8a8a"), true)
 	wrap_label(start_layer, Rect2(190, 596, 900, 60),
 		"牌組可以放【共用】卡和這位攤販的【專用】卡，同一張最多 2 張（傳說、頂級最多 1 張）。\n新卡到「夜市服務處」抽。", 15, Color("d8cfee"))
@@ -1311,7 +1313,7 @@ func render_album() -> void:
 	for hid in DB.HEROES:
 		tabs.append([hid, DB.HEROES[hid].name])
 	for i in tabs.size():
-		var tb := mk_button(start_layer, Rect2(330.0 + i * 176.0, 18, 166, 42), tabs[i][1], 17, _set_tab.bind(tabs[i][0]))
+		var tb := mk_button(start_layer, Rect2(318.0 + i * 136.0, 18, 130, 42), tabs[i][1], 15, _set_tab.bind(tabs[i][0]))
 		style_button(tb, COIN if grid_tab == tabs[i][0] else Color("8f88a8"))
 	var ids: Array = DB.pool(grid_tab)
 	draw_grid(ids, Vector2(64, 76), 9, _album_caption, Callable())
@@ -1939,6 +1941,8 @@ func valid_targets(pi: int, spec: String) -> Array:
 			return my.board.duplicate()
 		"enemy":
 			return [en.hero] + en.board
+		"frozen_enemy_minion":
+			return en.board.filter(is_frozen)
 	return []
 
 
@@ -2008,6 +2012,28 @@ func steal(pi: int, from_deck: bool) -> bool:
 	return true
 
 
+## 把場上的手下撈回主人的手牌（身上的強化和傷害都會消失；手牌滿了就丟掉）。
+func bounce(m) -> void:
+	if m == null or m.is_hero or m.hp <= 0:
+		return
+	var p := P(m.owner)
+	var cname: String = DB.CARDS[m.id].name
+	erase_uid(p.board, m.uid)
+	float_text(p.hero.uid, "【%s】被撈回手牌" % cname, Color("c9a6ff"))
+	if p.hand.size() >= MAX_HAND:
+		log_msg("【%s】被撈回%s的手牌，但手牌滿了，只好丟掉" % [cname, who(m.owner)])
+		return
+	p.hand.append({uid = next_uid(), id = m.id})
+	log_msg("【%s】被撈回%s的手牌" % [cname, who(m.owner)])
+
+
+func give_shield(m) -> void:
+	if m == null or m.is_hero or m.hp <= 0 or m.shield:
+		return
+	m.shield = true
+	float_text(m.uid, "鍋蓋", PICK)
+
+
 func live_count(pi: int) -> int:
 	var n := 0
 	for m in P(pi).board:
@@ -2044,6 +2070,8 @@ func cond_ok(cond: String, pi: int, me) -> bool:
 			return false
 		"hand_fewer":
 			return my.hand.size() < en.hand.size()
+		"hand_more":
+			return my.hand.size() > en.hand.size()
 		"hp_lower":
 			return my.hero.hp < en.hero.hp
 	return false
@@ -2178,9 +2206,56 @@ func run_effect(eff, pi: int, me, target) -> void:
 					float_text(my.hero.uid, "銅板上限 %d" % my.max_coins, PICK)
 			"give_shield_all":
 				for m in my.board:
-					if not m.shield and m.hp > 0:
-						m.shield = true
-						float_text(m.uid, "鍋蓋", PICK)
+					give_shield(m)
+			"give_shield_target":
+				give_shield(target)
+			"shield_self":
+				give_shield(me)
+			"buff_shielded":
+				for m in my.board:
+					if m.shield and m.hp > 0:
+						buff(m, e.a, e.h)
+			"draw_per_shield":
+				var lids := 0
+				for m in my.board:
+					if m.shield and m.hp > 0:
+						lids += 1
+				for i in lids:
+					draw_card(pi)
+			"freeze_random":
+				var warm: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0 and not is_frozen(m))
+				if not warm.is_empty():
+					freeze(warm.pick_random())
+			"damage_frozen_enemies":
+				for t in [en.hero] + en.board.duplicate():
+					if is_frozen(t):
+						damage(t, n)
+			"thaw_target":
+				if is_frozen(target):
+					target.frozen = 0
+					float_text(target.uid, "解凍", PICK)
+			"bounce_target":
+				bounce(target)
+			"bounce_enemies":
+				for m in en.board.duplicate():
+					bounce(m)
+			"buff_self_if":
+				if cond_ok(str(e.get("cond", "")), pi, me):
+					buff(me, e.a, e.h)
+			"buff_self_per_hand":
+				if not my.hand.is_empty():
+					buff(me, my.hand.size(), my.hand.size())
+			"steal_minion":
+				var small: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0 and m.atk <= n)
+				if not small.is_empty() and my.board.size() < MAX_BOARD:
+					var got: Dictionary = small.pick_random()
+					erase_uid(en.board, got.uid)
+					got.owner = pi
+					got.sick = true
+					got.attacks_left = 1
+					my.board.append(got)
+					float_text(got.uid, "被撈走了！", Color("c9a6ff"))
+					log_msg("%s把【%s】撈了過去" % [who(pi), DB.CARDS[got.id].name])
 			"heal_target":
 				heal(target, n)
 			"heal_hero":
@@ -2615,6 +2690,13 @@ func ai_cond(cond: String, pi: int) -> bool:
 			return not en.hand.is_empty() and my.hand.size() < MAX_HAND
 		"steal_deck":
 			return not en.deck.is_empty() and my.hand.size() < MAX_HAND
+		"shield2":
+			return my.board.filter(func(m: Dictionary) -> bool: return m.shield).size() >= 2
+		"bounce_all":
+			var worth := 0
+			for m in en.board:
+				worth += mval(m)
+			return en.board.size() >= 3 or worth >= 14
 		"cane":
 			var mine := 0
 			var theirs := 0
@@ -2720,10 +2802,23 @@ func ai_target(pi: int, ai: Dictionary, v: Array, force: bool):
 			if not strong.is_empty():
 				return strong[0]
 		"freeze":
-			var hot: Array = enemy_min.filter(func(m): return m.atk >= (1 if force else 3) and not is_frozen(m))
+			var cold_min: int = 1 if force else int(ai.get("min", 3))
+			var hot: Array = enemy_min.filter(func(m): return m.atk >= cold_min and not is_frozen(m))
 			hot.sort_custom(func(a, b): return a.atk > b.atk)
 			if not hot.is_empty():
 				return hot[0]
+		"shatter":   # 敲碎被凍住的手下：太小隻的不值得
+			if not enemy_min.is_empty() and mval(enemy_min[0]) >= 5:
+				return enemy_min[0]
+		"bounce":    # 撈回手牌：挑對手最大隻的
+			if not enemy_min.is_empty() and mval(enemy_min[0]) >= 7:
+				return enemy_min[0]
+		"shield":    # 蓋鍋蓋：給還沒有鍋蓋、攻擊力最高的自己人
+			var bare: Array = own_min.filter(func(m): return not m.shield)
+			bare.sort_custom(func(a, b): return a.atk > b.atk)
+			if not bare.is_empty():
+				return bare[0]
+			return null
 	if force and not v.is_empty():
 		return enemy_hero if enemy_hero != null else v[0]
 	return null
@@ -2740,6 +2835,8 @@ func ai_power(pi: int):
 			return null
 		return {target = t}
 	if pw.eff.op == "summon" and p.board.size() >= MAX_BOARD:
+		return null
+	if pw.has("ai_cond") and not ai_cond(pw.ai_cond, pi):
 		return null
 	return {target = null}
 
@@ -3002,6 +3099,9 @@ func tips_for(d: Dictionary) -> Array:
 			out.append(DB.KW[k])
 	if DB.has_freeze(d):
 		out.append(DB.KW.freeze)
+	for k in DB.KW:   # 文字裡提到的關鍵字（例如「獲得【鍋蓋】」）也要解釋
+		if str(d.get("text", "")).contains("【%s】" % DB.KW[k].name) and not out.has(DB.KW[k]):
+			out.append(DB.KW[k])
 	return out
 
 
@@ -3775,7 +3875,11 @@ func click_power() -> void:
 		if sel.get("type", "") == "power":
 			sel = {}
 		else:
-			sel = {type = "power", uid = 0, targets = uids(valid_targets(0, pw.target))}
+			var pts := uids(valid_targets(0, pw.target))
+			if pts.is_empty():
+				hint("沒有可以指定的目標")
+				return
+			sel = {type = "power", uid = 0, targets = pts}
 		render()
 		return
 	if pw.eff.op == "summon" and p.board.size() >= MAX_BOARD:
@@ -3921,6 +4025,11 @@ func dev_mode() -> void:
 			await dev_simlv(int(parts[0]), int(parts[1]) if parts.size() > 1 else -1, int(parts[2]) if parts.size() > 2 else -1)
 			get_tree().quit()
 			return
+		if a.begins_with("--simhero="):
+			var hp: PackedStringArray = a.get_slice("=", 1).split(":")   # 每組對戰幾場[:腦袋[:牌組種類]]
+			await dev_simhero(int(hp[0]), int(hp[1]) if hp.size() > 1 else 1, int(hp[2]) if hp.size() > 2 else -1)
+			get_tree().quit()
+			return
 		if a == "--uitest":
 			await dev_uitest()
 			get_tree().quit()
@@ -3982,6 +4091,73 @@ func dev_simlv(count: int, only_lv: int = -1, only_kind: int = -1) -> void:
 			line += "　%s 玩家贏 %d/%d（平均 %.0f 回合）" % ["基本牌組" if kind == 0 else "完整牌組", won, count, float(turns) / maxi(1, count)]
 		print(line)
 	print("SIMLV OK")
+
+
+## 量攤販之間的平衡：每一組攤販互打 count 場（兩邊用同一級的腦袋、同一種牌組），印出每位攤販的勝率。
+## lv：1 普通腦袋、2 困難腦袋；kind：0 基本牌組互打、1 完整牌組互打（-1 兩種都跑）。
+func dev_simhero(count: int, lv: int = 1, only_kind: int = -1) -> void:
+	sim = true
+	fast_sim = true
+	speed = 0.0
+	dev_brain = lv
+	var ids: Array = DB.HEROES.keys()
+	for kind in 2:
+		if only_kind >= 0 and kind != only_kind:
+			continue
+		var won := {}    # [a][b]：a 對 b 贏了幾場
+		var total := {}
+		var turns := 0
+		var games := 0
+		for a in ids:
+			won[a] = {}
+			total[a] = {}
+			for b in ids:
+				won[a][b] = 0.0
+				total[a][b] = 0
+		for ai in ids.size():
+			for bi in range(ai + 1, ids.size()):
+				var a: String = ids[ai]
+				var b: String = ids[bi]
+				for i in count:
+					var h0: String = a if i % 2 == 0 else b   # 輪流坐兩邊
+					var h1: String = b if i % 2 == 0 else a
+					new_game(h0, h1, DB.starter_of(h0) if kind == 0 else DB.deck_of(h0),
+						DB.starter_of(h1) if kind == 0 else DB.deck_of(h1), 0, 0, lv)
+					for c in P(0).hand:
+						if DB.CARDS[c.id].cost >= 5:
+							mull_set[c.uid] = true
+					await begin_play()
+					var guard := 0
+					while G.over == "" and guard < 200:
+						guard += 1
+						await dev_auto_round()
+						if guard % 5 == 0:
+							await get_tree().process_frame
+					var w0 := 0.5
+					if G.over == "win":
+						w0 = 1.0
+					elif G.over == "lose":
+						w0 = 0.0
+					won[h0][h1] += w0
+					won[h1][h0] += 1.0 - w0
+					total[h0][h1] += 1
+					total[h1][h0] += 1
+					turns += G.turn
+					games += 1
+					await get_tree().process_frame
+		print("== %s互打，%s腦袋，每組 %d 場（平均 %.1f 回合）" % ["基本牌組" if kind == 0 else "完整牌組", LEVELS[lv].name, count, float(turns) / maxi(1, games)])
+		for a in ids:
+			var w := 0.0
+			var n := 0
+			var line := ""
+			for b in ids:
+				if a == b:
+					continue
+				w += won[a][b]
+				n += total[a][b]
+				line += "　對%s %2.0f%%" % [DB.HEROES[b].name, 100.0 * won[a][b] / maxi(1, total[a][b])]
+			print("%s　總勝率 %4.1f%%｜%s" % [DB.HEROES[a].name, 100.0 * w / maxi(1, n), line])
+	print("SIMHERO OK")
 
 
 ## 把內建的卡牌、攤販、稀有度寫成 JSON，給卡牌工作室當參考資料（tools/studio/base.json）。
@@ -4155,6 +4331,35 @@ func dev_shots(dir: String) -> void:
 	var hcard: Control = nodes[hc.uid]
 	_on_hand_hover(hc.uid, hc.id, hcard.get_parent(), hcard, GREEN)
 	await shot(dir + "/5_hand_hover.png")
+	# 三位新攤販：圖鑑裡的專用卡，還有一場對戰
+	hide_preview()
+	show_start()
+	for nh in ["ice", "goldfish", "wok"]:
+		open_album("menu")
+		grid_tab = nh
+		render_album()
+		await shot(dir + "/15_album_%s.png" % nh)
+	show_start()
+	new_game("ice", "wok")
+	speed = 0.0
+	await begin_play()
+	for i in 12:
+		if G.over != "" or (i >= 4 and P(0).board.size() >= 2 and P(1).board.size() >= 2):
+			break
+		await dev_auto_round()
+	speed = 1.0
+	mull_layer.visible = false
+	for m in all_minions():
+		seen[m.uid] = true
+	for c in P(0).hand:
+		seen[c.uid] = true
+	if G.over == "":
+		if not P(1).board.is_empty():
+			freeze(P(1).board[0])
+		if not P(0).board.is_empty():
+			give_shield(P(0).board[0])
+		render()
+		await shot(dir + "/16_new_heroes.png")
 
 
 func frames(n: int) -> void:
@@ -4207,13 +4412,14 @@ func dev_uitest() -> void:
 	speed = 0.05
 	await frames(3)
 	var o := stage.global_position
-	dev_check("新玩家有 1000 金幣和三副排好的牌組", prof.coins == START_COINS and deck_ready("chicken") and deck_ready("boba") and deck_ready("tofu"))
+	dev_check("新玩家有 1000 金幣，每位攤販都有排好的牌組", prof.coins == START_COINS
+		and DB.HEROES.keys().all(func(hid: String) -> bool: return deck_ready(hid)))
 	# 主選單 → 夜市備攤：換出戰攤販、編牌組
 	await dev_click(o + Vector2(640, 398))
 	dev_check("主選單可以進夜市備攤", screen == "prep")
-	await dev_click(o + Vector2(640, 280))
+	await dev_click(o + Vector2(328, 280))
 	dev_check("點攤販卡會換出戰攤販", my_hero == DB.HEROES.keys()[1])
-	await dev_click(o + Vector2(320, 512))
+	await dev_click(o + Vector2(120, 512))
 	dev_check("可以打開牌組編輯", screen == "editor" and edit_hero == "chicken")
 	deck_remove("cat")
 	await frames(3)
@@ -4235,7 +4441,7 @@ func dev_uitest() -> void:
 	# 主選單右下角的圖鑑
 	await dev_click(o + Vector2(1180, 669))
 	dev_check("主選單可以打開圖鑑", screen == "album" and album_from == "menu")
-	await dev_click(o + Vector2(770, 39))
+	await dev_click(o + Vector2(655, 39))
 	dev_check("圖鑑可以切到攤販的專用卡", grid_tab == DB.HEROES.keys()[1])
 	await dev_click(o + Vector2(80, 39))
 	dev_check("從圖鑑按返回回到主選單", screen == "menu")
@@ -4517,6 +4723,93 @@ func dev_uitest() -> void:
 	G.active = 0
 	render()
 	await shot(OS.get_user_data_dir() + "/uitest_freeze.png")
+	# 三位新攤販：剉冰小妹、撈金魚老闆、熱炒大哥
+	var nh_ok := true
+	for nh_id in ["ice", "goldfish", "wok"]:
+		var nh_cls := 0
+		for nh_c in DB.HEROES[nh_id].starter:
+			if DB.CARDS[nh_c].get("cls", "neutral") == nh_id:
+				nh_cls += 1
+			if DB.rar_of(nh_c) > 1:
+				nh_ok = false
+		if nh_cls < 4 or DB.pool(nh_id).size() != 9 or not deck_ready(nh_id) \
+				or clean_deck(nh_id, DB.starter_of(nh_id), false).size() != DB.DECK_SIZE \
+				or clean_deck(nh_id, DB.deck_of(nh_id), false).size() != DB.DECK_SIZE:
+			nh_ok = false
+	dev_check("三位新攤販各有 9 張專用卡和排好的基本牌組", nh_ok and DB.HEROES.size() == 6)
+	dev_check("卡片文字提到的關鍵字會附上說明", tips_for(DB.CARDS.noodle).has(DB.KW.shield) and tips_for(DB.CARDS.popsicle).has(DB.KW.freeze))
+	# 剉冰小妹
+	new_game("ice", "wok")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	var nh_me := P(0)
+	var nh_foe := P(1)
+	nh_me.coins = 20
+	var nh_big := mk_minion("steak", 1)
+	var nh_small := mk_minion("cat", 1)
+	nh_foe.board = [nh_big, nh_small]
+	await use_power(0, nh_big)
+	dev_check("剉冰小妹的能力會凍結指定的敵人", is_frozen(nh_big) and not is_frozen(nh_small) and nh_me.power_used
+		and nh_me.coins == 20 - DB.HEROES.ice.power.cost)
+	dev_check("敲冰塊只能指定被凍結的敵方手下", uids(valid_targets(0, "frozen_enemy_minion")) == [nh_big.uid])
+	nh_me.hand = [{uid = next_uid(), id = "mangoice"}, {uid = next_uid(), id = "shatter"}]
+	await play_card(0, nh_me.hand[0].uid, null)
+	dev_check("芒果冰騎士只打被凍結的敵人", nh_big.hp == 5 and nh_small.hp == 1 and nh_foe.hero.hp == 30)
+	await play_card(0, nh_me.hand[0].uid, nh_big)
+	dev_check("敲冰塊消滅被凍結的手下", nh_foe.board.size() == 1 and nh_foe.board[0].uid == nh_small.uid)
+	# 撈金魚老闆
+	new_game("goldfish", "ice")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	nh_me = P(0)
+	nh_foe = P(1)
+	nh_me.coins = 30
+	nh_me.hand = []
+	var nh_deck: int = nh_foe.deck.size()
+	await use_power(0, null)
+	dev_check("撈金魚老闆的能力從對手牌庫撈走一張牌", nh_me.hand.size() == 1 and nh_foe.deck.size() == nh_deck - 1)
+	var nh_m := mk_minion("steak", 1)
+	nh_m.atk = 9
+	nh_foe.board = [nh_m, mk_minion("oyster", 1)]
+	nh_foe.hand = []
+	nh_me.hand = [{uid = next_uid(), id = "papernet"}, {uid = next_uid(), id = "champion"}, {uid = next_uid(), id = "blackfish"},
+		{uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "cat"}]
+	await play_card(0, nh_me.hand[0].uid, nh_m)
+	dev_check("紙網把手下撈回主人的手牌", nh_foe.board.size() == 1 and nh_foe.hand.size() == 1 and nh_foe.hand[0].id == "steak")
+	await play_card(0, nh_me.hand[0].uid, null)
+	dev_check("撈魚冠軍把攻擊力低的敵方手下撈過來", nh_foe.board.is_empty() and nh_me.board.size() == 2
+		and nh_me.board[1].id == "oyster" and nh_me.board[1].owner == 0 and nh_me.board[1].sick)
+	var nh_bf: Dictionary = DB.CARDS.blackfish
+	await play_card(0, nh_me.hand[0].uid, null)
+	dev_check("手牌比對手多時黑金魚打手變強", nh_me.board.size() == 3 and nh_me.board[2].atk == nh_bf.atk + nh_bf.battlecry.a
+		and nh_me.board[2].hp == nh_bf.hp + nh_bf.battlecry.h)
+	# 熱炒大哥
+	new_game("wok", "ice")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	nh_me = P(0)
+	nh_me.coins = 30
+	var nh_a := mk_minion("corn", 0)
+	nh_me.board = [nh_a]
+	await use_power(0, nh_a)
+	dev_check("熱炒大哥的能力讓手下獲得鍋蓋", nh_a.shield)
+	damage(nh_a, 5)
+	dev_check("鍋蓋擋下一次傷害", nh_a.hp == 2 and not nh_a.shield)
+	nh_me.hand = [{uid = next_uid(), id = "ironwok"}, {uid = next_uid(), id = "stirfry"}, {uid = next_uid(), id = "waitress"}]
+	await play_card(0, nh_me.hand[0].uid, null)
+	var nh_iron: Dictionary = nh_me.board[1]
+	var nh_iron_atk: int = nh_iron.atk
+	await play_card(0, nh_me.hand[0].uid, null)
+	dev_check("爆炒只強化有鍋蓋的手下", nh_a.atk == 3 and nh_iron.atk == nh_iron_atk + DB.CARDS.stirfry.play.a)
+	give_shield(nh_a)
+	await play_card(0, nh_me.hand[0].uid, null)
+	dev_check("點菜小妹依鍋蓋數量抽牌", nh_me.hand.size() == 2)
+	damage(nh_iron, 1)
+	await end_turn(0)
+	dev_check("鐵鍋師傅打烊時重新蓋上鍋蓋", nh_iron.shield and nh_iron.hp > 0)
 	show_start()
 
 
