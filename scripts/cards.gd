@@ -173,7 +173,7 @@ static var CARDS: Dictionary = {
 	icemachine = {name = "剉冰機", art = "⚙", rar = 2, cost = 3, type = "minion", atk = 2, hp = 4, cls = "ice",
 		text = "【打烊】凍結一個隨機敵方手下。", end_turn = {op = "freeze_random"}},
 	snowgiant = {name = "雪花冰巨人", art = "⛄", rar = 3, cost = 6, type = "minion", atk = 5, hp = 6, cls = "ice", kw = ["taunt"],
-		text = "【登場】凍結所有敵人。", battlecry = {op = "freeze_enemies"}},
+		text = "【登場】凍結所有敵人。抽一張牌。", battlecry = [{op = "freeze_enemies"}, {op = "draw", n = 1}]},
 	icelord = {name = "八寶冰大帝", art = "👑", rar = 4, cost = 8, type = "minion", atk = 6, hp = 7, cls = "ice",
 		text = "【登場】凍結所有敵人。\n【打烊】被凍結的敵人受到 2 點傷害。",
 		battlecry = {op = "freeze_enemies"}, end_turn = {op = "damage_frozen_enemies", n = 2}},
