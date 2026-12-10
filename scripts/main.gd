@@ -6927,6 +6927,12 @@ func dev_mode() -> void:
 			await dev_shots_tut(a.get_slice("=", 1))
 			get_tree().quit()
 			return
+		if a.begins_with("--shotscards="):   # 只截自訂卡在遊戲裡的樣子
+			sim = true
+			await frames(3)
+			await dev_shots_cards(a.get_slice("=", 1))
+			get_tree().quit()
+			return
 		if a.begins_with("--simlv="):
 			var parts: PackedStringArray = a.get_slice("=", 1).split(":")   # 場數[:難度[:牌組種類]]
 			await dev_simlv(int(parts[0]), int(parts[1]) if parts.size() > 1 else -1, int(parts[2]) if parts.size() > 2 else -1)
@@ -7600,6 +7606,29 @@ func dev_shots_new(dir: String) -> void:
 
 
 ## 只截新手教學和編牌組清單（--shotstut=資料夾）。
+## 自訂卡在遊戲裡的樣子：一頁 27 張，各截兩格（動態卡面會動，隔一下再截一次）。畫完新卡的圖之後看。
+func dev_shots_cards(dir: String) -> void:
+	speed = 1.0
+	show_start()
+	var ids: Array = []
+	for id in DB.CARDS:
+		if str(id).begins_with("c_"):
+			ids.append(str(id))
+			prof.cards[str(id)] = 2
+			prof.fancy.cards[str(id)] = true
+	prof.opt.anim = true
+	var per := 27
+	for p in ceili(ids.size() / float(per)):
+		screen_begin("album", "", render_menu)
+		grid_page = 0
+		draw_grid(ids.slice(p * per, (p + 1) * per), Vector2(64, 76), 9, _album_caption, Callable())
+		await pause(0.4)
+		await shot(dir + "/cards_%d_a.png" % p)
+		await pause(1.0)
+		await shot(dir + "/cards_%d_b.png" % p)
+	print("CARDS SHOT：%d 張自訂卡" % ids.size())
+
+
 func dev_shots_tut(dir: String) -> void:
 	speed = 1.0
 	show_start()

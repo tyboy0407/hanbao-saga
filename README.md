@@ -138,7 +138,7 @@ godot --headless --path . -- --simhero=100 # 量攤販之間的平衡：每兩�
 godot --headless --path . -- --tweak=試.json --simhero=200:2:1:goldfish+tofu
                                           # 調平衡：先把 json 裡的數值蓋到卡片上（不用改 cards.gd），只量這兩位攤販的完整牌組
                                           # json 例：{"chili": {"hp": 3}, "@goldfish": {"cost": 3}, "_log": true}（@＝攤販能力，_log＝印出每一場）
-godot --path . -- --shots=資料夾          # 把每個畫面和主要的演出截圖存到資料夾（--shotsnew= 只截卡包、任務、演出和新模式；--shotstut= 只截新手教學和編牌組的清單）
+godot --path . -- --shots=資料夾          # 把每個畫面和主要的演出截圖存到資料夾（--shotsnew= 只截卡包、任務、演出和新模式；--shotstut= 只截新手教學和編牌組的清單；--shotscards= 只截自訂卡在遊戲裡的樣子）
 godot --path . -- --uitest                # 模擬滑鼠操作的介面測試
 godot --headless --path . -- --nethost    # 連線測試：建立房間並印出房號，自動打完一局
 godot --headless --path . -- --netjoin=房號
