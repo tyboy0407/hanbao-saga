@@ -189,13 +189,13 @@ static var CARDS: Dictionary = {
 		text = "【登場】如果你的手牌比對手多，獲得 +1/+1。", battlecry = {op = "buff_self_if", a = 1, h = 1, cond = "hand_more"}},
 	sweepnet = {name = "一網打盡", art = "🕸", rar = 2, cost = 5, type = "spell", cls = "goldfish", text = "把所有敵方手下撈回對手的手牌。",
 		ai_cond = "bounce_all", play = {op = "bounce_enemies"}},
-	abacus = {name = "算盤金魚", art = "🧮", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, cls = "goldfish",
+	abacus = {name = "算盤金魚", art = "🧮", rar = 1, cost = 2, type = "minion", atk = 2, hp = 3, cls = "goldfish",
 		text = "【登場】如果你的手牌比對手多，本回合多得到 1 枚銅板。", battlecry = {op = "coin_if", n = 1, cond = "hand_more"}},
-	dragoneye = {name = "龍睛金魚", art = "🐠", rar = 2, cost = 4, type = "minion", atk = 3, hp = 5, cls = "goldfish",
-		text = "【打烊】複製對手牌庫裡的一張牌，放進你的手牌。", end_turn = {op = "copy_deck", n = 1}},
-	champion = {name = "撈魚冠軍", art = "🏆", rar = 3, cost = 6, type = "minion", atk = 4, hp = 4, cls = "goldfish",
+	dragoneye = {name = "龍睛金魚", art = "🐠", rar = 2, cost = 4, type = "minion", atk = 4, hp = 5, cls = "goldfish",
+		text = "【登場】複製對手牌庫裡的一張牌，放進你的手牌。", battlecry = {op = "copy_deck", n = 1}},
+	champion = {name = "撈魚冠軍", art = "🏆", rar = 3, cost = 5, type = "minion", atk = 4, hp = 4, cls = "goldfish",
 		text = "【登場】隨機把一個攻擊力 3 以下的敵方手下撈過來，變成你的。", battlecry = {op = "steal_minion", n = 3}},
-	koi = {name = "黃金錦鯉王", art = "🎏", rar = 4, cost = 8, type = "minion", atk = 4, hp = 4, cls = "goldfish", kw = ["taunt"],
+	koi = {name = "黃金錦鯉王", art = "🎏", rar = 4, cost = 7, type = "minion", atk = 4, hp = 4, cls = "goldfish", kw = ["taunt"],
 		text = "【登場】你每有一張手牌，就 +1/+1。", battlecry = {op = "buff_self_per_hand"}},
 
 	# ---- 熱炒大哥：手下蓋著鍋蓋衝出去 ----
