@@ -48,16 +48,22 @@ const RULES := {
 	sturdy = {name = "加量不加價", text = "所有手下上場時生命 +2。"},
 }
 
-# ---- 夜市巡迴：連闖五攤，對手一攤比一攤強；每過一攤挑一個「招牌加持」帶著走，輸 TOUR_LIVES 次就收攤
-const TOUR_LIVES := 2
-const TOUR_STAGES := [   # level：電腦的難度；hp：對手攤販多幾點生命；coins：過關獎金
-	{name = "第一攤", level = 0, hp = 0, coins = 60},
-	{name = "第二攤", level = 1, hp = 0, coins = 90},
-	{name = "第三攤", level = 1, hp = 5, coins = 120},
-	{name = "第四攤", level = 2, hp = 5, coins = 180},
-	{name = "夜市霸主", level = 2, hp = 12, coins = 300},
+# ---- 夜市巡迴：付 TOUR_FEE 入場，連闖八攤，對手一攤比一攤強（第五攤起明顯變難）。每過一攤獎金往上疊：
+#      可以帶著獎金收攤，也可以繼續賭下一攤；輸一場就收攤、獎金全沒。每過一攤還能挑一個「招牌加持」帶著走。
+const TOUR_FEE := 500
+const TOUR_HARD_FROM := 4   # 從第幾攤（0 起算）開始明顯變難
+const TOUR_STAGES := [   # level：電腦的難度；hp／cards／coin：對手攤販多幾點生命、起手多幾張牌、多幾枚銅板；pot：過了這一攤累積的獎金
+	# 數值是用 --simtour 量出來的（困難腦袋、完整牌組、加持隨機挑）：每一攤的過關率大約 99／99／84／86／74／61／60／50%，全過約一成
+	{name = "第一攤", level = 0, hp = 0, cards = 0, coin = 0, pot = 150},
+	{name = "第二攤", level = 0, hp = 6, cards = 0, coin = 0, pot = 350},
+	{name = "第三攤", level = 1, hp = 3, cards = 0, coin = 0, pot = 600},
+	{name = "第四攤", level = 2, hp = 3, cards = 0, coin = 0, pot = 900},
+	{name = "第五攤", level = 2, hp = 15, cards = 2, coin = 0, pot = 1400},
+	{name = "第六攤", level = 2, hp = 18, cards = 2, coin = 1, pot = 2100},
+	{name = "第七攤", level = 3, hp = 25, cards = 2, coin = 0, pot = 3000},   # 引趴斯波本來就有 45 生命、起手多 2 張、多 1 枚銅板，這裡是再加上去的
+	{name = "夜市霸主", level = 3, hp = 35, cards = 2, coin = 1, pot = 4200},
 ]
-const TOUR_CLEAR := {coins = 300, crumbs = 40}
+const TOUR_CLEAR := {crumbs = 60}
 ## 招牌加持。max：最多疊幾個；img：圖示用哪張卡面圖。效果寫在 main.gd（搜尋 boon(）
 const BOONS := {
 	hp = {name = "多一碗", text = "你的攤販生命 +6。", max = 3, img = "bao"},
@@ -104,7 +110,7 @@ const ACHS := [
 	{id = "login7", name = "天天報到", text = "累積簽到 7 天", stat = "logins", goal = 7, coins = 300, crumbs = 30},
 	{id = "special5", name = "嚐鮮派", text = "累積打贏 5 場今日特別場", stat = "special_wins", goal = 5, coins = 300, crumbs = 30},
 	{id = "tour3", name = "逛到第三攤", text = "夜市巡迴一次過 3 攤", stat = "tour_best", goal = 3, coins = 200, crumbs = 20},
-	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（五攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
+	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
 ]
 
 # ---- 攤販的台詞：開場、喊話（讚、哎呀、謝謝）、血量低、打出招牌大卡、贏、輸
