@@ -157,6 +157,7 @@ const OPS_UI = {
   give_shield_all: { label: "自己的所有手下獲得鍋蓋", args: {} },
   steal_hand: { label: "隨機偷對手的手牌", args: { n: "張數" }, max: { n: 3 } },
   steal_deck: { label: "隨機偷對手牌庫裡的牌", args: { n: "張數" }, max: { n: 3 } },
+  copy_deck: { label: "隨機複製對手牌庫裡的牌（對手的牌不會少）", args: { n: "張數" }, max: { n: 3 } },
   freeze_target: { label: "凍結指定的目標", args: {}, target: "enemy" },
   freeze_enemies: { label: "凍結所有敵人（英雄和手下）", args: {} },
   coin_if: { label: "達成條件時，獲得銅板", args: { n: "枚數" }, max: { n: 10 } },
@@ -258,6 +259,7 @@ function phrase(e, c) {
     case "give_shield_all": return "你的所有手下獲得【鍋蓋】";
     case "steal_hand": return e.n > 1 ? `隨機偷走對手 ${e.n} 張手牌` : "隨機偷走對手一張手牌";
     case "steal_deck": return e.n > 1 ? `從對手的牌庫隨機偷 ${e.n} 張牌` : "從對手的牌庫隨機偷一張牌";
+    case "copy_deck": return e.n > 1 ? `複製對手牌庫裡的 ${e.n} 張牌，放進你的手牌` : "複製對手牌庫裡的一張牌，放進你的手牌";
     case "freeze_target": return `凍結${T}`;
     case "freeze_enemies": return "凍結所有敵人";
     case "coin_if": return `如果${B().conds[e.cond] || "達成條件"}，獲得 ${e.n} 枚銅板`;

@@ -1,0 +1,153 @@
+extends RefCounted
+## 憨包戰紀 — 玩家的長期進度：每日任務、簽到、連勝、攤販熟練度、成就、食物屑屑與動態卡面。
+## 這裡只放資料表和不碰畫面的計算；存檔本身是 main.gd 的 prof。
+
+const DB = preload("res://scripts/cards.gd")
+
+# ---- 食物屑屑：抽到重複的卡會掉一點，用來兌換「會動的」頭像和卡面（純收藏展示，不影響對戰）
+const CRUMBS_DUP := [2, 4, 10, 25, 60]          # 重複的卡掉多少屑屑（依稀有度）
+const FANCY_CARD_COST := [20, 30, 50, 90, 150]  # 兌換動態卡面的價錢（依稀有度）
+const FANCY_HERO_COST := 200                    # 兌換動態頭像的價錢
+const PITY_PACKS := 10                          # 連續幾包沒開到傳說以上，這一包就保底
+
+# ---- 每日簽到：七天一輪，漏掉一天不會歸零
+const LOGIN_REWARDS := [
+	{coins = 100}, {coins = 100, crumbs = 5}, {coins = 150}, {coins = 150, crumbs = 10},
+	{coins = 200}, {coins = 200, crumbs = 15}, {coins = 500, crumbs = 30},
+]
+const FIRST_WIN_BONUS := 100   # 每天第一場勝利的加碼
+const STREAK_STEP := 0.1       # 電腦對戰每多連勝一場，獎金多一成
+const STREAK_MAX := 5          # 最多加到五成
+
+# ---- 每日任務：每天三個，可以換掉一個。ev 是對戰中會回報的事件（見 main.gd 的 meta_event）
+const QUEST_COUNT := 3
+const QUESTS := {
+	win2 = {text = "贏得 2 場對戰", goal = 2, ev = "win", coins = 150, crumbs = 10},
+	play3 = {text = "打完 3 場對戰", goal = 3, ev = "game", coins = 100, crumbs = 5},
+	minion12 = {text = "打出 12 個手下", goal = 12, ev = "minion", coins = 100, crumbs = 5},
+	spell6 = {text = "打出 6 張法術", goal = 6, ev = "spell", coins = 100, crumbs = 5},
+	power5 = {text = "使用攤販能力 5 次", goal = 5, ev = "power", coins = 100, crumbs = 5},
+	face40 = {text = "對敵方英雄造成 40 點傷害", goal = 40, ev = "face", coins = 120, crumbs = 8},
+	kill10 = {text = "消滅 10 個敵方手下", goal = 10, ev = "kill", coins = 120, crumbs = 8},
+	pack1 = {text = "開 1 包卡包", goal = 1, ev = "pack", coins = 80, crumbs = 5},
+	hard1 = {text = "打贏「困難」以上的電腦", goal = 1, ev = "win_hard", coins = 200, crumbs = 15},
+	hero = {text = "用「%s」贏 1 場", goal = 1, ev = "win_hero", coins = 150, crumbs = 10},
+}
+
+# ---- 攤販熟練度：用哪位攤販打就累積哪位的經驗
+const HERO_MAX_LV := 10
+const XP_WIN := 50
+const XP_DRAW := 30
+const XP_LOSE := 20
+const XP_PER_LEVEL := 10       # 難度每高一級多給的經驗
+const XP_ONLINE := 20          # 連線對戰多給的經驗
+const LV_COINS := 100          # 每升一級的獎勵
+const LV_CRUMBS := 10
+const HERO_TITLES := ["", "新手攤販", "新手攤販", "熟手攤販", "熟手攤販", "人氣攤販", "人氣攤販", "排隊名店", "排隊名店", "夜市達人", "夜市傳奇"]
+
+# ---- 成就：達成後到「夜市紀錄」領獎。stat 對應 main.gd 的 stat_value()
+const ACHS := [
+	{id = "win1", name = "開張大吉", text = "贏得第一場對戰", stat = "wins", goal = 1, coins = 100, crumbs = 10},
+	{id = "win10", name = "生意興隆", text = "累積贏得 10 場對戰", stat = "wins", goal = 10, coins = 300, crumbs = 20},
+	{id = "win50", name = "夜市名店", text = "累積贏得 50 場對戰", stat = "wins", goal = 50, coins = 800, crumbs = 60},
+	{id = "win100", name = "夜市傳奇", text = "累積贏得 100 場對戰", stat = "wins", goal = 100, coins = 1500, crumbs = 120},
+	{id = "streak3", name = "手感發燙", text = "電腦對戰連勝 3 場", stat = "best_streak", goal = 3, coins = 150, crumbs = 10},
+	{id = "streak5", name = "勢如破竹", text = "電腦對戰連勝 5 場", stat = "best_streak", goal = 5, coins = 300, crumbs = 25},
+	{id = "hard", name = "踢館成功", text = "打贏「困難」的電腦", stat = "hard_wins", goal = 1, coins = 300, crumbs = 20},
+	{id = "boss", name = "不公平也贏", text = "打贏「引趴斯波」的電腦", stat = "boss_wins", goal = 1, coins = 600, crumbs = 50},
+	{id = "heroes", name = "六攤通吃", text = "每一位攤販都贏過一場", stat = "heroes_won", goal = 6, coins = 400, crumbs = 40},
+	{id = "col60", name = "小小收藏家", text = "卡片收藏達到 60%", stat = "col_pct", goal = 60, coins = 200, crumbs = 15},
+	{id = "col80", name = "大收藏家", text = "卡片收藏達到 80%", stat = "col_pct", goal = 80, coins = 400, crumbs = 40},
+	{id = "col100", name = "全圖鑑", text = "卡片收藏達到 100%", stat = "col_pct", goal = 100, coins = 1000, crumbs = 150},
+	{id = "legend", name = "歐氣爆發", text = "抽到一張傳說以上的卡", stat = "legends", goal = 1, coins = 100, crumbs = 20},
+	{id = "pack10", name = "老主顧", text = "開 10 包卡包", stat = "packs", goal = 10, coins = 200, crumbs = 15},
+	{id = "pack50", name = "包場", text = "開 50 包卡包", stat = "packs", goal = 50, coins = 600, crumbs = 50},
+	{id = "online", name = "以牌會友", text = "打完一場連線對戰", stat = "online_games", goal = 1, coins = 200, crumbs = 15},
+	{id = "fancy", name = "會動的收藏", text = "兌換第一個動態頭像或卡面", stat = "fancy_n", goal = 1, coins = 100, crumbs = 0},
+	{id = "lv5", name = "熟門熟路", text = "任何一位攤販的熟練度到 5 級", stat = "max_hero_lv", goal = 5, coins = 300, crumbs = 30},
+	{id = "quest10", name = "勤勞的攤販", text = "完成 10 個每日任務", stat = "quests_done", goal = 10, coins = 300, crumbs = 30},
+	{id = "login7", name = "天天報到", text = "累積簽到 7 天", stat = "logins", goal = 7, coins = 300, crumbs = 30},
+]
+
+# ---- 攤販的台詞：開場、喊話（讚、哎呀、謝謝）、血量低、打出招牌大卡、贏、輸
+const EMOTES := [["hi", "打招呼"], ["good", "讚啦"], ["oops", "哎呀"], ["thanks", "謝謝"]]
+const LINES := {
+	chicken = {hi = "來喔來喔！現炸的雞排！", good = "這招有夠味！", oops = "哎唷，油太燙了…", thanks = "多謝捧場啦！",
+		low = "火…火快熄了…", big = "看我的招牌！", win = "下次再來光顧啊！", lose = "今天提早收攤…"},
+	boba = {hi = "歡迎光臨，要幾分甜？", good = "這杯我請！", oops = "珍珠撒了一地…", thanks = "謝謝惠顧～",
+		low = "本宮的珍珠快用完了…", big = "見識女王的招牌！", win = "下一位～", lose = "今日售完…"},
+	tofu = {hi = "呷飽未？來碗豆花啦！", good = "乖孫，打得好！", oops = "唉唷喂呀…", thanks = "真乖，阿嬤疼你。",
+		low = "阿嬤腰有點痠…", big = "阿嬤的手路菜來囉！", win = "有空再來看阿嬤喔！", lose = "阿嬤老了啦…"},
+	ice = {hi = "要加什麼料？通通有！", good = "透心涼，讚啦！", oops = "哇，冰化掉了啦！", thanks = "謝謝光臨～",
+		low = "冰快融光了…", big = "超大碗的來囉！", win = "涼快了吧？", lose = "融化了…"},
+	goldfish = {hi = "來來來，一支網子十塊！", good = "哦？有兩下子嘛！", oops = "網子破了…", thanks = "撈到都算你的！",
+		low = "魚快被撈光了啦…", big = "看我的鎮店之寶！", win = "願賭服輸，哈哈！", lose = "這次算你撈到…"},
+	wok = {hi = "裡面坐！要炒什麼？", good = "夠鑊氣！", oops = "火太大，燒焦了…", thanks = "感謝啦，兄弟！",
+		low = "瓦斯快沒了…", big = "這盤招牌菜請你！", win = "吃飽再來啊！", lose = "今天鍋子不順…"},
+}
+## 動態頭像旁邊飄的小粒子（見 fx.gd 的 Ambient）
+const HERO_AMBIENT := {chicken = "fire", boba = "pearl", tofu = "heart", ice = "snow", goldfish = "bubble", wok = "flame"}
+
+
+static func today() -> String:
+	return Time.get_date_string_from_system()
+
+
+## 升到下一級需要多少經驗。
+static func xp_need(lv: int) -> int:
+	return 60 + lv * 40
+
+
+## 把累積的經驗換算成 {lv 等級, cur 這一級已經累積的, need 這一級總共要多少}。
+static func hero_level(xp: int) -> Dictionary:
+	var lv := 1
+	while lv < HERO_MAX_LV and xp >= xp_need(lv):
+		xp -= xp_need(lv)
+		lv += 1
+	if lv >= HERO_MAX_LV:
+		return {lv = HERO_MAX_LV, cur = 0, need = 0}
+	return {lv = lv, cur = xp, need = xp_need(lv)}
+
+
+static func line(hid: String, key: String) -> String:
+	return str(LINES.get(hid, {}).get(key, ""))
+
+
+## 任務顯示的文字（指定攤販的任務要帶入名字）。
+static func quest_text(q: Dictionary) -> String:
+	var def: Dictionary = QUESTS[q.id]
+	if q.id == "hero":
+		return def.text % DB.HEROES[q.get("hero", DB.HEROES.keys()[0])].name
+	return def.text
+
+
+## 抽一個新任務（不跟 taken 裡已經有的重複）。
+static func roll_quest(taken: Array) -> Dictionary:
+	var ids: Array = QUESTS.keys().filter(func(id: String) -> bool: return not taken.has(id))
+	var id: String = ids.pick_random()
+	var q := {id = id, n = 0, got = false}
+	if id == "hero":
+		q["hero"] = str(DB.HEROES.keys().pick_random())
+	return q
+
+
+static func roll_quests() -> Array:
+	var out: Array = []
+	var taken: Array = []
+	for i in QUEST_COUNT:
+		var q := roll_quest(taken)
+		taken.append(q.id)
+		out.append(q)
+	return out
+
+
+## 這個事件會讓這個任務前進多少。hero：這一局玩家用的攤販。
+static func quest_gain(q: Dictionary, ev: String, n: int, hero: String) -> int:
+	if q.get("got", false) or not QUESTS.has(q.id):
+		return 0
+	var def: Dictionary = QUESTS[q.id]
+	if q.n >= def.goal:
+		return 0
+	if def.ev == ev or (def.ev == "win_hero" and ev == "win" and q.get("hero", "") == hero):
+		return mini(n, def.goal - int(q.n))
+	return 0

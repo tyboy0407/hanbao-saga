@@ -140,21 +140,21 @@ static var CARDS: Dictionary = {
 	# ---- 豆花阿嬤 ----
 	grandkid = {name = "粉圓孫子", art = "👶", rar = 0, cost = 2, type = "minion", atk = 2, hp = 3, cls = "tofu",
 		text = "【打烊】你的英雄回復 2 點生命。", end_turn = {op = "heal_hero", n = 2}},
-	douhua = {name = "愛心豆花", art = "🍮", rar = 0, cost = 2, type = "spell", cls = "tofu", text = "回復 5 點生命，並抽一張牌。",
-		target = "any", ai = {kind = "heal", n = 5}, play = [{op = "heal_target", n = 5}, {op = "draw", n = 1}]},
+	douhua = {name = "愛心豆花", art = "🍮", rar = 0, cost = 2, type = "spell", cls = "tofu", text = "回復 4 點生命，並抽一張牌。",
+		target = "any", ai = {kind = "heal", n = 4}, play = [{op = "heal_target", n = 4}, {op = "draw", n = 1}]},
 	nag = {name = "阿嬤碎碎念", art = "💬", rar = 1, cost = 2, type = "spell", cls = "tofu", text = "把一個手下的攻擊力變成 1。",
 		target = "minion", ai = {kind = "debuff"}, play = {op = "set_atk_target", n = 1}},
 	ginger = {name = "薑汁護衛", art = "🍵", rar = 1, cost = 4, type = "minion", atk = 3, hp = 5, cls = "tofu", kw = ["taunt"],
-		text = "【登場】你的英雄回復 3 點生命。", battlecry = {op = "heal_hero", n = 3}},
-	cane = {name = "阿嬤的藤條", art = "🎋", rar = 2, cost = 6, type = "spell", cls = "tofu", text = "消滅所有攻擊力 4 以上的手下。",
+		text = "【登場】你的英雄回復 2 點生命。", battlecry = {op = "heal_hero", n = 2}},
+	cane = {name = "阿嬤的藤條", art = "🎋", rar = 2, cost = 7, type = "spell", cls = "tofu", text = "消滅所有攻擊力 4 以上的手下。",
 		ai_cond = "cane", play = {op = "destroy_atk_ge", n = 4}},
 	redbean = {name = "紅豆湯圓", art = "🍡", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4, cls = "tofu", kw = ["taunt"],
 		text = "【收攤】你的英雄回復 3 點生命。", deathrattle = {op = "heal_hero", n = 3}},
 	jelly = {name = "仙草凍結界", art = "🛡", rar = 2, cost = 3, type = "spell", cls = "tofu", text = "你的所有手下獲得【鍋蓋】。",
 		ai_cond = "own_min2", play = {op = "give_shield_all"}},
-	protector = {name = "粉圓大護法", art = "💂", rar = 3, cost = 6, type = "minion", atk = 4, hp = 8, cls = "tofu", kw = ["taunt"],
+	protector = {name = "粉圓大護法", art = "💂", rar = 3, cost = 6, type = "minion", atk = 5, hp = 7, cls = "tofu", kw = ["taunt"],
 		text = "【登場】你的英雄回復 4 點生命。", battlecry = {op = "heal_hero", n = 4}},
-	sage = {name = "豆花宗師", art = "🧓", rar = 4, cost = 8, type = "minion", atk = 5, hp = 9, cls = "tofu", kw = ["taunt", "shield"],
+	sage = {name = "豆花宗師", art = "🧓", rar = 4, cost = 8, type = "minion", atk = 5, hp = 8, cls = "tofu", kw = ["taunt", "shield"],
 		text = "【打烊】你的英雄回復 3 點生命。", end_turn = {op = "heal_hero", n = 3}},
 
 	# ---- 剉冰小妹：凍住對手，再收拾動不了的敵人 ----
@@ -170,7 +170,7 @@ static var CARDS: Dictionary = {
 		ai_cond = "freeze_all", play = [{op = "damage_enemy_minions", n = 1, spell = true}, {op = "freeze_enemies"}]},
 	mangoice = {name = "芒果冰騎士", art = "🥭", rar = 1, cost = 4, type = "minion", atk = 4, hp = 4, cls = "ice",
 		text = "【登場】對所有被凍結的敵人造成 2 點傷害。", battlecry = {op = "damage_frozen_enemies", n = 2}},
-	icemachine = {name = "剉冰機", art = "⚙", rar = 2, cost = 3, type = "minion", atk = 1, hp = 4, cls = "ice",
+	icemachine = {name = "剉冰機", art = "⚙", rar = 2, cost = 3, type = "minion", atk = 2, hp = 4, cls = "ice",
 		text = "【打烊】凍結一個隨機敵方手下。", end_turn = {op = "freeze_random"}},
 	snowgiant = {name = "雪花冰巨人", art = "⛄", rar = 3, cost = 6, type = "minion", atk = 5, hp = 6, cls = "ice", kw = ["taunt"],
 		text = "【登場】凍結所有敵人。", battlecry = {op = "freeze_enemies"}},
@@ -179,7 +179,7 @@ static var CARDS: Dictionary = {
 		battlecry = {op = "freeze_enemies"}, end_turn = {op = "damage_frozen_enemies", n = 2}},
 
 	# ---- 撈金魚老闆：把對手的牌和手下撈過來 ----
-	scoopkid = {name = "撈魚小鬼", art = "🧒", rar = 0, cost = 2, type = "minion", atk = 1, hp = 2, cls = "goldfish",
+	scoopkid = {name = "撈魚小鬼", art = "🧒", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "goldfish",
 		text = "【登場】從對手的牌庫撈走一張牌。", battlecry = {op = "steal_deck", n = 1}},
 	papernet = {name = "紙網", art = "🥅", rar = 0, cost = 2, type = "spell", cls = "goldfish", text = "把一個手下撈回主人的手牌。",
 		target = "minion", ai = {kind = "bounce"}, play = {op = "bounce_target"}},
@@ -191,8 +191,8 @@ static var CARDS: Dictionary = {
 		ai_cond = "bounce_all", play = {op = "bounce_enemies"}},
 	abacus = {name = "算盤金魚", art = "🧮", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, cls = "goldfish",
 		text = "【登場】如果你的手牌比對手多，本回合多得到 1 枚銅板。", battlecry = {op = "coin_if", n = 1, cond = "hand_more"}},
-	dragoneye = {name = "龍睛金魚", art = "🐠", rar = 2, cost = 4, type = "minion", atk = 2, hp = 5, cls = "goldfish",
-		text = "【打烊】從對手的牌庫撈走一張牌。", end_turn = {op = "steal_deck", n = 1}},
+	dragoneye = {name = "龍睛金魚", art = "🐠", rar = 2, cost = 4, type = "minion", atk = 3, hp = 5, cls = "goldfish",
+		text = "【打烊】複製對手牌庫裡的一張牌，放進你的手牌。", end_turn = {op = "copy_deck", n = 1}},
 	champion = {name = "撈魚冠軍", art = "🏆", rar = 3, cost = 6, type = "minion", atk = 4, hp = 4, cls = "goldfish",
 		text = "【登場】隨機把一個攻擊力 3 以下的敵方手下撈過來，變成你的。", battlecry = {op = "steal_minion", n = 3}},
 	koi = {name = "黃金錦鯉王", art = "🎏", rar = 4, cost = 8, type = "minion", atk = 4, hp = 4, cls = "goldfish", kw = ["taunt"],
@@ -208,17 +208,17 @@ static var CARDS: Dictionary = {
 		battlecry = {op = "give_shield_target"}},
 	stirfry = {name = "爆炒", art = "🍳", rar = 2, cost = 3, type = "spell", cls = "wok", text = "你有【鍋蓋】的手下 +2/+2。",
 		ai_cond = "shield2", play = {op = "buff_shielded", a = 2, h = 2}},
-	waitress = {name = "點菜小妹", art = "📝", rar = 1, cost = 3, type = "minion", atk = 2, hp = 3, cls = "wok",
+	waitress = {name = "點菜小妹", art = "📝", rar = 1, cost = 3, type = "minion", atk = 3, hp = 3, cls = "wok",
 		text = "【登場】你每有一個有【鍋蓋】的手下，就抽一張牌。", battlecry = {op = "draw_per_shield"}},
-	ironwok = {name = "鐵鍋師傅", art = "🥘", rar = 2, cost = 4, type = "minion", atk = 3, hp = 4, cls = "wok", kw = ["shield"],
+	ironwok = {name = "鐵鍋師傅", art = "🥘", rar = 2, cost = 4, type = "minion", atk = 3, hp = 5, cls = "wok", kw = ["shield"],
 		text = "【打烊】重新獲得【鍋蓋】。", end_turn = {op = "shield_self"}},
-	bosslady = {name = "熱炒店老闆娘", art = "👩‍🍳", rar = 3, cost = 6, type = "minion", atk = 4, hp = 5, cls = "wok",
+	bosslady = {name = "熱炒店老闆娘", art = "👩‍🍳", rar = 3, cost = 6, type = "minion", atk = 5, hp = 5, cls = "wok",
 		text = "【登場】你的所有手下獲得【鍋蓋】，其他手下再 +1/+1。", battlecry = [{op = "give_shield_all"}, {op = "buff_others", a = 1, h = 1}]},
 	wokking = {name = "鑊氣之王", art = "🤴", rar = 4, cost = 8, type = "minion", atk = 6, hp = 6, cls = "wok", kw = ["charge", "shield"],
 		text = "【打烊】你的所有手下獲得【鍋蓋】。", end_turn = {op = "give_shield_all"}},
 }
 
-const HEROES := {
+static var HEROES: Dictionary = {
 	chicken = {
 		name = "雞排阿伯", art = "👴", style = "火力型：用法術和直接傷害把對手烤熟。",
 		power = {name = "彈油", art = "🔥", img = "power_oil", cost = 2, text = "造成 1 點傷害。", target = "any",
@@ -261,8 +261,8 @@ const HEROES := {
 	},
 	goldfish = {
 		name = "撈金魚老闆", art = "🐟", style = "撈牌型：把對手的牌和手下撈過來，手牌永遠比對手多。",
-		power = {name = "撈一把", art = "🥅", img = "power_net", cost = 2, text = "從對手的牌庫撈走一張牌。",
-			ai_cond = "steal_deck", eff = {op = "steal_deck", n = 1}},
+		power = {name = "撈一把", art = "🥅", img = "power_net", cost = 3, text = "複製對手牌庫裡的一張牌，放進你的手牌。",
+			ai_cond = "steal_deck", eff = {op = "copy_deck", n = 1}},
 		deck = [["scoopkid", 2], ["papernet", 2], ["bigscoop", 1], ["blackfish", 2], ["abacus", 2], ["dragoneye", 2], ["sweepnet", 1],
 			["oyster", 2], ["egg", 2], ["stinky", 2], ["sausage", 2], ["mochi", 2], ["ring", 2],
 			["omelet", 1], ["steak", 1], ["takeout", 1], ["champion", 1], ["koi", 1], ["dragon", 1]],
@@ -372,6 +372,7 @@ const OPS := {
 	give_shield_all = {args = []},
 	steal_hand = {args = ["n"]},
 	steal_deck = {args = ["n"]},
+	copy_deck = {args = ["n"]},
 	freeze_target = {args = [], target = "any"},
 	freeze_enemies = {args = []},
 	coin_if = {args = ["n"], cond = true},
@@ -626,7 +627,7 @@ static func _derive_ai(d: Dictionary) -> void:
 		d.ai_cond = "freeze_all"
 	elif not minion and _all_in(ops, ["steal_hand"]):
 		d.ai_cond = "steal_hand"
-	elif not minion and _all_in(ops, ["steal_deck"]):
+	elif not minion and _all_in(ops, ["steal_deck", "copy_deck"]):
 		d.ai_cond = "steal_deck"
 
 
