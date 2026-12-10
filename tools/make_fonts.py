@@ -14,6 +14,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 from fontTools import subset
@@ -65,8 +66,20 @@ def used_chars() -> set:
             text += string_literals(line)
     # 卡牌工作室做的自訂卡：名稱、描述、系列名稱（「想要的圖」是寫給畫圖的人看的，不會出現在遊戲裡）
     custom = os.path.join(ROOT, "data", "custom.json")
+    sources = []
     if os.path.exists(custom):
-        data = json.load(open(custom, encoding="utf-8"))
+        sources.append(open(custom, encoding="utf-8").read())
+    # 工作室正在改、還沒提交的 custom.json 可能已經拿掉某些字，但線上版用的是提交進去的那一份：
+    # 兩份的字都收，字型才不會在自動部署的檢查那一關缺字。
+    try:
+        sources.append(subprocess.run(["git", "show", "HEAD:data/custom.json"], cwd=ROOT, capture_output=True, check=True).stdout.decode("utf-8"))
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    for raw in sources:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
         for item in data.get("series", []) + data.get("cards", []):
             for key in ("name", "desc", "text"):
                 if isinstance(item.get(key), str):
