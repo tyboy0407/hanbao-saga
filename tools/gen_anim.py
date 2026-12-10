@@ -1,0 +1,1119 @@
+# -*- coding: utf-8 -*-
+"""憨包戰紀 — 動態卡面：把 gen_art.py 的每張圖重畫成 32 格的循環動畫（逐格重畫，不是把整張圖拉來拉去）。
+
+    python tools/gen_anim.py            產生 art/anim/<名字>.png（8x4 格，每格 32x32）
+    python tools/gen_anim.py --ops 名字  列出那張圖每一筆形狀的編號（寫動作表時要對編號）
+    python tools/gen_anim.py --sheet 目錄  另外輸出檢查用的分格圖和 GIF
+
+做法：gen_art.py 的每張圖是一筆一筆形狀疊出來的。這裡把形狀錄下來，每一格依照動作表
+（ANIMS）把指定的形狀平移、拉長、旋轉、變形後重新上色、重新描外框，再疊上蒸氣、火星、亮點等效果。
+
+動畫規則整理自這幾份公開的像素動畫 skill（都只取做法，沒有用它們的程式或素材）：
+  - xikhar/pixelcore（MIT）：動作一律走整數像素；每秒 6～12 步的「定格」節奏最耐看；
+    每個週期都要整除循環長度，最後一格接回第一格；活的東西不要超過 1.5 秒完全不動；
+    次要動作慢主體 80～120 毫秒；火焰閃的是火自己的像素，不是整張圖的亮度；不畫光暈。
+  - omer-metin/skills-for-antigravity 的 pixel-art-sprites（Apache-2.0）：待機動畫每格 200～300 毫秒、
+    呼吸 300～500 毫秒；外框固定 1 像素；粒子和光不描框；陰影偏冷、亮部偏暖；
+    半透明只用 25／50／75% 三階；「四格好動作勝過十二格平庸的」。
+  - willibrandon/pixel-plugin 的 pixel-art-animator（MIT）：呼吸用兩格來回、每格 400～500 毫秒；
+    動作要有預備、定格、收尾。
+  - SpriteCook/skills 的 spritecook-animate-assets（MIT）：循環要比對頭尾兩格；
+    只閃一格又變回去的孤立像素要修掉；32 像素以下臉要畫簡單。
+"""
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_art as GA  # noqa: E402
+
+N = GA.N
+FPS = 8          # 每秒 8 步（125 毫秒一格）
+FRAMES = 32      # 一個循環 4 秒；所有週期都要整除 32
+COLS = 8
+
+
+# ============================================================ 錄下每一筆形狀
+
+class Rec(GA.Sprite):
+    def __init__(self):
+        GA.Sprite.__init__(self)
+        self.ops = []
+        self.tag = ""
+
+    def shape(self, mask, spec, o=True):
+        self.ops.append({"k": "s", "m": frozenset(mask), "spec": spec, "o": o, "tag": self.tag})
+        GA.Sprite.shape(self, mask, spec, o)
+
+    def erase(self, mask):
+        self.ops.append({"k": "e", "m": frozenset(mask), "spec": "", "o": False, "tag": self.tag})
+        GA.Sprite.erase(self, mask)
+
+    def eyes(self, x1, x2, y, h=2, spec="K"):
+        self.tag = "eyes"
+        GA.Sprite.eyes(self, x1, x2, y, h, spec)
+        self.tag = ""
+
+
+def record(name):
+    s = Rec()
+    GA.ART[name](s)
+    return s.ops
+
+
+def bbox(mask):
+    xs = [p[0] for p in mask]
+    ys = [p[1] for p in mask]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+# ============================================================ 形狀的變形（全部落在整數像素上）
+
+def t_shift(mask, dx, dy):
+    if dx == 0 and dy == 0:
+        return mask
+    return frozenset((x + dx, y + dy) for (x, y) in mask)
+
+
+def t_cut(mask, row, d):
+    """呼吸：d=+1 把 row 以上整個往上抬一格（row 那一列補一列）；d=-1 往下壓一格（row 那一列被蓋掉）。"""
+    if d == 0:
+        return mask
+    out = set()
+    for (x, y) in mask:
+        if d > 0:
+            if y <= row:
+                out.add((x, y - 1))
+            if y >= row:
+                out.add((x, y))
+        else:
+            if y < row:
+                out.add((x, y + 1))
+            elif y > row:
+                out.add((x, y))
+    return frozenset(out)
+
+
+def t_cutx(mask, col, d):
+    """左右版的 t_cut：d=+1 讓 col 左邊往左多一格（變寬），d=-1 變窄。"""
+    if d == 0:
+        return mask
+    out = set()
+    for (x, y) in mask:
+        if d > 0:
+            if x <= col:
+                out.add((x - 1, y))
+            if x >= col:
+                out.add((x, y))
+        else:
+            if x < col:
+                out.add((x + 1, y))
+            elif x > col:
+                out.add((x, y))
+    return frozenset(out)
+
+
+def _inverse(mask, fn, pad=3):
+    x0, y0, x1, y1 = bbox(mask)
+    out = set()
+    for y in range(y0 - pad, y1 + pad + 1):
+        for x in range(x0 - pad, x1 + pad + 1):
+            sx, sy = fn(x + 0.5, y + 0.5)
+            if (int(math.floor(sx)), int(math.floor(sy))) in mask:
+                out.add((x, y))
+    return frozenset(out)
+
+
+def t_rot(mask, px, py, deg):
+    """繞 (px, py) 轉 deg 度。用反向對應（從目的地回頭找來源），轉完不會破洞。"""
+    if deg == 0:
+        return mask
+    a = math.radians(-deg)
+    ca, sa = math.cos(a), math.sin(a)
+    cx, cy = px + 0.5, py + 0.5
+
+    def fn(x, y):
+        dx, dy = x - cx, y - cy
+        return cx + dx * ca - dy * sa, cy + dx * sa + dy * ca
+    return _inverse(mask, fn, 6)
+
+
+def t_scale(mask, ax, ay, kx, ky):
+    if kx == 1 and ky == 1:
+        return mask
+    cx, cy = ax + 0.5, ay + 0.5
+    return _inverse(mask, lambda x, y: (cx + (x - cx) / kx, cy + (y - cy) / ky), 5)
+
+
+def t_shear(mask, ay, k, down=False):
+    """搖擺：離 ay 越遠的列往旁邊偏越多（每 1/|k| 列偏一格）。down＝根在上面、往下垂的東西（觸手、鬍子、馬尾）。"""
+    if k == 0:
+        return mask
+    if down:
+        return frozenset((x + int(round((y - ay) * k)) if y > ay else x, y) for (x, y) in mask)
+    return frozenset((x + int(round((ay - y) * k)) if y < ay else x, y) for (x, y) in mask)
+
+
+def t_wave(mask, x0, v, sign=1):
+    """旗子、頭巾尾巴的波浪：離 x0（綁住的那一邊）越遠的欄跟著波形上下一格。sign=-1 表示往左飄。"""
+    out = set()
+    for (x, y) in mask:
+        d = (x - x0) * sign
+        dy = (0, 1, 0, -1)[(d // 2 + v) % 4] if d >= 1 else 0
+        out.add((x, y + dy))
+    return frozenset(out)
+
+
+def t_flame(mask, v, seed, box):
+    """火焰的第 v 種樣子（0～7）：越靠上面的列左右晃越多，火舌伸縮 0～2 格。底部不動。box＝整團火的範圍。"""
+    x0, y0, x1, y1 = box
+    h = max(1, y1 - y0)
+    grow = (0, 1, 2, 1, 0, -1, 0, 1)[(v + seed) % 8]
+    out = set()
+    for (x, y) in mask:
+        up = (y1 - y) / float(h)                       # 0 在底、1 在火舌尖
+        wob = math.sin((v / 8.0) * 2 * math.pi + y * 0.9 + seed * 1.7)
+        dx = int(round(wob * (0.2 + up * 1.1)))
+        ny = y1 - int(round((y1 - y) * (1.0 + grow * 0.09)))
+        out.add((x + dx, ny))
+        if ny < y1 and grow > 0:
+            out.add((x + dx, ny + 1))                  # 拉長時補洞
+    return frozenset(out)
+
+
+def closed_eyes(mask):
+    """把眼睛閉成一條橫線：每隻眼睛（相連的一塊）只留最下面那列，太窄的話左右各加一格。"""
+    todo = set(mask)
+    out = set()
+    while todo:
+        seed = todo.pop()
+        comp = {seed}
+        stack = [seed]
+        while stack:
+            x, y = stack.pop()
+            for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if q in todo:
+                    todo.discard(q)
+                    comp.add(q)
+                    stack.append(q)
+        x0, y0, x1, y1 = bbox(comp)
+        yy = y1 if y1 - y0 < 3 else y1 - 1
+        if x1 - x0 < 1:
+            x0, x1 = x0 - 1, x1 + 1
+        out |= {(x, yy) for x in range(x0, x1 + 1)}
+    return frozenset(out)
+
+
+# ============================================================ 動作表的積木
+# 每一個積木回傳 dict；make() 依序套用。ops 可以是編號、(起, 迄) 範圍，或它們的清單；None＝全部的「根」。
+# 「根」是直接畫在空白上的形狀；整個畫在別的形狀上面的（眼睛、嘴巴、花紋、反光）會自動跟著底下那個形狀動，
+# 所以動作表通常只要點名大塊的形狀。
+
+def _ops(v, n):
+    if v is None:
+        return None
+    if isinstance(v, int):
+        v = [v]
+    out = []
+    for it in v:
+        if isinstance(it, tuple):
+            out += list(range(it[0], it[1] + 1))
+        else:
+            out.append(it)
+    return [i if i >= 0 else n + i for i in out]
+
+
+def breathe(cut, period=16, up=None, ops=None, still=None, lag=None, wide=False, phase=0):
+    """呼吸：cut 那一列以上抬高一格（cut 那列補一列，腳不動）。up＝抬高維持幾格；still＝不跟著動的形狀；
+    lag＝慢一格才跟上的形狀（帽子、手上的東西）；wide＝落下來時多壓扁一格再彈回（軟軟的東西）。"""
+    return {"k": "breathe", "cut": cut, "period": period, "up": up, "ops": ops, "still": still, "lag": lag,
+            "wide": wide, "phase": phase}
+
+
+def bob(ops=None, amp=1, period=16, phase=0, lag=None, still=None):
+    """漂浮：整個上下移動 amp 格（沒有腳的東西）。"""
+    return {"k": "bob", "ops": ops, "amp": amp, "period": period, "phase": phase, "lag": lag, "still": still}
+
+
+def blink(ops=None, at=(21, 22), hide=None):
+    """眨眼：ops 預設是用 s.eyes() 畫的眼睛。hide＝閉眼時要藏起來的形狀（瞳孔、反光）。"""
+    return {"k": "blink", "ops": ops, "at": at, "hide": hide}
+
+
+def wag(ops, pivot, deg=10, period=8, phase=0, poses=None):
+    """來回擺動：繞 pivot 轉 +deg、0、-deg、0。poses 可以自己給每一格的角度（長度要整除 32）。"""
+    return {"k": "wag", "ops": ops, "pivot": pivot, "deg": deg, "period": period, "phase": phase, "poses": poses}
+
+
+def sway(ops, ay, k=0.12, period=16, phase=0, down=False):
+    """搖擺：以 ay 那一列為根，離得越遠的列左右偏越多（葉子、麵條、鬍子、觸手）。"""
+    return {"k": "sway", "ops": ops, "ay": ay, "kk": k, "period": period, "phase": phase, "down": down}
+
+
+def wave(ops, x0, period=8, phase=0, sign=1):
+    """波浪：旗子、頭巾尾巴。x0＝綁住的那一欄。"""
+    return {"k": "wave", "ops": ops, "x0": x0, "period": period, "phase": phase, "sign": sign}
+
+
+def move(ops, seq, phase=0):
+    """照 seq 逐格平移：seq 是 [(dx, dy), ...]，長度要整除 32。"""
+    return {"k": "move", "ops": ops, "seq": seq, "phase": phase}
+
+
+def flame(ops, period=8, seed=0, phase=0):
+    """火焰：每格換一種火舌的樣子（畫在火裡面的內焰會自動跟著變）。"""
+    return {"k": "flame", "ops": ops, "period": period, "seed": seed, "phase": phase}
+
+
+def show(ops, frames):
+    """只在 frames 這些格出現（閃爍的燈、汗珠、驚嘆號）。"""
+    return {"k": "show", "ops": ops, "frames": set(frames)}
+
+
+def pulse(ops, ax, ay, seq, phase=0):
+    """照 seq 逐格縮放：seq 是 [(kx, ky), ...]（心跳、鼓起來）。"""
+    return {"k": "pulse", "ops": ops, "ax": ax, "ay": ay, "seq": seq, "phase": phase}
+
+
+def hop(at, cut, ops=None, h=2):
+    """跳一下：預備下壓、跳起 h 格、落地下壓、站好。"""
+    return {"k": "hop", "at": at, "ops": ops, "h": h, "cut": cut}
+
+
+def fx(kind, **kw):
+    """疊在最上面的效果（不描框）：steam、ember、sparkle、bubble、heart、note、zzz、star、drop、snow、glint。"""
+    d = {"k": "fx", "kind": kind}
+    d.update(kw)
+    return d
+
+
+def tri(f, period, phase=0):
+    """+1、0、-1、0 的四段來回，每段 period/4 格。"""
+    return (1, 0, -1, 0)[((f + phase) % period) * 4 // period]
+
+
+def rep(v, n):
+    return [v] * n
+
+
+def frames_where(fn):
+    return [f for f in range(FRAMES) if fn(f)]
+
+
+# ============================================================ 效果（粒子，畫在最上面、不描框）
+
+def col(spec, a=255):
+    ramp, flat = GA.spec_color(spec)
+    c = flat if flat is not None else ramp[1]
+    return (c[0], c[1], c[2], a)
+
+
+def _rng(seed):
+    x = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+
+    def nxt():
+        nonlocal x
+        x = (x * 1103515245 + 12345) & 0x7FFFFFFF
+        return (x >> 8) / float(0x7FFFFF)
+    return nxt
+
+
+SPARK = [
+    [(0, 0)],
+    [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)],
+    [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)],
+    [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)],
+    [(0, 0)],
+]
+SYMBOLS = {
+    "heart": [(0, 0), (2, 0), (0, 1), (1, 1), (2, 1), (1, 2)],
+    "note": [(1, 0), (2, 0), (1, 1), (1, 2), (0, 3), (1, 3)],
+    "zzz": [(0, 0), (1, 0), (2, 0), (1, 1), (0, 2), (1, 2), (2, 2)],
+    "star": [(1, 0), (0, 1), (1, 1), (2, 1), (1, 2)],
+    "drop": [(0, 0), (0, 1)],
+    "dot": [(0, 0)],
+}
+SYMBOL_COLOR = {"heart": "red1", "note": "W", "zzz": "W", "star": "yellow2", "drop": "blue2", "dot": "W"}
+
+
+def fx_pixels(d, f):
+    """回傳這一格要畫的 [(x, y, (r, g, b, a)), ...]。"""
+    kind = d["kind"]
+    out = []
+    if kind == "sparkle":
+        # pts: [(x, y, 開始的格), ...]；每顆亮 5 格：點、十字、大十字、十字、點。small＝只到小十字。
+        c1, c2 = col(d.get("c", "yellow2")), col("W")
+        every = d.get("every", FRAMES)
+        for (x, y, t0) in d["pts"]:
+            k = (f - t0) % every
+            if k >= len(SPARK):
+                continue
+            pts = SPARK[k]
+            if d.get("small") and k == 2:
+                pts = SPARK[1]
+            for (dx, dy) in pts:
+                out.append((x + dx, y + dy, c2 if (dx, dy) == (0, 0) and 1 <= k <= 3 else c1))
+    elif kind == "steam":
+        # 從 (x, y) 往上飄的熱氣：n 縷輪流冒，一縷飄 life 格、升 rise 格，邊飄邊左右扭、越高越淡
+        n = d.get("n", 2)
+        life = d.get("life", 16)
+        rise = d.get("rise", 8)
+        gap = d.get("gap", 5)
+        c = col(d.get("c", "W"))
+        for i in range(n):
+            x0 = d["x"] + i * gap - (n - 1) * gap // 2
+            t = (f + i * (life // n) + d.get("phase", 0)) % life
+            yy = d["y"] - (t * rise) // life
+            a = 200 if t < life * 0.4 else (128 if t < life * 0.75 else 64)
+            for s in range(3):
+                wob = (0, 1, 0, -1)[((t + s * 2) // 2 + i) % 4]
+                out.append((x0 + wob, yy - s, (c[0], c[1], c[2], a if s < 2 else a // 2)))
+    elif kind == "ember":
+        # 火星：從 rect 底部往上竄的小亮點，越高越紅
+        x0, y0, x1, y1 = d["rect"]
+        rnd = _rng(d.get("seed", 7))
+        for i in range(d.get("n", 4)):
+            sx = x0 + int(rnd() * (x1 - x0 + 1))
+            t0 = int(rnd() * 16)
+            t = (f - t0) % 16
+            if t >= 8:
+                continue
+            yy = y1 - (t * (y1 - y0)) // 7
+            wob = (0, 1, 0, -1)[(t + i) % 4]
+            c = col("yellow2") if t < 3 else (col("orange1") if t < 6 else col("red1"))
+            out.append((sx + wob, yy, c))
+    elif kind == "bubble":
+        # 泡泡：在 rect 裡往上浮，到頂消失
+        x0, y0, x1, y1 = d["rect"]
+        rnd = _rng(d.get("seed", 3))
+        c = col(d.get("c", "W"), d.get("a", 255))
+        period = d.get("period", 16)
+        life = d.get("life", 12)
+        for i in range(d.get("n", 3)):
+            sx = x0 + int(rnd() * (x1 - x0 + 1))
+            t0 = int(rnd() * period)
+            t = (f - t0) % period
+            if t >= life:
+                continue
+            yy = y1 - (t * (y1 - y0)) // max(1, life - 1)
+            wob = (0, 0, 1, 1)[(t // 2 + i) % 4]
+            out.append((sx + wob, yy, c))
+            if d.get("big") and t > 2:
+                out.append((sx + wob + 1, yy, c))
+    elif kind in SYMBOLS:
+        # 小符號從 (x, y) 冒出來，往上飄 rise 格後消失（rise 給負的就是往下掉）
+        c = col(d.get("c", SYMBOL_COLOR[kind]))
+        period = d.get("period", 16)
+        life = d.get("life", 10)
+        t = (f - d.get("t0", 0)) % period
+        if t < life:
+            rise = d.get("rise", 5)
+            dy = (t * abs(rise)) // max(1, life - 1) * (1 if rise > 0 else -1)
+            wob = (0, 1, 0, -1)[(t // 2) % 4] if d.get("wob", rise > 0) else 0
+            a = 255 if t < life - 3 else (160 if t < life - 1 else 80)
+            for (dx, dy2) in SYMBOLS[kind]:
+                out.append((d["x"] + dx + wob, d["y"] + dy2 - dy, (c[0], c[1], c[2], a)))
+    elif kind == "snow":
+        x0, y0, x1, y1 = d["rect"]
+        rnd = _rng(d.get("seed", 5))
+        c = col(d.get("c", "W"), 235)
+        for i in range(d.get("n", 5)):
+            sx = x0 + int(rnd() * (x1 - x0 + 1))
+            t0 = int(rnd() * FRAMES)
+            t = (f - t0) % FRAMES
+            yy = y0 + (t * (y1 - y0 + 1)) // FRAMES
+            wob = (0, 1, 1, 0)[(t // 3 + i) % 4]
+            out.append((sx + wob, yy, c))
+    return out
+
+
+LIGHTER = {}
+for _ramp in GA.RAMPS.values():
+    _a, _b, _c = [GA.hexc(h) for h in _ramp]
+    LIGHTER.setdefault(_a, _b)
+    LIGHTER.setdefault(_b, _c)
+    LIGHTER.setdefault(_c, (255, 255, 255, 255))
+
+
+def apply_glint(px, d, f):
+    """一道斜斜的亮帶掃過：經過的像素亮一階（照色階換色，不是疊一層白霧）。"""
+    t = (f - d.get("at", 2)) % d.get("period", FRAMES)
+    span = d.get("span", 8)
+    if t >= span:
+        return
+    only = d.get("rect", (0, 0, N - 1, N - 1))
+    lo, hi = only[0] + only[1] - 3, only[2] + only[3] + 3
+    pos = lo + t * (hi - lo) // max(1, span - 1)
+    wd = d.get("w", 3)
+    for y in range(only[1], only[3] + 1):
+        for x in range(only[0], only[2] + 1):
+            p = px[y][x]
+            if p is None or p == GA.K or p[3] < 255:
+                continue
+            if 0 <= (x + y) - pos < wd:
+                px[y][x] = LIGHTER.get(p, (min(255, p[0] + 60), min(255, p[1] + 60), min(255, p[2] + 60), 255))
+
+
+# ============================================================ 把動作表變成 32 格
+
+ANIMS = {}
+RIGID = ("shift", "cut", "cutx", "rot", "shear", "wave", "flame", "scale")
+
+
+def anim(name, *tracks):
+    ANIMS[name] = list(tracks)
+
+
+def apply_key(m, step):
+    kind = step[0]
+    if kind == "shift":
+        return t_shift(m, step[1], step[2])
+    if kind == "cut":
+        return t_cut(m, step[1], step[2])
+    if kind == "cutx":
+        return t_cutx(m, step[1], step[2])
+    if kind == "rot":
+        return t_rot(m, step[1], step[2], step[3])
+    if kind == "shear":
+        return t_shear(m, step[1], step[2], step[3])
+    if kind == "wave":
+        return t_wave(m, step[1], step[2], step[3])
+    if kind == "flame":
+        return t_flame(m, step[1], step[2], step[3])
+    if kind == "scale":
+        return t_scale(m, step[1], step[2], step[3], step[4])
+    if kind == "closed":
+        return closed_eyes(m)
+    return m
+
+
+class Rig:
+    """一張圖的骨架：每個形狀的每個像素記得自己畫在誰上面（父形狀），父形狀動的時候跟著動。"""
+
+    def __init__(self, name):
+        self.ops = record(name)
+        n = len(self.ops)
+        self.par = [dict() for _ in range(n)]
+        self.major = [None] * n
+        self.follower = [False] * n
+        for i, o in enumerate(self.ops):
+            count = {}
+            for p in o["m"]:
+                for j in range(i - 1, -1, -1):
+                    if self.ops[j]["k"] == "s" and p in self.ops[j]["m"]:
+                        self.par[i][p] = j
+                        count[j] = count.get(j, 0) + 1
+                        break
+            if count:
+                self.major[i] = max(count, key=lambda j: count[j])
+                self.follower[i] = len(self.par[i]) == len(o["m"])
+        self.roots = [i for i in range(n) if not self.follower[i]]
+        self.cache = {}
+
+    def select(self, v):
+        """動作要套在哪些形狀上：None＝所有的根；點名的話，父形狀也被點到的跟班就不重複套。"""
+        if v is None:
+            return list(self.roots)
+        sel = _ops(v, len(self.ops))
+        s = set(sel)
+        return [i for i in sel if not (self.follower[i] and self.major[i] in s)]
+
+    def run(self, keys, m):
+        if not keys or not m:
+            return m
+        ck = (keys, m)
+        got = self.cache.get(ck)
+        if got is None:
+            got = m
+            for step in keys:
+                got = apply_key(got, step)
+            self.cache[ck] = got
+        return got
+
+    def chain(self, j, pts, rigid):
+        pts = self.run(rigid[j], pts)
+        if self.follower[j] and self.major[j] is not None:
+            return self.chain(self.major[j], pts, rigid)
+        return pts
+
+    def final(self, i, shape_keys, rigid):
+        m = self.ops[i]["m"]
+        for step in shape_keys[i]:
+            if step[0] == "hide":
+                return None
+            m = apply_key(m, step)
+        if not self.follower[i]:
+            return self.run(rigid[i], m)
+        groups = {}
+        for p in m:
+            groups.setdefault(self.par[i].get(p, self.major[i]), set()).add(p)
+        out = set()
+        for j, sub in groups.items():
+            out |= self.chain(j, self.run(rigid[i], frozenset(sub)), rigid)
+        return frozenset(out)
+
+
+def default_tracks(rig):
+    ys = [bbox(o["m"])[3] for o in rig.ops if o["k"] == "s"]
+    if any(o["tag"] == "eyes" for o in rig.ops):
+        return [breathe(max(ys) - 3), blink()]
+    return [bob(), fx("glint")]
+
+
+def make(name):
+    """回傳 32 格，每格是 N x N 的像素（None＝透明，或 (r, g, b, a)）。"""
+    rig = Rig(name)
+    ops = rig.ops
+    n = len(ops)
+    tracks = ANIMS.get(name) or default_tracks(rig)
+    for t in tracks:
+        if t["k"] == "detach":
+            for i in _ops(t["ops"], n):
+                rig.follower[i] = False
+    rig.roots = [i for i in range(n) if not rig.follower[i]]
+    eye_ops = [i for i, o in enumerate(ops) if o["tag"] == "eyes"]
+    base = []
+    for f in range(FRAMES):
+        shape_keys = [[] for _ in range(n)]
+        rigid = [[] for _ in range(n)]
+        for t in tracks:
+            k = t["k"]
+            if k in ("fx", "detach"):
+                continue
+            sel = rig.select(t.get("ops"))
+            if k == "breathe":
+                per = t["period"]
+                up = t["up"] if t["up"] is not None else per // 2
+                still = set(_ops(t["still"], n) or [])
+                lag = set(_ops(t["lag"], n) or [])
+                for i in sel:
+                    if i in still:
+                        continue
+                    ff = (f + t["phase"] - (1 if i in lag else 0)) % per
+                    if ff >= per - up:
+                        rigid[i].append(("cut", t["cut"], 1))
+                    elif t["wide"] and ff < 2:
+                        rigid[i].append(("cut", t["cut"], -1))
+            elif k == "bob":
+                still = set(_ops(t["still"], n) or [])
+                lag = set(_ops(t["lag"], n) or [])
+                for i in sel:
+                    if i in still:
+                        continue
+                    ff = (f + t["phase"] - (1 if i in lag else 0)) % t["period"]
+                    if ff >= t["period"] // 2:
+                        rigid[i].append(("shift", 0, -t["amp"]))
+            elif k == "blink":
+                bops = _ops(t["ops"], n) if t["ops"] is not None else eye_ops
+                if f in t["at"] and bops:
+                    union = set()
+                    for i in bops:
+                        union |= ops[i]["m"]
+                    hide = set(_ops(t["hide"], n) or [])
+                    for i in range(n):
+                        if i in bops:
+                            shape_keys[i].append(("closed",))
+                        elif i in hide or (i > min(bops) and ops[i]["m"] <= union):
+                            shape_keys[i].append(("hide",))
+            elif k == "wag":
+                if t["poses"]:
+                    deg = t["poses"][(f + t["phase"]) % len(t["poses"])]
+                else:
+                    deg = tri(f, t["period"], t["phase"]) * t["deg"]
+                if deg:
+                    for i in sel:
+                        rigid[i].append(("rot", t["pivot"][0], t["pivot"][1], deg))
+            elif k == "sway":
+                s = tri(f, t["period"], t["phase"])
+                if s:
+                    for i in sel:
+                        rigid[i].append(("shear", t["ay"], t["kk"] * s, t["down"]))
+            elif k == "wave":
+                v = ((f + t["phase"]) * 4 // t["period"]) % 4
+                for i in sel:
+                    rigid[i].append(("wave", t["x0"], v, t["sign"]))
+            elif k == "move":
+                dx, dy = t["seq"][(f + t["phase"]) % len(t["seq"])]
+                if dx or dy:
+                    for i in sel:
+                        rigid[i].append(("shift", dx, dy))
+            elif k == "flame":
+                v = ((f + t["phase"]) * 8 // t["period"]) % 8
+                for i in sel:
+                    rigid[i].append(("flame", v, t["seed"], bbox(ops[i]["m"])))
+            elif k == "show":
+                if f not in t["frames"]:
+                    for i in _ops(t["ops"], n):
+                        shape_keys[i].append(("hide",))
+            elif k == "pulse":
+                kx, ky = t["seq"][(f + t["phase"]) % len(t["seq"])]
+                if kx != 1 or ky != 1:
+                    for i in sel:
+                        rigid[i].append(("scale", t["ax"], t["ay"], kx, ky))
+            elif k == "hop":
+                rel = (f - t["at"]) % FRAMES
+                h = t["h"]
+                seq = {0: "sq", 1: -1, 2: -h, 3: -h, 4: -1, 5: "sq"}
+                if rel in seq:
+                    for i in sel:
+                        # 跳的時候先蓋掉呼吸，免得兩種位移疊在一起
+                        rigid[i] = [s for s in rigid[i] if s[0] != "cut"]
+                        if seq[rel] == "sq":
+                            rigid[i].append(("cut", t["cut"], -1))
+                        else:
+                            rigid[i].append(("shift", 0, seq[rel]))
+        rigid = [tuple(r) for r in rigid]
+        s = GA.Sprite()
+        for i, o in enumerate(ops):
+            m = rig.final(i, shape_keys, rigid)
+            if not m:
+                continue
+            if o["k"] == "s":
+                GA.Sprite.shape(s, m, o["spec"], o["o"])
+            else:
+                s.erase(m)
+        s.finish()
+        base.append(s.px)
+    fixed = despeckle(base)
+    for f in range(FRAMES):
+        px = base[f]
+        for t in tracks:
+            if t["k"] != "fx":
+                continue
+            if t["kind"] == "glint":
+                apply_glint(px, t, f)
+                continue
+            for (x, y, c) in fx_pixels(t, f):
+                if not (0 <= x < N and 0 <= y < N):
+                    continue
+                under = px[y][x]
+                if under is None or c[3] >= 255:
+                    px[y][x] = c
+                else:
+                    a = c[3] / 255.0
+                    px[y][x] = (int(under[0] + (c[0] - under[0]) * a), int(under[1] + (c[1] - under[1]) * a),
+                                int(under[2] + (c[2] - under[2]) * a), 255)
+    return base, fixed
+
+
+def despeckle(frames):
+    """修掉「只閃一格又變回去」的孤立像素：前後兩格一樣、只有中間那格不同，而且四周沒有別的像素跟著變。"""
+    n = len(frames)
+    fixed = 0
+    for f in range(n):
+        a, b, c = frames[(f - 1) % n], frames[f], frames[(f + 1) % n]
+        for y in range(N):
+            for x in range(N):
+                if a[y][x] == c[y][x] and b[y][x] != a[y][x]:
+                    lone = True
+                    for (nx, ny) in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                        if 0 <= nx < N and 0 <= ny < N and b[ny][nx] != a[ny][nx]:
+                            lone = False
+                            break
+                    if lone:
+                        b[y][x] = a[y][x]
+                        fixed += 1
+    return fixed
+
+
+def sheet_rows(frames):
+    rows_n = (len(frames) + COLS - 1) // COLS
+    out = [[(0, 0, 0, 0)] * (COLS * N) for _ in range(rows_n * N)]
+    for i, px in enumerate(frames):
+        ox, oy = (i % COLS) * N, (i // COLS) * N
+        for y in range(N):
+            for x in range(N):
+                p = px[y][x]
+                if p is not None:
+                    out[oy + y][ox + x] = p
+    return out
+
+
+def print_ops(name):
+    rig = Rig(name)
+    parts = []
+    for i, o in enumerate(rig.ops):
+        x0, y0, x1, y1 = bbox(o["m"])
+        mark = "*" if o["tag"] else ""
+        mark += ("^%d" % rig.major[i]) if rig.follower[i] else ""
+        parts.append("%d:%s%s[%d,%d-%d,%d]" % (i, o["spec"] or "ERASE", mark, x0, y0, x1, y1))
+    print("%s (%d): %s" % (name, len(rig.ops), "  ".join(parts)))
+
+
+def write_preview(out_dir, all_frames, per_sheet=12, z=3):
+    """檢查用：每張圖列出不重複的畫面（最多 14 種），再輸出一張全部會動的 GIF。需要 Pillow。"""
+    from PIL import Image, ImageDraw
+    os.makedirs(out_dir, exist_ok=True)
+    bg = (217, 210, 196)
+
+    def to_img(px):
+        im = Image.new("RGB", (N, N), bg)
+        for y in range(N):
+            for x in range(N):
+                p = px[y][x]
+                if p is not None:
+                    a = p[3] / 255.0
+                    im.putpixel((x, y), tuple(int(bg[k] + (p[k] - bg[k]) * a) for k in range(3)))
+        return im.resize((N * z, N * z), Image.NEAREST)
+
+    names = list(all_frames)
+    cell = N * z + 6
+    for s0 in range(0, len(names), per_sheet):
+        part = names[s0:s0 + per_sheet]
+        sheet = Image.new("RGB", (110 + 14 * cell, len(part) * cell), bg)
+        dr = ImageDraw.Draw(sheet)
+        for r, name in enumerate(part):
+            seen, uniq = set(), []
+            for f, px in enumerate(all_frames[name]):
+                key = repr(px)
+                if key not in seen:
+                    seen.add(key)
+                    uniq.append((f, px))
+            dr.text((4, r * cell + 4), name[:16], fill=(40, 30, 30))
+            dr.text((4, r * cell + 18), "%d kinds" % len(uniq), fill=(120, 90, 90))
+            step = max(1, (len(uniq) + 13) // 14)
+            for c, (f, px) in enumerate(uniq[::step][:14]):
+                sheet.paste(to_img(px), (110 + c * cell, r * cell + 3))
+                dr.text((110 + c * cell, r * cell + N * z - 8), str(f), fill=(120, 90, 90))
+        sheet.save(os.path.join(out_dir, "anim_%02d.png" % (s0 // per_sheet)))
+    cols = 12
+    rows_n = (len(names) + cols - 1) // cols
+    gif = []
+    for f in range(FRAMES):
+        im = Image.new("RGB", (cols * cell, rows_n * cell), bg)
+        for i, name in enumerate(names):
+            im.paste(to_img(all_frames[name][f]), ((i % cols) * cell + 3, (i // cols) * cell + 3))
+        gif.append(im.convert("P", palette=Image.ADAPTIVE, colors=255))
+    gif[0].save(os.path.join(out_dir, "anim_all.gif"), save_all=True, append_images=gif[1:], duration=1000 // FPS, loop=0)
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    args = sys.argv[1:]
+    if args and args[0] == "--ops":
+        for name in (args[1:] or list(GA.ART)):
+            print_ops(name)
+        return
+    build()
+    out_dir = os.path.join(here, "..", "art", "anim")
+    os.makedirs(out_dir, exist_ok=True)
+    sheet_dir = None
+    if "--sheet" in args:
+        sheet_dir = args[args.index("--sheet") + 1]
+        args = [a for a in args if a not in ("--sheet", sheet_dir)]
+    names = args or [n for n in GA.ART if n != "placeholder"]
+    all_frames = {}
+    notes = []
+    for name in names:
+        frames, fixed = make(name)
+        all_frames[name] = frames
+        kinds = len({repr(fr) for fr in frames})
+        if kinds < 4 or name not in ANIMS:
+            notes.append("%s：%d 種畫面%s" % (name, kinds, "" if name in ANIMS else "（沒有動作表，用預設）"))
+        GA.write_png(os.path.join(out_dir, name + ".png"), COLS * N, (FRAMES // COLS) * N, sheet_rows(frames))
+    print("wrote %d animations (%d frames each, %d fps)" % (len(names), FRAMES, FPS))
+    for line in notes:
+        print("  注意 " + line)
+    if sheet_dir:
+        write_preview(sheet_dir, all_frames)
+
+
+def detach(ops):
+    """這些形狀雖然整個畫在別的形狀上，但不要跟著它動（畫在火焰、光環前面的本體）。"""
+    return {"k": "detach", "ops": ops}
+
+
+# ============================================================ 每張圖的動作表
+# 編號用 `python tools/gen_anim.py --ops 名字` 查。沒列在這裡的圖用預設動作：有眼睛的會呼吸、眨眼；沒有的會漂浮、掃光。
+
+def build():
+    a = anim
+    UP8 = rep((0, 0), 4) + rep((0, -1), 4)            # 每 8 格：停 4 格、抬 4 格
+    UP16 = rep((0, 0), 8) + rep((0, -1), 8)
+    FLAP = rep(0, 14) + [25, 25, 0, 0, 25, 25] + rep(0, 12)
+    NFLAP = [-d for d in FLAP]
+    RISE = [(0, 0), (0, 0), (0, 0), (0, -1), (0, -1), (0, -1), (0, -2), (0, -2)]
+    TOSS = [(0, 0), (0, 0), (0, -1), (0, -2), (0, -3), (0, -3), (0, -2), (0, -1)]
+    ev = frames_where
+
+    # ---- 共用卡
+    a("pearl", breathe(24, wide=True), blink([2, 3]), fx("glint", at=8, span=8))
+    a("lil", breathe(21), blink(), fx("steam", x=16, y=11, n=2, gap=6))
+    a("coin", bob(), fx("glint", at=4), fx("sparkle", pts=[(15, 12, 14), (11, 7, 26)], small=True))
+    a("cat", breathe(24), blink(), wag([0], (22, 27), deg=14, period=16),
+      wag([3], (21, 10), poses=rep(0, 26) + [-14, -14, 0, 0, 0, 0]))
+    a("oyster", breathe(23), blink(), move([0], rep((0, 0), 24) + rep((0, -1), 5) + rep((0, 0), 3)))
+    a("fish", bob(period=16), wag([0], (21, 16), deg=14, period=8), wag([8], (14, 18), deg=12, period=8, phase=2),
+      blink([4], hide=[5]), fx("bubble", rect=(0, 3, 2, 14), n=2, period=16, life=10))
+    a("egg", breathe(24, still=[0, 1], lag=[7]), blink(), fx("sparkle", pts=[(27, 3, 10)], small=True, c="W"))
+    a("corn", breathe(26), blink(), wave([23], 21), sway([0, 1], 30, k=0.08, period=16))
+    a("bomb", breathe(25), blink(), show([3], ev(lambda f: f % 4 < 2)), show([2], ev(lambda f: f % 2 == 0)),
+      fx("ember", rect=(21, 0, 26, 3), n=2, seed=3),
+      move(None, rep((0, 0), 26) + [(1, 0), (-1, 0), (1, 0), (-1, 0), (0, 0), (0, 0)]))
+    a("dumpling", breathe(16, ops=[0, 1]), breathe(25, ops=[6, 7], phase=8), blink([3], at=(10, 11)), blink([9], at=(25, 26)),
+      fx("steam", x=10, y=6, n=1), fx("steam", x=25, y=15, n=1, phase=8))
+    a("sausage", breathe(23, still=[0]), blink(), fx("glint", at=8, span=8),
+      fx("sparkle", pts=[(8, 6, 4), (24, 18, 20)], small=True, c="W"))
+    a("teppan", breathe(24, ops=[3, 4], lag=[3]), blink(), flame([0]), fx("ember", rect=(3, 10, 9, 18), n=3),
+      wag([9, 10], (27, 27), deg=5, period=16))
+    a("stick", bob(period=16), wave([6], 21), show([7], ev(lambda f: f not in (21, 22))), fx("glint", at=6, span=8))
+    a("mochi", breathe(21, wide=True, lag=[0, 1]), hop(24, 21, h=1))
+    a("ring", move([6], UP16), move([4], UP16, phase=-2), move([2], UP16, phase=-4), blink())
+    a("guard", breathe(24, ops=[1, 2, 4], lag=[2, 4]), blink(), fx("sparkle", pts=[(15, 7, 12)], small=True))
+    a("omelet", breathe(25, wide=True), blink(), fx("steam", x=16, y=6, n=2, gap=10))
+    a("steak", breathe(25), blink([8, 9], hide=[10]), move([13], rep((0, 0), 4) + rep((0, 1), 4)),
+      fx("steam", x=14, y=5, n=2, gap=8))
+    a("bao", breathe(22, lag=[6]), blink(), fx("steam", x=16, y=3, n=2, gap=12))
+    a("dragon", move(None, rep((0, 0), 4) + rep((1, -1), 4) + rep((0, 0), 4) + rep((-1, -1), 4)),
+      blink([5, 6], hide=[7, 8], at=(26, 27)), move([3, 4], rep((0, 0), 12) + rep((0, -1), 4) + rep((0, 0), 16)),
+      move([7, 8], rep((0, 0), 4) + rep((1, 0), 6) + rep((0, 0), 6) + rep((-1, 0), 6) + rep((0, 0), 10)),
+      move([12], rep((0, 0), 4) + rep((0, 1), 4)))
+    a("bigger", pulse([2], 15, 19, rep((1, 1), 6) + rep((1.06, 1.08), 2) + rep((1.12, 1.16), 6) + rep((1.06, 1.08), 2)),
+      bob([8, 9], period=8), fx("steam", x=14, y=4, n=2, gap=6))
+    a("sample", wave([7], 7), wave([8], 16, phase=2), wave([9], 25, phase=4, sign=-1),
+      move([1, 4, 7], rep((0, 0), 10) + rep((0, -1), 3) + rep((0, 0), 19)),
+      move([2, 5, 8], rep((0, 0), 16) + rep((0, -1), 3) + rep((0, 0), 13)),
+      move([3, 6, 9], rep((0, 0), 22) + rep((0, -1), 3) + rep((0, 0), 7)),
+      fx("sparkle", pts=[(29, 14, 4), (2, 14, 20)], small=True))
+    a("sale", move([0, 1, 2, 3], rep((0, 0), 2) + rep((-1, 0), 2) + rep((0, 0), 4)),
+      move([5, 6, 7], [(0, 0), (0, 0), (1, 0), (1, 0), (2, 0), (2, 0), (0, 0), (0, 0)]),
+      show([5, 6, 7], ev(lambda f: f % 8 < 6)))
+    a("takeout", bob(), fx("steam", x=16, y=9, n=2, gap=8), fx("sparkle", pts=[(27, 9, 12)], small=True))
+    a("pepper", wag([0, 1, 2], (16, 29), poses=rep(0, 16) + [-10, -10, 10, 10, -10, -10, 10, 10] + rep(0, 8)),
+      show([6], ev(lambda f: 16 <= f < 28)),
+      move([6], rep((0, 0), 18) + [(0, 1), (0, 1), (0, 1), (0, 2), (0, 2), (0, 2), (0, 3), (0, 3), (0, 4), (0, 4)] + rep((0, 0), 4)),
+      fx("glint", at=2, span=7))
+    a("apprentice", breathe(27, lag=[3, 4]), blink(at=(26, 27)), wag([0], (8, 19), poses=FLAP), wag([1], (23, 19), poses=NFLAP),
+      hop(14, 27))
+    a("cutlet", fx("steam", x=10, y=6, n=2, gap=6), pulse([5], 21, 11, rep((1, 1), 8) + rep((1.15, 1.1), 8)),
+      move([6, 7], rep((0, 0), 8) + rep((0, 1), 8)),
+      fx("drop", x=21, y=22, c="yellow1", period=16, life=6, rise=-6, t0=10), fx("glint", at=20, span=8))
+    a("chili", breathe(27, lag=[3]), blink(), flame([0], seed=1), fx("ember", rect=(22, 4, 30, 12), n=3),
+      fx("sparkle", pts=[(12, 2, 8)], small=True))
+    a("fryer", flame([0]),
+      pulse([0], 16, 19, [(1, 1), (1.05, 1.06), (1.1, 1.12), (1.05, 1.06), (1, 1), (0.94, 0.92), (0.94, 0.92), (1, 1)]),
+      fx("ember", rect=(4, 0, 28, 6), n=5),
+      move([2, 3, 4, 5], rep((0, 0), 2) + rep((1, 0), 2) + rep((0, 0), 2) + rep((-1, 0), 2)))
+    a("shaker", move([0, 1, 2], [(-1, 0), (-1, 0), (1, 0), (1, 0)] * 4 + rep((0, 0), 4) + rep((0, -1), 6) + rep((0, 0), 6)),
+      show([8, 9, 10, 11], ev(lambda f: f < 16 and f % 4 < 3)), blink(at=(27, 28)))
+    HOPP = [(0, 0), (0, 0), (0, -1), (0, -2), (0, -3), (0, -2), (0, -1), (0, 0)]
+    a("army", detach([3, 4, 5, 6, 7, 8]), bob([0, 1, 2], period=16), wag([2], (18, 13), deg=9, period=16),
+      *[move([3 + i], HOPP, phase=(0, 5, 2, 7, 3, 6)[i]) for i in range(6)],
+      fx("glint", rect=(8, 11, 23, 28), at=6, span=6, period=16),
+      fx("bubble", rect=(10, 14, 21, 21), n=2, c="milk2", a=255, period=16, life=8))
+    a("sugar", bob(), wag([3], (16, 15), poses=rep(0, 4) + rep(90, 4) + rep(180, 4) + rep(270, 4)),
+      show([5], ev(lambda f: f % 16 < 10)), show([6], ev(lambda f: (f + 8) % 16 < 10)), fx("glint", at=20, span=8))
+    a("bouncer", breathe(23), fx("glint", rect=(7, 12, 24, 16), at=4, span=6, period=16))
+    a("giant", breathe(21, period=32, up=14), blink([5], hide=[6], at=(8, 9)),
+      fx("drop", x=6, y=24, c="sugar1", period=32, life=8, rise=-5, t0=18))
+    a("grandkid", breathe(26, period=8), blink([2, 3], hide=[4], at=(13, 14)), move([6], UP8, phase=2), hop(20, 26))
+    a("douhua", pulse([4], 15, 8, rep((1, 1), 3) + [(1.2, 1.2), (1, 1), (1.2, 1.2)] + rep((1, 1), 2)),
+      fx("heart", x=24, y=9, period=16, life=10, rise=6, t0=4), fx("heart", x=4, y=11, period=16, life=10, rise=6, t0=12))
+    DOT = rep((0, 0), 2) + rep((0, -2), 2) + rep((0, -1), 1) + rep((0, 0), 11)
+    a("nag", bob([0, 1], period=16), move([2], DOT), move([3], DOT, phase=-2), move([4], DOT, phase=-4),
+      show([5], ev(lambda f: f % 8 < 5)))
+    a("ginger", breathe(26, lag=[4, 9]), blink(), sway([4], 4, k=0.5, period=16),
+      fx("glint", rect=(20, 18, 29, 29), at=10, span=6))
+    a("cane", wag([0, 1], (6, 27), poses=rep(0, 12) + rep(-16, 4) + [12, 12, 6, 6] + rep(0, 12)),
+      show([2, 3, 4], [16, 17, 18, 19, 20]), show([5], [16, 17, 18, 19, 20, 21]),
+      pulse([5], 26, 26, rep((1, 1), 16) + [(0.6, 0.6), (1, 1), (1.3, 1.3), (1.3, 1.3), (1, 1), (1, 1)] + rep((1, 1), 10)))
+    a("stinky", breathe(26, still=[0, 1, 2, 3, 4]), blink(), move([0], RISE), move([1], RISE, phase=3), move([2], RISE, phase=5),
+      sway([0, 1, 2], 8, k=0.25, period=8))
+    a("eggcake", breathe(26, lag=[2]), blink(at=(26, 27)), wag([0], (7, 18), poses=FLAP), wag([1], (24, 18), poses=NFLAP),
+      hop(14, 26), fx("steam", x=6, y=9, n=1), fx("steam", x=26, y=9, n=1, phase=8))
+    a("ramune", breathe(27, ops=[3, 4, 5]), blink(),
+      move([0, 2], rep((0, 0), 6) + [(1, -1), (1, -1), (2, -2), (2, -2), (2, -2), (1, -1), (1, -1)] + rep((0, 0), 3)),
+      fx("bubble", rect=(10, 14, 19, 23), n=3, a=220, period=16, life=10))
+    J1 = [(0, 0), (0, 0), (1, 0), (1, 0), (0, -1), (0, -1), (-1, 0), (-1, 0)]
+    a("lottery", move([5], J1), move([6], J1, phase=2), move([7], J1, phase=5), move([8], J1, phase=3), move([9], J1, phase=6),
+      move([10], J1, phase=1), wag([0, 1], (27, 17), poses=rep(0, 20) + [20, 20, 40, 40, 20, 20] + rep(0, 6)),
+      fx("sparkle", pts=[(28, 8, 26)], small=True))
+    a("squid", breathe(19, still=[0, 1, 2, 3, 4]), sway([1, 2], 18, k=0.14, period=16, down=True),
+      sway([3, 4], 18, k=0.14, period=16, phase=8, down=True), blink([11], hide=[12]),
+      fx("steam", x=4, y=8, n=1), fx("steam", x=28, y=8, n=1, phase=8))
+    a("elder", breathe(18, period=32, up=14, still=[0, 1, 2, 3, 4, 7]), sway([7], 21, k=0.1, period=16, down=True),
+      move([0], RISE), move([1], RISE, phase=3), move([2], RISE, phase=5), sway([0, 1, 2], 6, k=0.25, period=8),
+      fx("sparkle", pts=[(27, 6, 4), (27, 6, 20)], small=True, c="green2"),
+      move([8, 9], rep((0, 0), 26) + rep((0, -1), 4) + rep((0, 0), 2)))
+    a("fortune", breathe(21, lag=[1, 2, 3, 4]), blink(),
+      move([1, 2], [(0, 0), (0, 0), (0, 1), (0, 1), (0, 0), (0, 0), (0, -1), (0, -1)]),
+      fx("glint", rect=(8, 23, 23, 29), at=6, span=6, period=16),
+      fx("sparkle", pts=[(8, 23, 12), (23, 25, 28), (15, 4, 20)], small=True))
+    BURST = [(0.3, 0.3)] * 2 + [(0.6, 0.6)] * 2 + [(0.85, 0.85)] * 2 + [(1, 1)] * 6 + [(1.12, 1.12)] * 2 + [(1, 1)] * 2
+    a("fireworks", pulse([(1, 9)], 13, 12, BURST), show([(1, 9)], ev(lambda f: f % 16 < 14)),
+      pulse([(10, 16)], 24, 23, BURST, phase=8), show([(10, 16)], ev(lambda f: (f + 8) % 16 < 14)),
+      show([17], ev(lambda f: f % 8 < 5)),
+      fx("sparkle", pts=[(26, 5, 3), (4, 24, 11), (28, 9, 19), (20, 30, 27)], small=True, c="pink1"))
+    a("nugget", move([0, 1, 2], UP16), move([5], UP16, phase=5), move([8], UP16, phase=11), wave([1], 22),
+      blink([3], at=(12, 13)), blink([6], at=(22, 23)), blink([9], at=(28, 29)))
+    TW = [(1, 1)] * 5 + [(0.6, 0.6)] * 2 + [(0.3, 0.3)]
+    a("sparks", *[pulse([3 + i], (6, 14, 22, 27, 10, 18)[i], (12, 5, 10, 15, 15, 14)[i], TW, phase=i * 3) for i in range(6)],
+      move([2], rep((0, 0), 8) + [(0, -1)] * 3 + [(0, -2)] * 2 + [(0, -1)] * 3), show([9], ev(lambda f: f % 4 < 2)))
+    a("master", breathe(24, ops=[2, 3, 4], lag=[4]), blink(), wave([4], 23), sway([13], 21, k=0.08, period=16, down=True))
+    a("inferno", detach([4]), flame([0]), flame([1], seed=3, phase=3), breathe(28, ops=[2, 3, 4]),
+      blink([6, 7], hide=[8], at=(18, 19)), fx("ember", rect=(3, 0, 28, 8), n=5))
+    a("coconut", breathe(25, wide=True, lag=[0, 1]), blink(), show([9], ev(lambda f: f % 8 < 5)),
+      fx("sparkle", pts=[(4, 6, 4), (27, 27, 16)], small=True, c="teal2"))
+    a("robot", move([0, 1, 7], UP16), blink([9, 10], at=(10, 11)), wag([2], (9, 20), deg=10, period=16),
+      wag([3], (22, 20), deg=-10, period=16), fx("sparkle", pts=[(15, 1, 2), (15, 1, 18)], small=True, c="red2"),
+      fx("bubble", rect=(13, 21, 17, 24), n=1, c="cream2", period=8, life=6))
+    a("general", breathe(25, lag=[2, 3]), blink([5, 6]), sway([2], 7, k=0.25, period=8),
+      fx("glint", rect=(6, 5, 26, 13), at=4, span=6))
+    ARC = [(0, 0), (0, 0), (0, -1), (0, -1), (0, -2), (0, -2), (0, -1), (0, -1)]
+    a("flood", move([2], ARC), move([4], ARC, phase=3), move([6], ARC, phase=5),
+      move([1], rep((0, 0), 4) + rep((1, 0), 4) + rep((0, 0), 4) + rep((-1, 0), 4)),
+      move([8], UP8), move([10], UP8, phase=4), move([12], UP8, phase=2), bob([0], period=16))
+    a("redbean", breathe(18, ops=[4, 3], lag=[3]), blink(), fx("sparkle", pts=[(25, 8, 6), (3, 10, 22)], small=True, c="ice2"))
+    a("jelly", bob(), fx("glint", rect=(8, 6, 23, 25), at=4, span=7, period=16), show([5], ev(lambda f: f % 8 < 5)),
+      fx("sparkle", pts=[(3, 4, 2), (28, 22, 14), (27, 4, 24)], small=True, c="teal2"))
+    a("protector", breathe(22, still=[0, 1], lag=[15]), blink([4, 5], at=(18, 19)),
+      fx("glint", rect=(1, 16, 10, 29), at=6, span=6), fx("sparkle", pts=[(27, 3, 24)], small=True, c="W"))
+    a("sage", detach([5, 10]), pulse([0], 15, 11, rep((1, 1), 8) + rep((1.07, 1.07), 8)),
+      breathe(17, ops=[5], period=32, up=14), sway([10], 19, k=0.1, period=16, down=True),
+      fx("sparkle", pts=[(3, 4, 2), (28, 5, 12), (2, 16, 20), (29, 15, 28)], small=True))
+
+    # ---- 攤販與攤販能力
+    a("hero_chicken", breathe(25, ops=[1, 2, 3, 4]), blink([8]),
+      move([10], rep((0, 0), 26) + [(0, -1), (0, -1), (0, 0), (0, -1), (0, -1), (0, 0)]),
+      move([6, 7], rep((0, 0), 10) + rep((0, -1), 5) + rep((0, 0), 17)))
+    a("hero_boba", breathe(26, lag=[5]), blink(), fx("sparkle", pts=[(10, 2, 6), (21, 3, 22), (16, 5, 14)], small=True),
+      fx("glint", rect=(8, 1, 23, 9), at=26, span=5))
+    a("hero_tofu", breathe(25, ops=[0, 1, 3], lag=[0]), blink([9]), fx("glint", rect=(9, 14, 22, 19), at=8, span=5))
+    a("hero_ice", breathe(25, lag=[0, 1]), blink(), fx("sparkle", pts=[(19, 6, 6), (19, 6, 22)], small=True, c="ice2"))
+    a("hero_goldfish", breathe(25, ops=[1, 2, 3, 4, 5]), wave([5], 24), blink([8]),
+      move([14], [(0, 0), (0, 0), (0, -1), (0, -1)]),
+      move([10], rep((0, 0), 24) + [(0, -1), (0, -1), (0, 0), (0, -1), (0, -1), (0, 0), (0, 0), (0, 0)]),
+      move([13, 14], rep((0, 0), 8) + rep((1, 0), 8)))
+    a("hero_wok", breathe(25, ops=[1, 2, 3, 4, 5]), wave([5], 24), blink(), fx("glint", rect=(13, 26, 18, 28), at=10, span=4))
+    a("power_oil", pulse([0], 15, 26, rep((1, 1), 4) + rep((1.08, 0.93), 4) + rep((1, 1), 4) + rep((0.93, 1.07), 4)),
+      move([2], UP8), move([3], UP8, phase=3), move([4], UP8, phase=5), move([5], UP8, phase=1),
+      fx("glint", rect=(9, 3, 22, 26), at=2, span=6, period=16))
+    ST = [(0, 0), (0, 0), (0, -1), (0, -1), (0, -2), (0, -2), (0, -3), (0, -3)]
+    a("power_bowl", move([5], ST), move([6], ST, phase=3), move([7], ST, phase=6), sway([5, 6, 7], 12, k=0.2, period=8),
+      bob([0], period=16))
+    a("power_ice", bob(period=16), pulse([6], 15, 15, rep((1, 1), 10) + rep((1.4, 1.4), 2) + rep((1, 1), 2) + rep((1.4, 1.4), 2)),
+      fx("glint", at=4, span=8, period=16), fx("snow", rect=(1, 1, 30, 30), n=5),
+      fx("sparkle", pts=[(5, 5, 4), (27, 26, 20), (26, 5, 12), (4, 26, 28)], small=True, c="W"))
+    a("power_net", wag([0, 1], (27, 29), deg=5, period=16), bob([3], period=8),
+      fx("glint", rect=(4, 4, 21, 21), at=6, span=6, period=16))
+    a("power_lid", move(None, rep((0, 0), 18) + [(0, -1), (0, 0), (0, -1), (0, 0), (0, -2), (0, -2), (0, -1), (0, 0)] + rep((0, 0), 6)),
+      fx("glint", rect=(3, 8, 29, 22), at=4, span=7), fx("steam", x=3, y=24, n=1, life=8, rise=5, phase=4),
+      fx("steam", x=29, y=24, n=1, life=8, rise=5))
+
+    # ---- 自訂卡
+    a("c_mxeovnktiv", breathe(24, lag=[2, 3]), blink(), wag([0], (21, 26), deg=16, period=4),
+      move([11], [(0, 0), (0, 0), (0, 1), (0, 1)]))
+    a("c_mxeorpcd79", breathe(22, ops=[1, 2, 3]), fx("glint", rect=(7, 11, 24, 15), at=6, span=6, period=16),
+      wag([14], (15, 27), deg=14, period=16), fx("sparkle", pts=[(16, 29, 12)], small=True),
+      wag([2], (22, 10), poses=rep(0, 24) + [12, 12, 0, 0, 12, 12, 0, 0]))
+    a("c_mxeozav4gu", pulse([3], 21, 9, rep((1, 1), 10) + rep((1.1, 1.1), 2) + rep((1, 1), 2) + rep((1.1, 1.1), 2)),
+      fx("steam", x=7, y=9, n=2, gap=6), move([5, 6], rep((0, 0), 4) + rep((1, 0), 4) + rep((0, 0), 4) + rep((-1, 0), 4)))
+    a("c_mxep1xewm3", move([0, 1, 2], UP8), move([6, 7, 8], UP8, phase=4), breathe(27, ops=[12, 13, 14]),
+      blink([4], at=(9, 10)), blink([10], at=(13, 14)), blink([18], at=(21, 22)),
+      show([20], ev(lambda f: f % 16 < 10)), show([21], ev(lambda f: (f + 8) % 16 < 10)), show([22, 23], ev(lambda f: f % 4 < 2)))
+    a("c_mxep4oyb55", breathe(19, ops=[2, 3]), blink([9, 10], hide=[11]),
+      fx("sparkle", pts=[(4, 5, 4), (28, 8, 18)], small=True, c="ice2"))
+    a("c_mxepeipe8l", breathe(27, lag=[13, 14, 16, 17]), wag([16, 17], (24, 6), deg=16, period=16),
+      fx("glint", rect=(7, 13, 24, 18), at=4, span=5, period=16), pulse([3], 15, 22, rep((1, 1), 4) + rep((1, 0.6), 2) + rep((1, 1), 2)))
+    a("c_mxepg7t81m", move([6, 7, 8], rep((0, 0), 12) + rep((0, -2), 4) + rep((0, 3), 2) + rep((0, 2), 2) + rep((0, 0), 12)),
+      move([0], rep((0, 0), 16) + rep((-1, 0), 6) + rep((0, 0), 10)), move([2], rep((0, 0), 16) + rep((1, 0), 6) + rep((0, 0), 10)),
+      fx("glint", rect=(11, 0, 28, 12), at=4, span=6))
+    FALL = [(0, d) for d in (0, 0, 1, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20)]
+    a("c_mxephc39lk", move([0], FALL), move([1], FALL, phase=5), move([2], FALL, phase=9), move([3], FALL, phase=13),
+      move([4], FALL, phase=3), move([5], FALL, phase=11), bob([16], period=8))
+    a("c_mxepisx6sc", breathe(27, period=32, up=14, ops=[4, 5]), sway([0, 2], 17, k=0.17, period=16),
+      sway([1, 3], 17, k=0.17, period=16, phase=8), wave([11], 11), show([10], ev(lambda f: f % 16 < 11)), blink([7]))
+    FOLD = rep((1, 1), 4) + rep((0.7, 1), 2) + rep((0.45, 1), 2)
+    a("c_mxepjzpi7m", breathe(28, ops=[4, 5, 6]), pulse([0], 6, 14, FOLD), pulse([1], 25, 14, FOLD),
+      wag([2, 3], (28, 25), deg=14, period=8), blink([9, 10], hide=[11], at=(12, 13)))
+    a("c_mxepsgca5r", breathe(26), sway([0], 10, k=0.15, period=16),
+      pulse([11], 16, 20, rep((1, 1), 12) + rep((1, 0.55), 2) + rep((1, 1), 2)), blink([7, 8], hide=[9, 10], at=(6, 7)))
+    FLUT = [(1, 1), (1, 1), (0.6, 1), (0.6, 1)]
+    a("c_mxepuezrb1", bob(period=16), pulse([0, 2], 10, 16, FLUT), pulse([1, 3], 21, 16, FLUT), blink([10, 11]),
+      sway([8, 9], 6, k=0.2, period=16), show([16], ev(lambda f: f % 8 < 5)),
+      show([14], ev(lambda f: f % 16 < 10)), show([15], ev(lambda f: (f + 8) % 16 < 10)))
+    LEG = [(0, 0), (0, 0), (0, -1), (0, -1)]
+    a("c_mxepwetuuo", move([2, 5, 6], LEG), move([3, 4, 7], LEG, phase=2), sway([8, 9], 9, k=0.2, period=8),
+      sway([10, 11], 9, k=0.2, period=8, phase=4), blink([17, 18], at=(18, 19)),
+      fx("sparkle", pts=[(12, 2, 8), (19, 2, 24)], small=True), bob([16, 23, 8, 9, 10, 11], period=16))
+    a("c_mxg2dwsbdp", breathe(24, ops=[0, 1, 2, 4, 7]), blink(), move([13, 17, 20], UP16, phase=3), fx("steam", x=26, y=7, n=1))
+    a("c_mxg2ipzhmn", move([2, 3], [(0, 0), (0, 0), (1, 0), (0, 0), (-1, 0), (0, 0), (0, 0), (0, 0)]), move([12, 13], UP8),
+      blink([6, 7], hide=[8], at=(26, 27)), move([11], [(0, d) for d in (0, 0, 0, 1, 1, 2, 3, 4)] + rep((0, 0), 8)),
+      show([11], ev(lambda f: f % 16 < 8)), pulse([10], 12, 17, rep((1, 1), 4) + rep((1.3, 1.3), 4)))
+    a("c_mxg2n7qfb1", breathe(27, ops=[9], wide=True), sway([3], 31, k=0.035, period=16), blink([13, 14], at=(9, 10)),
+      blink([6], at=(22, 23)), move([0], UP8), move([1], UP8, phase=4))
+
+    # ---- 剉冰小妹
+    a("snowball", bob([3], period=8), move([0, 1, 2], [(0, 0), (-1, 0), (-2, 0), (-1, 0)]),
+      show([0, 2], ev(lambda f: f % 4 != 3)), show([6], ev(lambda f: f % 16 < 10)), show([7], ev(lambda f: (f + 8) % 16 < 10)))
+    a("slushie", breathe(27, lag=[0]), blink(), fx("sparkle", pts=[(5, 6, 4), (27, 9, 18)], small=True, c="ice2"),
+      fx("drop", x=9, y=22, c="ice2", period=32, life=10, rise=-6, t0=6))
+    a("shatter", move([6, 7], rep((0, 0), 10) + rep((2, -3), 4) + rep((-1, 1), 2) + rep((0, 0), 16)), show([8], [16, 17, 18, 19]),
+      move([0], rep((0, 0), 16) + [(0, 1), (0, 1), (0, 0), (0, 0)] + rep((0, 0), 12)),
+      show([3, 4, 5], ev(lambda f: f >= 16 or f < 6)), fx("sparkle", pts=[(7, 11, 16), (25, 12, 17)], small=True, c="ice2"),
+      fx("glint", rect=(4, 14, 27, 30), at=24, span=6))
+    a("popsicle", breathe(23, still=[0], lag=[6]), blink(), move([8], [(0, d) for d in (0, 0, 0, 0, 1, 1, 2, 3)] + rep((0, 0), 8)),
+      show([8], ev(lambda f: f % 16 < 8)), fx("glint", rect=(1, 14, 10, 26), at=12, span=5))
+    SL = [(0, 0), (1, 0), (2, 0), (3, 0), (2, 0), (1, 0), (0, 0), (-1, 0)]
+    a("coldwave", bob([0], period=16), move([3], SL), move([4], SL, phase=3), move([5], SL, phase=6),
+      pulse([2], 15, 12, rep((1, 1), 4) + rep((1.4, 1.4), 4)), show([6], ev(lambda f: f % 16 < 10)),
+      show([7], ev(lambda f: (f + 5) % 16 < 10)), show([8], ev(lambda f: (f + 10) % 16 < 10)), fx("snow", rect=(2, 15, 29, 31), n=4))
+    a("mangoice", breathe(20, ops=[3, 4, 5, 6], lag=[4, 5, 6]), blink(), fx("sparkle", pts=[(23, 4, 6), (4, 5, 20)], small=True))
+    a("icemachine", move([0], [(0, 0), (1, 0), (0, 0), (-1, 0)]), wag([3, 5], (26, 11), poses=[0, 0, -25, -25, 0, 0, 25, 25]),
+      blink(), show([10], ev(lambda f: f % 2 == 0)), fx("snow", rect=(12, 22, 18, 25), n=3))
+    a("snowgiant", breathe(27, lag=[0, 1]), blink([4, 5]), move([0], UP16), move([1], UP16, phase=8),
+      fx("steam", x=24, y=22, n=1, life=16, rise=5), fx("snow", rect=(0, 0, 31, 8), n=3))
+    a("icelord", breathe(22, lag=[1]), blink([14, 15]),
+      *[move([6 + i], rep((0, 0), 12) + rep((0, -1), 4), phase=-i * 2) for i in range(8)],
+      fx("sparkle", pts=[(12, 2, 4), (20, 2, 20)], small=True), fx("glint", rect=(10, 1, 22, 9), at=12, span=5))
+
+    # ---- 撈金魚老闆
+    a("scoopkid", breathe(26, still=[0, 1]), blink(), wag([0, 1], (27, 30), deg=6, period=16), hop(26, 26))
+    a("papernet", bob(period=16), wag([3], (21, 13), deg=22, period=4), move([4], UP8), fx("glint", rect=(10, 5, 25, 20), at=8, span=6),
+      fx("drop", x=28, y=28, c="ice2", period=16, life=5, rise=-3, t0=2))
+    a("bigscoop", move([3], UP16), move([5], UP16, phase=8),
+      move([7], rep((0, 0), 4) + rep((1, 0), 4) + rep((0, 0), 4) + rep((-1, 0), 4)),
+      fx("bubble", rect=(8, 3, 23, 8), n=3, c="ice2", period=16, life=6))
+    a("blackfish", bob(period=16), wag([0], (21, 17), deg=12, period=8), wag([10], (14, 24), deg=12, period=8, phase=2),
+      blink([4], hide=[5]), move([5], rep((0, 0), 4) + rep((1, 0), 6) + rep((0, 0), 6)),
+      fx("bubble", rect=(0, 6, 1, 17), n=2, period=16, life=10))
+    a("sweepnet", move([4], UP8), move([6], UP8, phase=4),
+      move([0, 1, 8], rep((0, 0), 24) + [(1, 0), (-1, 0), (1, 0), (-1, 0)] + rep((0, 0), 4)), fx("glint", at=4, span=8))
+    BD = rep((0, 0), 4) + rep((1, 0), 4)
+    a("abacus", bob([0, 1, 2], period=16), wag([0], (21, 12), deg=12, period=8),
+      fx("glint", rect=(5, 8, 10, 13), at=4, span=4, period=16),
+      move([12], BD), move([16], BD, phase=2), move([15], BD, phase=5), move([19], BD, phase=7))
+    a("dragoneye", bob(period=16), wag([0], (11, 22), deg=10, period=8), wag([1], (20, 22), deg=-10, period=8),
+      blink([7, 8], hide=[9], at=(29, 30)),
+      move([9], rep((0, 0), 8) + rep((1, 0), 4) + rep((0, 0), 8) + rep((-1, 0), 4) + rep((0, 0), 8)),
+      sway([2], 8, k=0.25, period=16), fx("bubble", rect=(27, 1, 30, 8), n=2, period=16, life=8))
+    a("champion", bob(still=[0, 1]), fx("glint", rect=(3, 8, 27, 29), at=4, span=7, period=16),
+      fx("sparkle", pts=[(3, 4, 2), (26, 22, 12), (5, 21, 22)], small=True), show([12], []))
+    a("koi", bob(period=16, lag=[5]), wag([0], (23, 22), deg=12, period=8),
+      fx("glint", rect=(4, 12, 25, 27), at=6, span=7, period=16), blink([7], hide=[8]),
+      fx("sparkle", pts=[(6, 6, 14), (14, 6, 30)], small=True), fx("bubble", rect=(0, 10, 2, 20), n=2, period=16, life=10))
+
+    # ---- 熱炒大哥
+    a("friedrice", breathe(20, ops=[1]), blink(), fx("steam", x=18, y=8, n=2, gap=8), bob([8], period=16, phase=2),
+      fx("glint", rect=(1, 17, 10, 26), at=14, span=4))
+    a("highfire", flame([0]), move([2, 3, 4], rep((0, 0), 3) + rep((0, -1), 2) + rep((0, 0), 3)), move([5], TOSS),
+      move([6], TOSS, phase=2), move([7], TOSS, phase=5), show([8], ev(lambda f: f % 4 < 2)))
+    a("kungpao", breathe(26, still=[0, 1], lag=[4, 5, 10]), blink(), fx("glint", rect=(1, 15, 11, 26), at=8, span=5),
+      sway([4, 5], 11, k=0.12, period=16))
+    a("noodle", breathe(24, ops=[3, 0, 1]), blink(), fx("steam", x=9, y=8, n=2, gap=5), wag([0, 1], (22, 12), deg=6, period=16))
+    a("stirfry", detach([2, 3, 4, 5, 6]), wag([0], (15, 15), deg=7, period=8), wag([1], (15, 15), deg=-14, period=8),
+      move([2, 3], rep((0, 0), 2) + rep((0, -1), 2) + rep((0, 0), 4)), move([4], TOSS), move([5], TOSS, phase=4),
+      fx("ember", rect=(2, 2, 29, 10), n=4))
+    a("waitress", breathe(23, ops=[0, 1, 3]), blink(), sway([0], 9, k=0.15, period=16, down=True),
+      move([13, 14], [(0, 0), (1, 0), (0, 1), (-1, 0)]), bob([10], period=16, phase=4))
+    a("ironwok", move([0, 1], rep((0, 0), 10) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1)] + rep((0, 0), 16)),
+      blink([7, 8], hide=[9]), fx("steam", x=4, y=11, n=1, life=8, rise=5, phase=6), fx("steam", x=28, y=11, n=1, life=8, rise=5, phase=2),
+      fx("glint", rect=(6, 5, 26, 12), at=20, span=5))
+    a("bosslady", breathe(24, ops=[2, 3, 5], lag=[2]), blink(), wag([0, 1], (28, 30), deg=4, period=16), move([11], UP8),
+      fx("sparkle", pts=[(16, 2, 10)], small=True))
+    a("wokking", detach([5]), flame([0]), fx("ember", rect=(4, 0, 27, 7), n=5), blink([6, 7], hide=[8], at=(13, 14)),
+      move([2, 3, 4, 5], rep((0, 0), 6) + [(1, 0), (-1, 0)]))
+
+
+if __name__ == "__main__":
+    main()

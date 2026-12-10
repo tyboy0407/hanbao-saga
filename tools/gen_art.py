@@ -13,6 +13,13 @@ import struct
 import zlib
 
 N = 32
+CW = N   # 畫布的寬和高。卡面圖是 32x32；卡包封面等大圖先呼叫 set_canvas() 再畫
+CH = N
+
+
+def set_canvas(w, h):
+    global CW, CH
+    CW, CH = w, h
 K = (27, 22, 34, 255)       # 外框色
 W = (255, 255, 255, 255)
 
@@ -64,8 +71,8 @@ def spec_color(spec):
 
 def E(cx, cy, rx, ry):
     out = set()
-    for y in range(N):
-        for x in range(N):
+    for y in range(CH):
+        for x in range(CW):
             if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
                 out.add((x, y))
     return out
@@ -78,8 +85,8 @@ def R(x0, y0, x1, y1):
 def Pg(pts):
     out = set()
     n = len(pts)
-    for y in range(N):
-        for x in range(N):
+    for y in range(CH):
+        for x in range(CW):
             px, py = x + 0.5, y + 0.5
             inside = False
             for i in range(n):
@@ -104,8 +111,8 @@ def L(x0, y0, x1, y1, w=1):
             out.add((int(round(x0 + (x1 - x0) * i / steps)), int(round(y0 + (y1 - y0) * i / steps))))
         return out
     ax, ay, bx, by = x0 + 0.5, y0 + 0.5, x1 + 0.5, y1 + 0.5
-    for y in range(N):
-        for x in range(N):
+    for y in range(CH):
+        for x in range(CW):
             px, py = x + 0.5, y + 0.5
             vx, vy = bx - ax, by - ay
             t = max(0.0, min(1.0, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy)))
@@ -120,16 +127,17 @@ def Bm(x0, y0, rows):
 
 class Sprite:
     def __init__(self):
-        self.px = [[None] * N for _ in range(N)]
+        self.w, self.h = CW, CH
+        self.px = [[None] * CW for _ in range(CH)]
 
     def shape(self, mask, spec, o=True):
-        mask = {(x, y) for (x, y) in mask if 0 <= x < N and 0 <= y < N}
+        mask = {(x, y) for (x, y) in mask if 0 <= x < CW and 0 <= y < CH}
         if not mask:
             return
         if o:  # 蓋在別的形狀上時，畫出分隔線
             for (x, y) in mask:
                 for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-                    if 0 <= nx < N and 0 <= ny < N and (nx, ny) not in mask and self.px[ny][nx] is not None:
+                    if 0 <= nx < CW and 0 <= ny < CH and (nx, ny) not in mask and self.px[ny][nx] is not None:
                         self.px[ny][nx] = K
         ramp, flat = spec_color(spec)
         xs = [p[0] for p in mask]
@@ -163,7 +171,7 @@ class Sprite:
 
     def erase(self, mask):
         for (x, y) in mask:
-            if 0 <= x < N and 0 <= y < N:
+            if 0 <= x < CW and 0 <= y < CH:
                 self.px[y][x] = None
 
     def eyes(self, x1, x2, y, h=2, spec="K"):
@@ -171,11 +179,11 @@ class Sprite:
 
     def finish(self):
         edge = []
-        for y in range(N):
-            for x in range(N):
+        for y in range(CH):
+            for x in range(CW):
                 if self.px[y][x] is None:
                     for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-                        if 0 <= nx < N and 0 <= ny < N and self.px[ny][nx] is not None:
+                        if 0 <= nx < CW and 0 <= ny < CH and self.px[ny][nx] is not None:
                             edge.append((x, y))
                             break
         for (x, y) in edge:

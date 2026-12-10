@@ -1367,7 +1367,34 @@
 			"id": "base",
 			"name": "夜市基本包",
 			"desc": "夜市裡最常見的攤販和小吃。",
-			"color": "b3261e"
+			"color": "b3261e",
+			"cover": "lantern"
+		}
+	],
+	"covers": [
+		{
+			"id": "lantern",
+			"name": "憨燈籠"
+		},
+		{
+			"id": "stall",
+			"name": "小吃攤"
+		},
+		{
+			"id": "goldfish",
+			"name": "金魚池"
+		},
+		{
+			"id": "ice",
+			"name": "剉冰山"
+		},
+		{
+			"id": "wok",
+			"name": "快炒鍋"
+		},
+		{
+			"id": "firework",
+			"name": "夜空煙火"
 		}
 	],
 	"pack_cost": 500,

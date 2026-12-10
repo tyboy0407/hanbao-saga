@@ -408,7 +408,8 @@ function seriesView() {
   } else {
     html += `<div class="grid">
       <label class="f w2">系列名稱（最多 10 個字）<input type="text" maxlength="10" value="${esc(s.name)}" data-s="name"></label>
-      <label class="f">卡包顏色<input type="color" value="#${s.color}" data-s="color"></label><span></span>
+      <label class="f">卡包顏色<input type="color" value="#${s.color}" data-s="color"></label>
+      <label class="f">卡包封面<select data-s="cover">${opt("", "讓遊戲自己挑", s.cover || "")}${(B().covers || []).map((c) => opt(c.id, c.name, s.cover || "")).join("")}</select></label>
       <label class="f w4">一句話介紹（會顯示在夜市服務處，最多 ${S.limits.desc} 個字）<input type="text" maxlength="${S.limits.desc}" value="${esc(s.desc)}" data-s="desc"></label>
     </div>
     <div class="checks"><label><input type="checkbox" data-s="base_commons" ${s.base_commons ? "checked" : ""}>也放進「${esc(B().series[0].name)}」的普通卡

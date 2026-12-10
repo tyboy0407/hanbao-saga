@@ -32,6 +32,41 @@ const QUESTS := {
 	pack1 = {text = "開 1 包卡包", goal = 1, ev = "pack", coins = 80, crumbs = 5},
 	hard1 = {text = "打贏「困難」以上的電腦", goal = 1, ev = "win_hard", coins = 200, crumbs = 15},
 	hero = {text = "用「%s」贏 1 場", goal = 1, ev = "win_hero", coins = 150, crumbs = 10},
+	special1 = {text = "打贏 1 場「今日特別場」", goal = 1, ev = "win_special", coins = 150, crumbs = 10},
+	tour2 = {text = "在「夜市巡迴」過 2 攤", goal = 2, ev = "win_tour", coins = 180, crumbs = 12},
+}
+
+# ---- 今日特別場：每天換一條特別規則（雙方都適用），當天第一次打贏有加碼。規則的效果寫在 main.gd（搜尋 rule(）
+const SPECIAL_BONUS := {coins = 150, crumbs = 15}
+const RULES := {
+	rich = {name = "財神到", text = "雙方一開始就有 3 枚銅板，大牌更早上場。"},
+	crowd = {name = "人擠人", text = "每個回合開始時多抽一張牌。"},
+	spicy = {name = "加辣之夜", text = "所有手下上場時攻擊力 +1。"},
+	feast = {name = "吃到飽", text = "雙方攤販的生命都是 40。"},
+	rush = {name = "趕場", text = "雙方攤販的生命只有 20，速戰速決。"},
+	redpack = {name = "發紅包", text = "每個回合開始時，手上多一個「紅包」。"},
+	sturdy = {name = "加量不加價", text = "所有手下上場時生命 +2。"},
+}
+
+# ---- 夜市巡迴：連闖五攤，對手一攤比一攤強；每過一攤挑一個「招牌加持」帶著走，輸 TOUR_LIVES 次就收攤
+const TOUR_LIVES := 2
+const TOUR_STAGES := [   # level：電腦的難度；hp：對手攤販多幾點生命；coins：過關獎金
+	{name = "第一攤", level = 0, hp = 0, coins = 60},
+	{name = "第二攤", level = 1, hp = 0, coins = 90},
+	{name = "第三攤", level = 1, hp = 5, coins = 120},
+	{name = "第四攤", level = 2, hp = 5, coins = 180},
+	{name = "夜市霸主", level = 2, hp = 12, coins = 300},
+]
+const TOUR_CLEAR := {coins = 300, crumbs = 40}
+## 招牌加持。max：最多疊幾個；img：圖示用哪張卡面圖。效果寫在 main.gd（搜尋 boon(）
+const BOONS := {
+	hp = {name = "多一碗", text = "你的攤販生命 +6。", max = 3, img = "bao"},
+	redpack = {name = "零錢包", text = "每場開打時，手上多一個紅包。", max = 2, img = "coin"},
+	card = {name = "備料充足", text = "每場起手多拿一張牌。", max = 2, img = "takeout"},
+	atk = {name = "重口味", text = "你的手下上場時攻擊力 +1。", max = 1, img = "pepper"},
+	sturdy = {name = "加大份", text = "你的手下上場時生命 +1。", max = 2, img = "bigger"},
+	heal = {name = "養生湯", text = "你的每個回合開始時，攤販回復 2 點生命。", max = 2, img = "power_bowl"},
+	helper = {name = "工讀生", text = "每場開打時，場上先站一個「鍋貼小弟」。", max = 2, img = "lil"},
 }
 
 # ---- 攤販熟練度：用哪位攤販打就累積哪位的經驗
@@ -67,6 +102,9 @@ const ACHS := [
 	{id = "lv5", name = "熟門熟路", text = "任何一位攤販的熟練度到 5 級", stat = "max_hero_lv", goal = 5, coins = 300, crumbs = 30},
 	{id = "quest10", name = "勤勞的攤販", text = "完成 10 個每日任務", stat = "quests_done", goal = 10, coins = 300, crumbs = 30},
 	{id = "login7", name = "天天報到", text = "累積簽到 7 天", stat = "logins", goal = 7, coins = 300, crumbs = 30},
+	{id = "special5", name = "嚐鮮派", text = "累積打贏 5 場今日特別場", stat = "special_wins", goal = 5, coins = 300, crumbs = 30},
+	{id = "tour3", name = "逛到第三攤", text = "夜市巡迴一次過 3 攤", stat = "tour_best", goal = 3, coins = 200, crumbs = 20},
+	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（五攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
 ]
 
 # ---- 攤販的台詞：開場、喊話（讚、哎呀、謝謝）、血量低、打出招牌大卡、贏、輸
@@ -91,6 +129,23 @@ const HERO_AMBIENT := {chicken = "fire", boba = "pearl", tofu = "heart", ice = "
 
 static func today() -> String:
 	return Time.get_date_string_from_system()
+
+
+## 這一天的特別規則：七條輪流，連續兩天不會一樣。
+static func daily_rule(day: String = "") -> String:
+	var ids: Array = RULES.keys()
+	var n := int(Time.get_unix_time_from_datetime_string(today() if day == "" else day) / 86400.0)
+	return ids[posmod(n * 3 + 1, ids.size())]
+
+
+## 過關後給玩家挑的三個加持（已經疊滿的不會出現）。
+static func roll_boons(have: Dictionary) -> Array:
+	var ids: Array = []
+	for id in BOONS:
+		if int(have.get(str(id), 0)) < int(BOONS[id].max):
+			ids.append(str(id))   # 存成一般字串：之後要跟存檔讀回來的比
+	ids.shuffle()
+	return ids.slice(0, 3)
 
 
 ## 升到下一級需要多少經驗。

@@ -344,8 +344,36 @@ static func usable(id: String, hero_id: String) -> bool:
 
 ## 卡包系列。第一個是內建的，其他由卡牌工作室定義。
 static var SERIES: Array = [
-	{id = "base", name = "夜市基本包", desc = "夜市裡最常見的攤販和小吃。", color = "b3261e"},
+	{id = "base", name = "夜市基本包", desc = "夜市裡最常見的攤販和小吃。", color = "b3261e", cover = "lantern"},
 ]
+
+## 卡包封面的款式（圖在 art/pack，由 tools/gen_packs.py 畫）。系列沒指定時，先看名字裡有沒有對得上的字，再不然用代號挑一款。
+const PACK_COVERS := [
+	{id = "lantern", name = "憨燈籠"}, {id = "stall", name = "小吃攤"}, {id = "goldfish", name = "金魚池"},
+	{id = "ice", name = "剉冰山"}, {id = "wok", name = "快炒鍋"}, {id = "firework", name = "夜空煙火"},
+]
+const COVER_WORDS := [
+	["firework", "煙慶祭節"], ["goldfish", "魚撈水"], ["ice", "冰雪涼凍"], ["wok", "炒鍋辣火炸"], ["stall", "攤吃經典"], ["lantern", "燈廟"],
+]
+
+
+static func is_cover(id: String) -> bool:
+	for c in PACK_COVERS:
+		if c.id == id:
+			return true
+	return false
+
+
+static func cover_of(ser: Dictionary) -> String:
+	var want := str(ser.get("cover", ""))
+	if is_cover(want):
+		return want
+	var sname := str(ser.get("name", ""))
+	for row in COVER_WORDS:
+		for ch in str(row[1]):
+			if sname.contains(ch):
+				return row[0]
+	return PACK_COVERS[1 + absi(hash(str(ser.get("id", "")))) % (PACK_COVERS.size() - 1)].id
 
 ## 效果積木。args：需要的數字；target：要指定目標（"any" 誰都行、"minion" 只能指定手下）；
 ## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下；cond：要選一個條件（見 CONDS）。
@@ -457,8 +485,9 @@ static func add_custom(data: Dictionary) -> Array:
 			var col := str(s.get("color", ""))
 			if col.length() != 6 or not col.is_valid_html_color():
 				col = "b3261e"
+			var cover := str(s.get("cover", ""))
 			SERIES.append({id = sid, name = sname, desc = str(s.get("desc", "")), color = col,
-				base_commons = s.get("base_commons", false) == true})
+				cover = cover if is_cover(cover) else "", base_commons = s.get("base_commons", false) == true})
 	var cards = data.get("cards", [])
 	var added: Array = []
 	if cards is Array:
