@@ -125,7 +125,7 @@ static var CARDS: Dictionary = {
 		ai_cond = "own_min2", play = {op = "buff_all", a = 1, h = 1}},
 	bouncer = {name = "波霸保鑣", art = "😎", rar = 0, cost = 3, type = "minion", atk = 3, hp = 5, cls = "boba", kw = ["taunt"]},
 	giant = {name = "黑糖巨人", art = "🗿", rar = 2, cost = 5, type = "minion", atk = 4, hp = 4, cls = "boba",
-		text = "【登場】你每有一個其他手下，就 +1/+1。", battlecry = {op = "buff_self_per_other"}},
+		text = "【登場】你每有一個其他手下，就 +1/+1。抽一張牌。", battlecry = [{op = "buff_self_per_other"}, {op = "draw", n = 1}]},
 
 	coconut = {name = "椰果小妹", art = "🧊", rar = 1, cost = 1, type = "minion", atk = 1, hp = 2, cls = "boba",
 		text = "【登場】使一個友方手下 +1/+1。", target = "friendly_minion", ai = {kind = "buff"},
