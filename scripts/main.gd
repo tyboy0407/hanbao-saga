@@ -80,6 +80,7 @@ const TOUR_C := Color("c9a7ff")                        # 夜市巡迴的代表�
 const GRID_K := 0.9                                    # 收藏格子裡卡片的縮放
 const GRID_DX := 130.0
 const GRID_DY := 196.0
+const DECK_COL_ROWS := 10                               # 編牌組右邊的清單：一欄最多幾列，超過就排兩欄
 
 var G: Dictionary = {}
 var busy := false
@@ -222,6 +223,7 @@ var tour_quit_ms := 0             # 「放棄巡迴」按第一下的時間
 var mode_lbl: Label               # 對戰畫面左上：這一局的特別規則／巡迴加持
 var coach_lbl: Label              # 對戰畫面左下：新手提示（每一種動作做過一次就不再出現）
 var deck_tip: Control             # 滑鼠移到自己的牌庫上：列出牌庫裡還剩哪些牌
+var deck_rows: Dictionary = {}    # 編牌組右邊的清單：卡片代號 -> 那一列在畫面上的範圍（測試用）
 ## 新手提示：[代號, 文字]。照順序挑第一個「還沒做過、現在做得到」的顯示。
 const COACH := [
 	["play", "把亮綠框的手牌拖到場上，或點一下牌、再點場地。\n牌左上角的數字是要花幾枚銅板。"],
@@ -229,6 +231,69 @@ const COACH := [
 	["power", "頭像旁邊圓形的是攤販能力，銅板夠就點它。\n每回合可以用一次。"],
 	["end", "沒事可做了，就按右邊的「結束回合」。\n把對手攤販的生命打到 0 就贏了！"],
 ]
+## 新手教學「夜市導覽」：[畫面, 要框起來的範圍（null＝不框）, 標題, 說明]。{N} 牌組張數、{COST} 卡包價錢、{SIZE} 一包幾張。
+const TUT_TOUR := [
+	["menu", null, "歡迎來到憨包戰紀！",
+		"你是夜市裡的攤販，帶著一副 {N} 張的牌組上擂台，把對手攤販的生命打到 0 就贏了。\n這趟導覽帶你逛一圈：主畫面、選攤販、排牌組、抽卡包，最後打一場練習賽。\n不想看可以隨時按「跳過教學」。"],
+	["menu", Rect2(86, 164, 262, 354), "你的出戰攤販",
+		"這是你現在派上場的攤販。每位攤販有自己的攤販能力和專用卡。\n用同一位攤販打得越多，熟練度越高，升級會送金幣和食物屑屑。\n點這一塊可以換別的攤販。"],
+	["menu", Rect2(394, 142, 492, 398), "五個入口",
+		"電腦對戰：四種難度，每天還有一場規則不一樣的特別場。\n夜市巡迴：連闖五攤，每過一攤挑一個加持。\n連線對戰：開房間和朋友對打。\n夜市備攤：選攤販、排牌組。\n夜市服務處：抽卡包、看圖鑑。"],
+	["menu", Rect2(932, 164, 302, 374), "每日任務",
+		"每天有三個任務，做完回來按「領取」拿金幣和食物屑屑；不喜歡的任務每天可以換一個。\n下面的「夜市紀錄」看戰績和成就，「設定」調音量和對戰速度。"],
+	["menu", Rect2(900, 10, 368, 58), "金幣和食物屑屑",
+		"金幣：對戰、任務、每日簽到都會給，用來抽卡包和連線押注。\n食物屑屑：抽到重複的卡時會拿到，可以換會動的卡面和頭像。"],
+	["prep", Rect2(14, 100, 1252, 350), "選擇攤販",
+		"六位攤販打法都不一樣：有的靠法術燒、有的鋪滿場、有的拖到後期。卡片上寫著他的打法和攤販能力。\n點一張攤販卡，就換他出戰。"],
+	["prep", Rect2(14, 448, 1252, 98), "每位攤販一副牌組",
+		"每位攤販各有一副自己的牌組，要放滿 {N} 張才能出戰。一開始已經幫你排好了。\n按「編排牌組」進去調整。"],
+	["editor", Rect2(12, 70, 928, 596), "卡片庫",
+		"左邊是所有能放的卡。亮的是你有的，點一下就放進牌組；暗的還沒抽到。\n卡片下面寫著已經放了幾張。\n想看清楚效果：滑鼠移上去，或用手指按住不放。"],
+	["editor", Rect2(492, 10, 366, 58), "共用卡和專用卡",
+		"共用卡每位攤販都能放；專用卡只有這位攤販能用，通常是他打法的核心。\n按這兩個鈕切換。"],
+	["editor", Rect2(940, 66, 330, 650), "牌組裡的牌",
+		"右邊是已經放進牌組的牌，點一列就拿掉一張。\n上面的長條是銅板曲線：便宜的牌太少，前幾回合會沒牌可出。\n同一張最多 2 張，傳說和頂級最多 1 張。懶得排就按「自動補滿」。排好按左上角的「完成」。"],
+	["shop", Rect2(452, 98, 376, 432), "抽卡包",
+		"一包 {COST} 金幣、{SIZE} 張卡，至少一張稀有以上。有好幾個系列時，按兩邊的箭頭切換。\n買了之後點一下卡包把它撕開，再一張一張翻。\n抽到的新卡要到「夜市備攤」放進牌組才用得到。"],
+	["shop", Rect2(90, 118, 342, 410), "稀有度和機率",
+		"卡片分五種稀有度，越稀有越難抽到。\n同一種稀有度裡，還沒收滿的卡會先出現；全部收滿才會抽到重複的，重複的自動換成金幣和食物屑屑。\n連續好幾包沒出傳說會有保底。"],
+	["shop", Rect2(848, 118, 342, 450), "收藏和兌換",
+		"上面是這個系列收了幾種卡。\n「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換會動的卡面和攤販頭像。"],
+	["solo", Rect2(58, 118, 1164, 342), "電腦對戰：四種難度",
+		"先從「簡單」開始熟悉。打贏拿金幣，輸了也有安慰獎；連勝的話獎金還會加成。\n最右邊的難度要先打贏一次「困難」才會開放。"],
+	["solo", Rect2(58, 464, 1164, 116), "今日特別場",
+		"每天換一條特別規則，雙方都一樣。當天第一次打贏有額外獎勵。"],
+	["menu", Rect2(12, 630, 176, 78), "逛完了，來打一場！",
+		"最後打一場練習賽：對手是簡單的電腦，由你先攻，開打前會先帶你認識擂台。\n打贏一樣有金幣。\n之後想再看一次，按左下角這顆「教學」。"],
+]
+const TUT_SCREEN := {menu = "主畫面", prep = "選擇攤販", editor = "編排牌組", shop = "抽卡包", solo = "電腦對戰"}
+## 練習賽開打後的擂台說明：格式同上（畫面那一格不用）。
+const TUT_BATTLE := [
+	["", null, "練習賽開始！",
+		"先認識一下擂台上的東西，看完再自己動手。\n對手是簡單的電腦，輸了也沒關係。"],
+	["", Rect2(318, 590, 644, 130), "你的手牌",
+		"牌左上角的數字是要花幾枚銅板，亮綠框代表現在出得起。\n把牌拖到擂台上，或點一下牌、再點擂台，就打出去了。\n手下牌會留在場上幫你打架；法術牌用完就沒了。"],
+	["", Rect2(974, 642, 300, 72), "銅板",
+		"每回合多一枚銅板，最多 10 枚；每回合開始都會補滿，沒用完也不會留到下一回合。"],
+	["", Rect2(96, 136, 1000, 320), "擂台",
+		"上排是對手的手下，下排是你的。手下左下角是攻擊力，右下角是生命。\n剛上場的手下要等下一回合才能動。"],
+	["", Rect2(96, 136, 1000, 320), "讓手下出擊",
+		"手下能動的時候會亮綠框：按住它，拖到目標上放開。\n打手下時雙方互相扣血。對手有【擋路】的手下時，要先打掉它。"],
+	["", Rect2(394, 456, 492, 120), "你的攤販和攤販能力",
+		"頭像右下角是你的生命，被打到 0 就輸了。\n頭像旁邊圓形的是攤販能力，花銅板就能用，每回合一次。"],
+	["", Rect2(394, 16, 492, 120), "對手的攤販",
+		"你的手下和法術都可以直接打他。把這裡的生命打到 0，你就贏了。"],
+	["", Rect2(1098, 232, 180, 228), "結束回合和牌庫",
+		"沒事可做了就按「結束回合」，換對手行動。\n下面是你的牌庫，每回合開始抽一張；點它可以看還剩哪些牌。牌抽光之後每回合會餓肚子扣血。"],
+	["", Rect2(4, 120, 84, 352), "出牌紀錄",
+		"雙方最近出過的牌會排在這裡。\n任何卡片或手下，滑鼠移上去（手機按住不放）都能放大看效果，看不懂的關鍵字也會有說明。"],
+	["", null, "換你了！",
+		"接下來擂台左下角會出現【新手提示】，照著做一遍：出牌、攻擊、用攤販能力、結束回合。\n想放棄可以按左上角的「離開」。"],
+]
+var tut_layer: Control            # 新手教學的暗幕和說明框，蓋在所有畫面上面
+var tut: Dictionary = {}          # 正在進行的教學：{steps, i 第幾步, kind tour|battle, scr 目前畫的畫面, box 說明框的位置}
+var tut_match := false            # 這一局是教學的練習賽
+var tut_auto := false             # 第一次玩要不要自動開始教學（帶測試參數啟動時不要）
 var crumb_tab := "heroes"         # 屑屑兌換所正在看哪一頁
 var fancy_arm: Dictionary = {}    # 兌換卡面要點兩下：第一下記在這裡
 var result_lines: Array = []      # 結算畫面的獎勵明細：[[文字, 顏色], ...]
@@ -263,6 +328,7 @@ func _ready() -> void:
 		push_warning(w)
 	save_enabled = OS.get_cmdline_user_args().is_empty()   # 帶測試參數啟動時，用全新的資料、不動到玩家的存檔
 	meta_on = save_enabled
+	tut_auto = save_enabled
 	load_profile()
 	apply_options()
 	check_achs(true)   # 之前就達成的成就不用再提示一次
@@ -685,6 +751,8 @@ func build_stage() -> void:
 	opt_layer = overlay()
 	(start_layer.get_child(0) as ColorRect).color.a = 1.0   # 選單畫面不透出後面的牌桌
 	stage.move_child(preview, -1)   # 放大的卡面要蓋在選單上面
+	tut_layer = plain(stage, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)   # 教學進行中，底下的畫面看得到、點不到
+	tut_layer.visible = false
 
 	rotate_lbl = label(self, Rect2(0, 0, 100, 100), "請把手機轉成橫向\n畫面會比較大", 80, PICK, true)
 	rotate_lbl.visible = false
@@ -704,7 +772,7 @@ func new_profile() -> Dictionary:
 		crumbs = 0, fancy = {heroes = {}, cards = {}}, pity = 0,   # 食物屑屑、兌換過的動態頭像／卡面、幾包沒開到傳說
 		opt = {music = 0.6, sfx = 0.8, fast = false, shake = true, anim = true},
 		login = {day = "", n = 0}, quests = {day = "", list = [], rerolled = false}, first_win = "", streak = 0,
-		special_day = "", tips = {},   # 今天的特別場贏過了沒；看過的新手提示
+		special_day = "", tips = {}, tutor = false,   # 今天的特別場贏過了沒；看過的新手提示；新手教學看過了沒
 		tour = {on = false, hero = "", stage = 0, lives = 0, boons = {}, foes = [], pick = []},   # 夜市巡迴的進度
 		stats = {games = 0, wins = 0, losses = 0, hard_wins = 0, boss_wins = 0, online_games = 0, packs = 0, legends = 0,
 			quests_done = 0, best_streak = 0, logins = 0, special_wins = 0, tour_best = 0, tour_clears = 0},
@@ -766,6 +834,7 @@ func load_extras(data: Dictionary) -> void:
 	prof.special_day = str(data.get("special_day", ""))
 	for id in _keys(data.get("tips")):
 		prof.tips[str(id)] = true
+	prof.tutor = data.get("tutor") == true
 	load_tour(data.get("tour"))
 	var fancy = data.get("fancy")
 	if fancy is Dictionary:
@@ -1261,6 +1330,8 @@ func render_menu() -> void:
 	if ready_n > 0:
 		badge(start_layer, Vector2(1074, 486), 13, str(ready_n), HP_C, Color.WHITE, 14)
 	style_button(mk_button(start_layer, Rect2(1088, 482, 140, 50), "設定", 18, show_options), Color("c9c2dd"))
+	# 左下角：教學（第一次玩會自動開始，之後想再看按這裡）
+	style_button(mk_button(start_layer, Rect2(20, 638, 160, 62), "教學", 24, tut_start), Color("9be38a"))
 	# 右下角：圖鑑
 	style_button(mk_button(start_layer, Rect2(1100, 638, 160, 62), "圖鑑", 24, open_album.bind("menu")), Color("ffb3d1"))
 	var notes: Array = []
@@ -1274,11 +1345,15 @@ func render_menu() -> void:
 		notes.append(["收到邀請房號 %s：按「連線對戰」再按「加入房間」" % invite_code, GREEN])
 	for i in notes.size():
 		label(start_layer, Rect2(0, 546.0 + i * 24.0, W, 24), notes[i][0], 16, notes[i][1], true)
-	wrap_label(start_layer, Rect2(140, 612, 950, 88),
+	wrap_label(start_layer, Rect2(196, 612, 888, 88),
 		"每回合多一枚銅板（最多 10 枚），用銅板打出手牌。點手牌再點場地（或直接拖上去）出牌；點自己的手下再點目標（或按住直接拖過去）來攻擊。把對手英雄的生命打到 0 就贏了。\n金幣用來抽卡包和連線押注；抽到的新卡到「夜市備攤」放進牌組。",
 		13, Color("d8cfee"))
+	if not tut.is_empty():
+		return   # 教學正在帶著看主畫面：不跳簽到
 	if login_pending():
 		show_login.call_deferred()
+	elif tut_pending():
+		tut_start.call_deferred()
 
 
 ## 收藏進度：總數，以及每個稀有度收了幾種。
@@ -1325,7 +1400,7 @@ func game_level() -> int:
 
 ## 電腦對戰：選難度。
 func render_solo() -> void:
-	if not deck_ready(my_hero):
+	if not deck_ready(my_hero) and tut.is_empty():   # 教學只是帶著看這個畫面，牌組沒排滿也照畫
 		render_prep(need_deck_msg())
 		return
 	screen_begin("solo", "電腦對戰", render_menu)
@@ -1787,23 +1862,33 @@ func draw_deck_list() -> void:
 		label(start_layer, Rect2(x0, 155, 322, 16), "手下 %d　法術 %d　平均 %.1f 銅板" % [minions, deck.size() - minions, float(cost_sum) / deck.size()], 11, CREAM)
 	var ids: Array = cnt.keys()
 	ids.sort_custom(func(a, b): return [DB.CARDS[a].cost, a] < [DB.CARDS[b].cost, b])
-	var rh := clampf(484.0 / maxi(1, ids.size()), 16.0, 27.0)
-	var fs := roundi(clampf(rh * 0.6, 10.0, 15.0))
-	var y := 174.0
-	for id in ids:
+	deck_rows.clear()
+	# 每一列都要夠高才點得準：種類多到一欄放不下（超過 10 種）就排成兩欄，不把列壓扁
+	var cols := 1 if ids.size() <= DECK_COL_ROWS else 2
+	var per := maxi(1, ceili(ids.size() / float(cols)))
+	var rh := clampf(484.0 / per, 30.0, 60.0)
+	var gap := 5.0
+	var rw := (306.0 - (cols - 1) * 6.0) / cols
+	var name_w := rw - 40.0 - 38.0
+	for i in ids.size():
+		var id: String = ids[i]
 		var d: Dictionary = DB.CARDS[id]
-		var row := plain(start_layer, Rect2(x0 + 8, y, 306, rh - 2), Control.MOUSE_FILTER_STOP)
-		panel(row, Rect2(0, 0, 306, rh - 2), sb(Color(DB.CLS_COLOR[d.get("cls", "neutral")]), INK, 2, 6))
-		panel(row, Rect2(0, 0, 10, rh - 2), sb(Color(DB.RARITY[d.rar].color), INK, 2, 4))
-		var cl := label(row, Rect2(12, 0, 26, rh - 2), str(d.cost), fs + 1, Color.WHITE, true)
-		cl.add_theme_constant_override("outline_size", 5)
-		cl.add_theme_color_override("font_outline_color", Color("a0541a"))
-		label(row, Rect2(42, 0, 200, rh - 2), d.name, fs, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-		label(row, Rect2(246, 0, 50, rh - 2), "× %d" % cnt[id], fs, INK, true, HORIZONTAL_ALIGNMENT_RIGHT)
+		@warning_ignore("integer_division")
+		var rect := Rect2(x0 + 8 + (i / per) * (rw + 6.0), 174.0 + (i % per) * rh, rw, rh - gap)
+		var row := plain(start_layer, rect, Control.MOUSE_FILTER_STOP)
+		var hh := rect.size.y
+		panel(row, Rect2(0, 0, rw, hh), sb(Color(DB.CLS_COLOR[d.get("cls", "neutral")]), INK, 2, 8))
+		panel(row, Rect2(0, 0, 10, hh), sb(Color(DB.RARITY[d.rar].color), INK, 2, 5))
+		badge(row, Vector2(24, hh / 2), 12, str(d.cost), COIN, Color.WHITE, 16)
+		# 名字太長就縮字，不擠到右邊的張數
+		var nm: String = d.name
+		var fs := clampi(floori(name_w / maxi(1, nm.length())), 10, 17 if cols == 1 else 15)
+		label(row, Rect2(40, 0, name_w, hh), nm, fs, INK, true, HORIZONTAL_ALIGNMENT_LEFT).clip_text = true
+		label(row, Rect2(rw - 40, 0, 34, hh), "×%d" % cnt[id], 15, INK, true, HORIZONTAL_ALIGNMENT_RIGHT)
 		row.mouse_entered.connect(_on_cell_hover.bind(id, row))
 		row.mouse_exited.connect(hide_preview)
 		row.gui_input.connect(_on_cell_input.bind(id, row, deck_remove))
-		y += rh
+		deck_rows[id] = rect
 	style_button(mk_button(start_layer, Rect2(x0 + 8, 664, 150, 40), "自動補滿", 16, deck_autofill), Color("9be38a"))
 	style_button(mk_button(start_layer, Rect2(x0 + 164, 664, 150, 40), "清空", 16, deck_clear), Color("c9c2dd"))
 
@@ -2503,6 +2588,8 @@ func show_start() -> void:
 	over_layer.visible = false
 	mull_layer.visible = false
 	lobby_layer.visible = false
+	tut = {}
+	tut_layer.visible = false
 	hide_preview()
 	render_menu()
 
@@ -3649,9 +3736,12 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 	G = {active = -1, turn = 0, phase = "mulligan", over = "", log = [], history = [], hist_n = 0, first = randi() % 2, players = [],
 		mull_done = [false, net_mode != "host"], mull_swap = [], stake = stake, roll = maxi(roll, stake),
 		level = level if net_mode == "" else 1, rules = [], mode = "", tally = [{}, {}]}
+	tut_match = net_mode == "" and opts.get("tutor", false) == true
 	if net_mode == "":
 		G.rules = opts.get("rules", []).duplicate()
 		G.mode = str(opts.get("mode", ""))
+		if opts.has("first"):
+			G.first = clampi(int(opts.first), 0, 1)
 	G.players = [
 		mk_player(0, hero_id, DB.deck_of(hero_id) if deck0.is_empty() else deck0),
 		mk_player(1, ai_hero, DB.deck_of(ai_hero) if deck1.is_empty() else deck1)]
@@ -3701,6 +3791,8 @@ func show_mulligan() -> void:
 	var extra := mode_note()
 	if extra != "":
 		label(mull_layer, Rect2(0, 186, W, 24), extra, 15, GREEN, true)
+	elif tut_match:
+		label(mull_layer, Rect2(0, 186, W, 24), "【練習賽】左上角數字大的牌前幾回合出不起，可以點一下換掉；不確定就直接開打。", 15, GREEN, true)
 	mode_lbl.text = extra
 	mode_lbl.visible = extra != ""
 	if net_mode != "":
@@ -3819,6 +3911,7 @@ func begin_play() -> void:
 			await start_turn(0)
 	busy = false
 	render()
+	tut_battle()
 
 
 # ============================================================ 繪製
@@ -6162,6 +6255,11 @@ func show_game_over() -> void:
 			for i in 5:
 				burst(Vector2(240.0 + i * 200.0, 150), [PICK, Color("ff7ab8"), Color("7bd0ff"), GREEN, COIN][i], 22, 420.0, 1.3, 8.0, 420.0, over_layer)
 	label(over_layer, Rect2(0, 186, W, 34), "%s（共 %d 回合）" % [subs[G.over], int((G.turn + 1) / 2.0)], 20, CREAM)
+	if tut_match:
+		tut_match = false
+		tut = {}
+		tut_layer.visible = false
+		result_lines.append(["練習賽打完了！想再看一次教學，按主畫面左下角的「教學」。", GREEN])
 	# 獎勵明細
 	var n_lines := result_lines.size()
 	var has_xp: bool = not xp_gain.is_empty()
@@ -6619,6 +6717,188 @@ func _unhandled_input(ev: InputEvent) -> void:
 		render()
 
 
+# ============================================================ 新手教學
+# 兩段：①「夜市導覽」把真的畫面一個一個叫出來，框住要看的地方、旁邊放說明（看得到、點不到）；
+#       ② 導覽最後接一場「練習賽」，開打前先把擂台上的東西框一遍，之後靠 coach() 的新手提示帶著做。
+# 第一次玩會自動開始；之後按主畫面左下角的「教學」可以再看。
+
+func tut_pending() -> bool:
+	return tut_auto and tut.is_empty() and not prof.tutor and int(prof.stats.games) == 0
+
+
+func tut_start() -> void:
+	if not G.is_empty():
+		return
+	tut = {steps = TUT_TOUR, i = 0, kind = "tour", scr = ""}
+	tut_show()
+
+
+## 畫出目前這一步：導覽的畫面換了就先把那個畫面畫出來，再蓋上暗幕、亮框和說明。
+func tut_show() -> void:
+	if tut.is_empty():
+		return
+	var st: Array = tut.steps[int(tut.i)]
+	if str(tut.kind) == "tour" and str(st[0]) != str(tut.scr):
+		tut.scr = str(st[0])
+		match str(st[0]):
+			"prep":
+				render_prep()
+			"editor":
+				open_editor(my_hero)
+			"shop":
+				render_shop()
+			"solo":
+				render_solo()
+			_:
+				render_menu()
+	hide_preview()
+	clear(tut_layer)
+	tut_layer.visible = true
+	var dim := sb(Color(0.03, 0.02, 0.08, 0.76))
+	var hole = st[1]
+	if hole is Rect2:
+		var r: Rect2 = hole
+		panel(tut_layer, Rect2(0, 0, W, r.position.y), dim)
+		panel(tut_layer, Rect2(0, r.end.y, W, H - r.end.y), dim)
+		panel(tut_layer, Rect2(0, r.position.y, r.position.x, r.size.y), dim)
+		panel(tut_layer, Rect2(r.end.x, r.position.y, W - r.end.x, r.size.y), dim)
+		var ring := sb(NO_COLOR, PICK, 4, 14, Color(1.0, 0.85, 0.3, 0.75), 14)
+		ring.draw_center = false
+		var rp := panel(tut_layer, r, ring)
+		if speed > 0.0:
+			var rt := rp.create_tween().set_loops()
+			rt.tween_property(rp, "modulate:a", 0.5, 0.6).set_trans(Tween.TRANS_SINE)
+			rt.tween_property(rp, "modulate:a", 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+	else:
+		panel(tut_layer, Rect2(0, 0, W, H), dim)
+	# 說明框：先算要多高，再找亮框旁邊放得下的位置
+	var text: String = str(st[3]).replace("{N}", str(DB.DECK_SIZE)).replace("{COST}", str(PACK_COST)).replace("{SIZE}", str(PACK_SIZE))
+	var box := Rect2()
+	for w in [500.0, 312.0, 0.0]:   # 先試寬的；旁邊放不下就改窄的；還是不行才壓在亮框上
+		var try_w: float = w if w > 0.0 else 500.0
+		box = tut_box_rect(hole, Vector2(try_w, tut_text_h(text, try_w) + 146.0), w == 0.0)
+		if box.size.x > 0.0:
+			break
+	tut.box = box
+	var bw := box.size.x
+	var bh := box.size.y
+	var th := bh - 146.0
+	var b := plain(tut_layer, box)
+	panel(b, Rect2(0, 0, bw, bh), sb(Color("241a3d"), GOLD, 3, 18, Color(0, 0, 0, 0.65), 16))
+	var last: bool = int(tut.i) == tut.steps.size() - 1
+	var battle: bool = str(tut.kind) == "battle"
+	label(b, Rect2(24, 12, bw - 48, 22), "%s　%d／%d" % ["練習賽" if battle else "夜市導覽", int(tut.i) + 1, tut.steps.size()], 13, Color("d8cfee"), true, HORIZONTAL_ALIGNMENT_LEFT)
+	if not battle and TUT_SCREEN.has(str(st[0])):
+		label(b, Rect2(24, 12, bw - 48, 22), TUT_SCREEN[str(st[0])], 13, GREEN, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	label(b, Rect2(24, 36, bw - 48, 36), str(st[2]), 24, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(b, Rect2(24, 74, bw - 48, th), text, 17, CREAM, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+	var by := bh - 62.0
+	# 左：跳過；右：上一步、下一步
+	var skip_text := "跳過教學"
+	var next_text := "下一步"
+	var next_cb: Callable = tut_next
+	if last and battle:
+		skip_text = ""
+		next_text = "開始練習！"
+	elif last:
+		skip_text = "先不用"
+		next_text = "打一場練習賽"
+		next_cb = tut_practice
+	var slim := bw < 400.0   # 窄的說明框：三個鈕都縮小一點才排得下
+	if skip_text != "":
+		style_button(mk_button(b, Rect2(18, by, 70.0 if slim else 116.0, 50), "跳過" if slim and not last else skip_text, 16, tut_skip), Color("c9c2dd"))
+	var nw := 190.0 if last else (104.0 if slim else 136.0)
+	style_button(mk_button(b, Rect2(bw - 18 - nw, by, nw, 50), next_text, 20, next_cb), Color("9be38a") if last else COIN)
+	if int(tut.i) > 0:
+		var pw := 86.0 if slim else 112.0
+		style_button(mk_button(b, Rect2(bw - 18 - nw - pw - 8, by, pw, 50), "上一步", 17, tut_prev), Color("c9c2dd"))
+
+
+## 說明文字在這個寬度的框裡要多高（中文一個字算一格，每行少算一個字當餘裕）。
+func tut_text_h(text: String, bw: float) -> float:
+	var per := maxi(4, floori((bw - 48.0) / 17.0) - 1)
+	var lines := 0
+	for par in text.split("\n"):
+		lines += maxi(1, ceili(par.length() / float(per)))
+	return lines * 26.0
+
+
+## 說明框放哪裡：亮框的下面、上面、右邊、左邊，哪邊放得下就放哪邊。
+## 都放不下時：force 是 false 就回傳空的（讓外面換窄一點的框再試），true 就壓在亮框裡靠下的地方。
+func tut_box_rect(hole, bs: Vector2, force: bool = true) -> Rect2:
+	if not (hole is Rect2):
+		return Rect2((Vector2(W, H) - bs) / 2, bs)
+	var r: Rect2 = hole
+	var m := 14.0
+	var cx := clampf(r.get_center().x - bs.x / 2, m, W - bs.x - m)
+	var cy := clampf(r.get_center().y - bs.y / 2, m, H - bs.y - m)
+	if r.end.y + m + bs.y <= H - m:
+		return Rect2(Vector2(cx, r.end.y + m), bs)
+	if r.position.y - m - bs.y >= m:
+		return Rect2(Vector2(cx, r.position.y - m - bs.y), bs)
+	if r.end.x + m + bs.x <= W - m:
+		return Rect2(Vector2(r.end.x + m, cy), bs)
+	if r.position.x - m - bs.x >= m:
+		return Rect2(Vector2(r.position.x - m - bs.x, cy), bs)
+	if not force:
+		return Rect2()
+	return Rect2(Vector2(cx, clampf(r.end.y - bs.y - 20, m, H - bs.y - m)), bs)
+
+
+func tut_next() -> void:
+	if tut.is_empty():
+		return
+	if int(tut.i) >= tut.steps.size() - 1:
+		tut_close()
+		return
+	tut.i = int(tut.i) + 1
+	tut_show.call_deferred()
+
+
+func tut_prev() -> void:
+	if tut.is_empty() or int(tut.i) <= 0:
+		return
+	tut.i = int(tut.i) - 1
+	tut_show.call_deferred()
+
+
+## 跳過：導覽中就回主畫面；練習賽裡只是收起說明，繼續打。
+func tut_skip() -> void:
+	var tour: bool = not tut.is_empty() and str(tut.kind) == "tour"
+	tut_close()
+	if tour:
+		render_menu.call_deferred()
+
+
+## 收起教學（看完或跳過都算看過，之後不再自動跳出來）。
+func tut_close() -> void:
+	tut = {}
+	clear(tut_layer)
+	tut_layer.visible = false
+	if not prof.tutor:
+		prof.tutor = true
+		save_profile()
+
+
+## 導覽的最後一步：打一場練習賽。對手是簡單的電腦，玩家先手，新手提示重新出現一輪。
+func tut_practice() -> void:
+	tut_close()
+	prof.tips = {}
+	save_profile()
+	leave_room()
+	var deck: Array = prof.decks[my_hero] if deck_ready(my_hero) else DB.starter_of(my_hero)
+	var foe: String = other_heroes(my_hero).pick_random()
+	new_game(my_hero, foe, deck, ai_deck(foe, deck, 0), 0, 0, 0, {first = 0, tutor = true})
+
+
+## 練習賽開打後：把擂台上的東西一樣一樣框出來。
+func tut_battle() -> void:
+	if G.is_empty() or G.over != "" or not tut_match:
+		return
+	tut = {steps = TUT_BATTLE, i = 0, kind = "battle", scr = ""}
+	tut_show()
+
+
 # ============================================================ 開發用：自動對戰與截圖
 # 例：godot --path . -- --sim=30          （跑 30 場電腦互打，檢查規則有沒有出錯）
 #     godot --path . -- --shots=C:/tmp    （存幾張畫面截圖）
@@ -6639,6 +6919,12 @@ func dev_mode() -> void:
 		if a.begins_with("--shotsnew="):   # 只截新系統的那幾十張（卡包、任務、演出、新模式）
 			sim = true
 			await dev_shots_new(a.get_slice("=", 1))
+			get_tree().quit()
+			return
+		if a.begins_with("--shotstut="):   # 只截新手教學和編牌組的清單
+			sim = true
+			await frames(3)
+			await dev_shots_tut(a.get_slice("=", 1))
 			get_tree().quit()
 			return
 		if a.begins_with("--simlv="):
@@ -7313,6 +7599,59 @@ func dev_shots_new(dir: String) -> void:
 	show_start()
 
 
+## 只截新手教學和編牌組清單（--shotstut=資料夾）。
+func dev_shots_tut(dir: String) -> void:
+	speed = 1.0
+	show_start()
+	await pause(0.3)
+	await shot(dir + "/t00_menu.png")
+	open_editor("chicken")
+	await pause(0.3)
+	await shot(dir + "/t01_editor_15.png")
+	var many: Array = []
+	for id in DB.pool("neutral") + DB.pool("chicken"):
+		if many.size() < DB.DECK_SIZE:
+			many.append(id)
+			prof.cards[id] = 2
+	var keep_deck: Array = prof.decks.chicken
+	prof.decks.chicken = many
+	render_editor()
+	await pause(0.3)
+	await shot(dir + "/t02_editor_30.png")
+	prof.decks.chicken = many.slice(0, 7)
+	render_editor()
+	await pause(0.3)
+	await shot(dir + "/t03_editor_7.png")
+	prof.decks.chicken = keep_deck
+	show_start()
+	tut_start()
+	for i in TUT_TOUR.size():
+		await pause(0.35)
+		await shot(dir + "/t1%02d_tour.png" % i)
+		if i < TUT_TOUR.size() - 1:
+			tut_next()
+	tut_practice()
+	await pause(0.4)
+	await shot(dir + "/t200_mulligan.png")
+	confirm_mulligan()
+	await dev_wait_idle()
+	sim = false
+	render()
+	for i in TUT_BATTLE.size():
+		await pause(0.35)
+		await shot(dir + "/t2%02d_battle.png" % (i + 1))
+		tut_next()
+	await pause(0.4)
+	await shot(dir + "/t210_after.png")
+	P(1).hero.hp = 0
+	check_over()
+	await show_game_over()
+	await pause(1.5)
+	await shot(dir + "/t211_result.png")
+	sim = true
+	show_start()
+
+
 ## 新系統的自動測試：屑屑、保底、翻卡包、兌換、任務、連勝、熟練度、簽到、成就、拖曳攻擊、喊話、設定。
 func dev_uitest_meta() -> void:
 	var keep_prof: Dictionary = prof
@@ -7726,6 +8065,107 @@ func dev_uitest_modes() -> void:
 	open_editor("chicken")
 	await frames(2)
 	dev_check("編牌組的畫面（含銅板曲線）畫得出來", screen == "editor")
+	show_start()
+	# 編牌組右邊的清單：每一列要夠高，點一列就拿掉那一張
+	prof = new_profile()
+	open_editor("chicken")
+	await frames(2)
+	var short_rows: Array = deck_rows.values().filter(func(r: Rect2) -> bool: return r.size.y < 50.0)
+	dev_check("牌組清單：基本牌組（15 種）每一列至少 50 高（原本最高 25）", deck_rows.size() == 15 and short_rows.is_empty())
+	var row_r: Rect2 = deck_rows["cat"]
+	await dev_click(o + row_r.get_center())
+	dev_check("牌組清單：點一列就拿掉那一張，別的牌沒動", prof.decks.chicken.count("cat") == 1 and prof.decks.chicken.size() == 29)
+	var many: Array = []
+	for id in DB.pool("neutral") + DB.pool("chicken"):
+		if many.size() < DB.DECK_SIZE:
+			many.append(id)
+			prof.cards[id] = 2
+	prof.decks.chicken = many
+	render_editor()
+	await frames(2)
+	var rects: Array = deck_rows.values()
+	var bad_rows := 0
+	for i in rects.size():
+		var ra: Rect2 = rects[i]
+		if ra.size.y < 27.0 or ra.end.y > 660.0 or ra.position.x < 944.0 or ra.end.x > 1266.0:
+			bad_rows += 1
+		for j in range(i + 1, rects.size()):
+			if ra.intersects(rects[j]):
+				bad_rows += 1
+	dev_check("牌組清單：30 張都不一樣時每一列還有 27 高，不重疊、不超出框", rects.size() == DB.DECK_SIZE and bad_rows == 0)
+	show_start()
+	# 新手教學
+	prof = new_profile()
+	dev_check("新手教學：帶測試參數啟動時不會自動開始", not tut_pending() and tut.is_empty())
+	tut_auto = true
+	dev_check("新手教學：沒玩過、沒看過的新玩家要看", tut_pending())
+	prof.stats.games = 3
+	dev_check("新手教學：已經打過幾場的老玩家不會被打擾", not tut_pending())
+	prof.stats.games = 0
+	render_menu()
+	await frames(3)
+	dev_check("新手教學：第一次進主畫面自動開始", not tut.is_empty() and tut_layer.visible and str(tut.kind) == "tour" and int(tut.i) == 0)
+	tut_auto = false
+	await dev_click(o + Vector2(640, 420))
+	dev_check("新手教學：導覽中底下的畫面點不到", screen == "menu" and int(tut.i) == 0)
+	var seen_scr := {}
+	var bad_steps: Array = []
+	var stage_rect := Rect2(0, 0, W, H)
+	for i in TUT_TOUR.size():
+		seen_scr[screen] = true
+		var hole = TUT_TOUR[i][1]
+		var box: Rect2 = tut.box
+		if int(tut.i) != i or screen != str(TUT_TOUR[i][0]) or not stage_rect.encloses(box) or (hole is Rect2 and (not stage_rect.encloses(hole) or box.intersects(hole))):
+			bad_steps.append(i)
+		if i < TUT_TOUR.size() - 1:
+			tut_next()
+			await frames(2)
+	if not bad_steps.is_empty():
+		print("教學步驟有問題：", bad_steps)
+	dev_check("新手教學：一步一步走過主畫面、選攤販、編牌組、抽卡包、電腦對戰，說明框都在畫面內、不蓋住亮框",
+		bad_steps.is_empty() and seen_scr.size() == 5 and int(tut.i) == TUT_TOUR.size() - 1)
+	tut_prev()
+	await frames(2)
+	dev_check("新手教學：可以回上一步", int(tut.i) == TUT_TOUR.size() - 2 and screen == "solo")
+	tut_skip()
+	await frames(2)
+	dev_check("新手教學：跳過就回主畫面，之後不再自動跳出來", tut.is_empty() and not tut_layer.visible and screen == "menu" and prof.tutor and not tut_pending())
+	await dev_click(o + Vector2(100, 669))
+	dev_check("主畫面左下角的「教學」可以再看一次", not tut.is_empty() and int(tut.i) == 0 and tut_layer.visible)
+	prof.tips = {play = true, attack = true}
+	prof.decks[my_hero] = []
+	tut.i = TUT_TOUR.size() - 1
+	tut_show()
+	await frames(2)
+	tut_practice()
+	dev_check("新手教學：練習賽是簡單的電腦、玩家先手，牌組沒排滿就用基本牌組，新手提示重來",
+		not G.is_empty() and tut_match and G.first == 0 and game_level() == 0 and prof.tips.is_empty() and tut.is_empty()
+		and P(0).deck.size() + P(0).hand.size() == DB.DECK_SIZE)
+	confirm_mulligan()
+	await dev_wait_idle()
+	await frames(2)
+	dev_check("新手教學：練習賽開打後先說明擂台", not tut.is_empty() and str(tut.kind) == "battle" and tut_layer.visible and idle())
+	var hand_n: int = P(0).hand.size()
+	await dev_click(o + Vector2(640, 660))
+	dev_check("新手教學：說明擂台時點不到手牌", P(0).hand.size() == hand_n and sel.is_empty())
+	bad_steps = []
+	for i in TUT_BATTLE.size():
+		var hole = TUT_BATTLE[i][1]
+		var box: Rect2 = tut.box
+		if not stage_rect.encloses(box) or (hole is Rect2 and (not stage_rect.encloses(hole) or box.intersects(hole))):
+			bad_steps.append(i)
+		tut_next()
+		await frames(2)
+	if not bad_steps.is_empty():
+		print("擂台說明有問題：", bad_steps)
+	dev_check("新手教學：擂台說明看完就收起來，換玩家自己打", bad_steps.is_empty() and tut.is_empty() and not tut_layer.visible and idle() and tut_match)
+	P(1).hero.hp = 0
+	check_over()
+	await show_game_over()
+	dev_check("新手教學：練習賽打完，結算畫面提醒哪裡可以再看教學",
+		result_lines.any(func(ln: Array) -> bool: return str(ln[0]).contains("教學")) and not tut_match)
+	new_game("chicken", "tofu")
+	dev_check("新手教學：一般對戰不會跳出擂台說明", not tut_match and G.first in [0, 1])
 	show_start()
 	prof = keep_prof
 
