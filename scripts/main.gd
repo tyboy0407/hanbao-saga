@@ -3981,7 +3981,19 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col.lerp(Color("fff1b8"), 0.45) if fancy else cls_col,
 		Color("b8860b") if fancy else INK, roundi((3 if fancy else 2) * k), roundi((34 if spell else 8) * k)))
 	art_node(c, Rect2(30 * k, 19 * k, 64 * k, 64 * k), id, d.art, roundi(36 * k), "star" if fancy else "")
-	label(c, Rect2(0, 85 * k, 124 * k, 20 * k), d.name, roundi(14 * k), INK, true)
+	# 卡名不用 label()：clip_text 要在放文字之前就開，不然名字長的標籤會被撐得比卡面寬，字就偏到右邊去
+	var name_lbl := Label.new()
+	name_lbl.clip_text = true
+	name_lbl.text = d.name
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_lbl.add_theme_font_size_override("font_size", card_name_size(d.name, k))
+	name_lbl.add_theme_color_override("font_color", INK)
+	name_lbl.add_theme_font_override("font", font_bold)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(name_lbl)
+	name_lbl.position = Vector2(0, 85 * k)
+	name_lbl.size = Vector2(124 * k, 20 * k)
 	var body_text := card_text(d)
 	wrap_label(c, Rect2(8 * k, 104 * k, 108 * k, 49 * k), body_text, card_text_size(body_text, k), INK)
 	badge(c, Vector2(9, 9) * k, 17 * k, str(d.cost), COIN, Color.WHITE, roundi(19 * k))
@@ -3994,6 +4006,18 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 		badge(c, Vector2(11, 165) * k, 15 * k, str(d.atk), ATK_C, Color.WHITE, roundi(18 * k), false)
 		badge(c, Vector2(113, 165) * k, 15 * k, str(d.hp), HP_C, Color.WHITE, roundi(18 * k))
 	return c
+
+
+## 卡名的字級：平常 14，名字太長就縮小到放得進卡面（最小 8）。
+func card_name_size(text: String, k: float) -> int:
+	var fs := roundi(14 * k)
+	while fs > roundi(8 * k) and card_name_width(text, fs) > 114.0 * k:
+		fs -= 1
+	return fs
+
+
+func card_name_width(text: String, fs: int) -> float:
+	return font_bold.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 
 
 ## 場上的手下：頭像式（像素圖 + 攻擊／生命），完整卡面用滑鼠移上去看。
@@ -8197,6 +8221,28 @@ func dev_uitest_modes() -> void:
 	dev_check("新手教學：一般對戰不會跳出擂台說明", not tut_match and G.first in [0, 1])
 	show_start()
 	prof = keep_prof
+	# 卡名太長會自動縮小，不超出卡面
+	var wide: Array = []
+	for id in DB.CARDS:
+		for kk in [1.0, GRID_K, 1.7]:
+			var nm: String = DB.CARDS[id].name
+			if card_name_width(nm, card_name_size(nm, kk)) > 118.0 * kk:
+				wide.append(nm)
+	dev_check("卡名：每一張卡的名字都放得進卡面", wide.is_empty())
+	var long_card: Dictionary = DB.CARDS["pearl"].duplicate(true)
+	long_card.name = "一二三四五六七八九十"
+	DB.CARDS["t_longname"] = long_card
+	var centered := true
+	for kk in [1.0, GRID_K, 1.7]:
+		var probe := make_card("t_longname", kk)
+		for ch in probe.get_children():
+			if ch is Label and ch.text == long_card.name and (ch.size.x > probe.size.x + 0.5 or absf(ch.position.x) > 0.5):
+				centered = false
+		probe.free()
+	DB.CARDS.erase("t_longname")
+	dev_check("卡名：名字很長的卡，名字還是置中、不超出卡面", centered)
+	dev_check("卡名：九個字的名字會縮小，四個字的維持原本大小", card_name_size("一二三四五六七八九", 1.0) < 14 and card_name_size("一二三四", 1.0) == 14)
+	dev_check("卡名：再長也不會小於最小字級", card_name_size("一二三四五六七八九十一二三四五六七八九十", 1.0) == 8)
 
 
 func frames(n: int) -> void:
