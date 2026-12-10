@@ -1043,6 +1043,46 @@ def build():
     a("c_mxg2n7qfb1", breathe(27, ops=[9], wide=True), sway([3], 31, k=0.035, period=16), blink([13, 14], at=(9, 10)),
       blink([6], at=(22, 23)), move([0], UP8), move([1], UP8, phase=4))
 
+    SHIVER = [(0, 0), (1, 0), (0, 0), (-1, 0)]
+    a("c_mxh6qnf77u", breathe(26), fx("glint", rect=(7, 12, 24, 16), at=6, span=6, period=16),
+      fx("sparkle", pts=[(17, 21, 22)], small=True), fx("steam", x=16, y=3, n=2, gap=6))
+    a("c_mxh6u6owxe", breathe(24, lag=[3, 5]), blink(), show([9], ev(lambda f: f % 16 < 8)),
+      move([9], [(0, d) for d in (0, 0, 0, 1, 1, 2, 3, 4)] + rep((0, 0), 8)), fx("glint", rect=(4, 3, 27, 14), at=10, span=6))
+    a("c_mxh6ymeqoe", breathe(27, ops=[3, 4, 5]), blink(), wag([0], (26, 29), deg=8, period=16),
+      move([8], rep((0, 0), 12) + rep((0, -1), 4)), fx("sparkle", pts=[(15, 28, 10), (20, 26, 24)], small=True))
+    a("c_mxh78usnnp", move([0, 1, 2, 3, 4, 12, 13], SHIVER), show([14], ev(lambda f: f % 4 < 2)),
+      show([15], ev(lambda f: f % 16 < 10)), blink([8, 9], hide=[10], at=(25, 26)))
+    a("c_mxh7de6ip4", breathe(24, still=[0, 14]), move([0, 14], UP8),
+      move([12], [(0, 0), (0, 0), (0, 1), (0, 1), (0, 2), (0, 2), (0, 3), (0, 3)]), blink([8, 9], hide=[10, 11], at=(28, 29)))
+    a("c_mxh7g9u4h9", wag([0, 1], (26, 30), deg=10, period=8), move([3, 4, 5, 6, 8], [(0, 0), (0, 0), (0, -1), (0, -1)]),
+      pulse([11], 13, 20, rep((1, 1), 2) + rep((1, 0.6), 2)), show([14], ev(lambda f: f % 8 < 5)), show([15], ev(lambda f: f % 4 >= 2)))
+    a("c_mxh7l8if1h", breathe(20, ops=[4]), blink(), move([0, 1], UP16, phase=2),
+      fx("sparkle", pts=[(6, 8, 4), (22, 6, 18)], small=True, c="ice2"))
+    a("c_mxh7n9fwc5", breathe(22, ops=[4, 6]), blink(), wag([4], (9, 6), deg=14, period=8), move([0, 1], UP16, phase=3),
+      fx("glint", rect=(4, 6, 22, 12), at=8, span=6))
+    a("c_mxh7ps1bnh", bob([0, 1, 5, 7, 8], period=16), sway([0, 1], 6, k=0.2, period=8), wave([8], 21), wag([2], (8, 26), deg=12, period=8),
+      move([12], rep((0, 0), 4) + rep((2, 0), 2) + rep((0, 0), 2)), move([13], rep((0, 0), 8) + rep((-2, 0), 2) + rep((0, 0), 6)), blink())
+    a("c_mxh7sawe7i", bob([0, 2], period=16), fx("steam", x=7, y=17, n=2, gap=6), fx("steam", x=25, y=17, n=1, phase=5),
+      show([7], ev(lambda f: f % 16 < 9)), move([7], [(0, d) for d in (0, 0, 1, 1, 2, 2, 3, 4)] + rep((0, 0), 8)))
+    a("c_mxh7vq2syd", breathe(27, ops=[1, 2, 3], wide=True), pulse([0], 16, 28, rep((1, 1), 8) + rep((1.08, 1), 8)),
+      move([11], [(0, d) for d in (0, 1, 2, 3, 5, 7, 9, 11)]), blink([5, 6], hide=[7], at=(13, 14)),
+      fx("sparkle", pts=[(4, 5, 6), (28, 6, 20)], small=True, c="ice2"))
+    a("c_mxh82ednqo", bob([11, 12, 16], period=8), wag([11], (21, 16), deg=16, period=8),
+      fx("sparkle", pts=[(4, 5, 4), (27, 5, 14), (4, 26, 24)], small=True, c="W"),
+      fx("drop", x=24, y=10, c="blue2", period=16, life=8, rise=-5, t0=4))
+    a("c_mxh89stmdf", breathe(25, ops=[4], wide=True), blink(), wag([0, 1], (23, 15), deg=6, period=16),
+      fx("steam", x=9, y=11, n=2, gap=6), fx("sparkle", pts=[(29, 2, 12)], small=True))
+    a("c_mxh8cf04yy", breathe(27, lag=[12, 14]), blink(), wag([0], (8, 18), deg=10, period=16),
+      wag([1], (24, 18), deg=10, period=16, phase=8), fx("sparkle", pts=[(7, 4, 6), (25, 4, 20)], small=True))
+    a("c_mxh8f7i11n", move([0, 1, 4, 5, 14, 15, 16], SHIVER), show([17], ev(lambda f: f % 4 < 2)), blink(at=(13, 14)))
+    a("c_mxh8lxo306", move([2, 3, 4, 5, 6, 7, 9, 11, 12], UP16), wag([11], (21, 9), deg=14, period=8),
+      move([1], rep((0, 0), 4) + rep((1, 0), 4)), show([15], ev(lambda f: f % 8 < 5)),
+      fx("drop", x=14, y=25, c="blue2", period=16, life=6, rise=-4, t0=2))
+    a("c_mxh8rfsgh5", flame([0]), move([3], UP8), move([4], UP8, phase=2), move([5], UP8, phase=4),
+      move([7, 8, 9], rep((0, 0), 4) + rep((0, -1), 2) + rep((0, -2), 2) + rep((0, -1), 2) + rep((0, 0), 6)),
+      show([11], ev(lambda f: f % 8 < 5)), show([12], ev(lambda f: (f + 4) % 8 < 5)), show([13], ev(lambda f: f % 8 >= 3)),
+      fx("glint", rect=(9, 0, 25, 6), at=6, span=5, period=16))
+
     # ---- 剉冰小妹
     a("snowball", bob([3], period=8), move([0, 1, 2], [(0, 0), (-1, 0), (-2, 0), (-1, 0)]),
       show([0, 2], ev(lambda f: f % 4 != 3)), show([6], ev(lambda f: f % 16 < 10)), show([7], ev(lambda f: (f + 8) % 16 < 10)))

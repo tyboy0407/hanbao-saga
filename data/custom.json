@@ -3,14 +3,17 @@
 		{
 			"id": "s_mxeootnikz",
 			"name": "夜市擴充包-經典攤位",
-			"desc": "夜市擴充包：夜市基本包的擴充版本，可以抽到很奇特的卡牌。",
-			"color": "d77070"
+			"desc": "夜市擴充包：夜市基本包的擴充版本，內含雞排阿伯、珍奶女王、豆花阿嬤的強力卡牌",
+			"color": "d77070",
+			"base_commons": true
 		},
 		{
 			"id": "s_mxg2dj34fm",
-			"name": "新系列",
-			"desc": "",
-			"color": "2e9b6b"
+			"name": "夜市擴充包-人氣攤位",
+			"desc": "夜市擴充包：夜市基本包的擴充版本，內含剉冰小妹、撈金魚老闆、熱炒大哥的強力卡牌",
+			"color": "68dfab",
+			"base_commons": true,
+			"cover": "ice"
 		}
 	],
 	"cards": [
@@ -385,6 +388,405 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 4
+				}
+			]
+		},
+		{
+			"id": "c_mxh6qnf77u",
+			"series": "s_mxeootnikz",
+			"name": "歐郎雞排",
+			"type": "minion",
+			"cost": 5,
+			"rar": 3,
+			"cls": "chicken",
+			"text": "【收攤】對所有手下造成 2 點傷害。",
+			"auto_text": true,
+			"art_desc": "一片超級黑的雞排戴著墨鏡",
+			"atk": 4,
+			"hp": 3,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "damage_all_minions",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_mxh6u6owxe",
+			"series": "s_mxeootnikz",
+			"name": "挖喜金ㄗㄨ",
+			"type": "minion",
+			"cost": 1,
+			"rar": 3,
+			"cls": "tofu",
+			"text": "【收攤】召喚一個 1/1 的珍珠。",
+			"auto_text": true,
+			"art_desc": "一個椰果假扮成珍珠",
+			"atk": 1,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "pearl"
+				}
+			]
+		},
+		{
+			"id": "c_mxh6ymeqoe",
+			"series": "s_mxeootnikz",
+			"name": "木瓜牛乳老大",
+			"type": "minion",
+			"cost": 8,
+			"rar": 3,
+			"cls": "boba",
+			"text": "【登場】召喚一個 1/2 椰果小妹，召喚 2 個 1/1 的珍珠，隨後其他手下 +1/+1。",
+			"auto_text": false,
+			"art_desc": "",
+			"atk": 8,
+			"hp": 9,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "coconut"
+				},
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "pearl"
+				},
+				{
+					"op": "buff_others",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxh78usnnp",
+			"series": "s_mxg2dj34fm",
+			"name": "剉咧等",
+			"type": "spell",
+			"cost": 6,
+			"rar": 2,
+			"cls": "ice",
+			"text": "凍結一個敵方手下，對所有敵方手下造成 3 點傷害。",
+			"auto_text": true,
+			"art_desc": "一個人她很害怕的瑟瑟發抖",
+			"play": [
+				{
+					"op": "freeze_target"
+				},
+				{
+					"op": "damage_enemy_minions",
+					"n": 3
+				}
+			],
+			"target": "enemy_minion"
+		},
+		{
+			"id": "c_mxh7de6ip4",
+			"series": "s_mxg2dj34fm",
+			"name": "老師、菜菜、撈撈",
+			"type": "spell",
+			"cost": 4,
+			"rar": 2,
+			"cls": "goldfish",
+			"text": "隨機偷走對手一張手牌，如果你的英雄生命比對手低，獲得 2 枚銅板。",
+			"auto_text": true,
+			"art_desc": "一個學生在拜託老師",
+			"play": [
+				{
+					"op": "steal_hand",
+					"n": 1
+				},
+				{
+					"op": "coin_if",
+					"n": 2,
+					"cond": "hp_lower"
+				}
+			]
+		},
+		{
+			"id": "c_mxh7g9u4h9",
+			"series": "s_mxg2dj34fm",
+			"name": "你炒啥",
+			"type": "spell",
+			"cost": 10,
+			"rar": 2,
+			"cls": "wok",
+			"text": "對所有敵人造成 4 點傷害，隨後對隨機敵人造成 1 點傷害 4 次",
+			"auto_text": false,
+			"art_desc": "一個拿著鍋鏟的廚師罵客人",
+			"play": [
+				{
+					"op": "damage_all_enemies",
+					"n": 4
+				},
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 4
+				}
+			]
+		},
+		{
+			"id": "c_mxh7l8if1h",
+			"series": "s_mxg2dj34fm",
+			"name": "清冰兵",
+			"type": "minion",
+			"cost": 1,
+			"rar": 1,
+			"cls": "ice",
+			"text": "【登場】抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 0,
+			"hp": 2,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxh7n9fwc5",
+			"series": "s_mxg2dj34fm",
+			"name": "漁網騎士",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "goldfish",
+			"text": "【登場】複製對手牌庫裡的一張牌，放進你的手牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 2,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "copy_deck",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxh7ps1bnh",
+			"series": "s_mxg2dj34fm",
+			"name": "武蝦",
+			"type": "minion",
+			"cost": 5,
+			"rar": 1,
+			"cls": "wok",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 5,
+			"hp": 3,
+			"kw": [
+				"charge",
+				"shield"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxh7sawe7i",
+			"series": "s_mxg2dj34fm",
+			"name": "冰冰姐泡湯",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【打烊】對敵方英雄造成 1 點傷害。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 6,
+			"hp": 7,
+			"kw": [
+				"taunt",
+				"shield"
+			],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "damage_enemy_hero",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxh7vq2syd",
+			"series": "s_mxg2dj34fm",
+			"name": "融化冰獸",
+			"type": "minion",
+			"cost": 8,
+			"rar": 3,
+			"cls": "ice",
+			"text": "【登場】凍結所有敵人。\n【打烊】對所有手下造成 1 點傷害。",
+			"auto_text": false,
+			"art_desc": "",
+			"atk": 2,
+			"hp": 10,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "freeze_enemies"
+				}
+			],
+			"end_turn": [
+				{
+					"op": "damage_all_minions",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxh82ednqo",
+			"series": "s_mxg2dj34fm",
+			"name": "魚死網破",
+			"type": "spell",
+			"cost": 5,
+			"rar": 3,
+			"cls": "goldfish",
+			"text": "對所有手下造成 5 點傷害。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "damage_all_minions",
+					"n": 5
+				}
+			]
+		},
+		{
+			"id": "c_mxh89stmdf",
+			"series": "s_mxg2dj34fm",
+			"name": "百元熱炒",
+			"type": "minion",
+			"cost": 10,
+			"rar": 3,
+			"cls": "wok",
+			"text": "【收攤】對所有手下造成 10 點傷害。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 10,
+			"hp": 10,
+			"kw": [
+				"charge",
+				"shield"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "damage_all_minions",
+					"n": 10
+				}
+			]
+		},
+		{
+			"id": "c_mxh8cf04yy",
+			"series": "s_mxg2dj34fm",
+			"name": "刨冰吱吱猴王",
+			"type": "minion",
+			"cost": 7,
+			"rar": 4,
+			"cls": "ice",
+			"text": "【登場】召喚 4 個 1/2 的冷吱吱猴。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 7,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 4,
+					"id": "c_mxh8f7i11n"
+				}
+			]
+		},
+		{
+			"id": "c_mxh8f7i11n",
+			"series": "s_mxg2dj34fm",
+			"name": "冷吱吱猴",
+			"type": "minion",
+			"cost": 1,
+			"rar": 1,
+			"cls": "ice",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 2,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxh8lxo306",
+			"series": "s_mxg2dj34fm",
+			"name": "海底撈",
+			"type": "spell",
+			"cost": 7,
+			"rar": 4,
+			"cls": "goldfish",
+			"text": "召喚一個 5/3 的武蝦，召喚一個 3/4 的黑金魚打手。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "c_mxh7ps1bnh"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "blackfish"
+				}
+			]
+		},
+		{
+			"id": "c_mxh8rfsgh5",
+			"series": "s_mxg2dj34fm",
+			"name": "熱氣沖天",
+			"type": "spell",
+			"cost": 6,
+			"rar": 4,
+			"cls": "wok",
+			"text": "你的所有手下獲得【鍋蓋】，你的所有手下 +1/+0。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "give_shield_all"
+				},
+				{
+					"op": "buff_all",
+					"a": 1,
+					"h": 0
 				}
 			]
 		}
