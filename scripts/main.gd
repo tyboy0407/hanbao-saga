@@ -181,6 +181,11 @@ var last_pack: Array = []
 var toast_lbl: Label
 var album_from := "shop"      # 圖鑑是從哪裡打開的，按返回就回那裡
 var shop_series := 0          # 夜市服務處正在看第幾個卡包系列
+var shop_rules := false       # 右下角正在看抽卡規則（不是卡包介紹）
+var shop_say: Array = []      # 服務處小妹下次重畫時要說的話：[心情, 台詞]；空的就照狀況打招呼
+var shop_pokes := 0           # 點了小妹幾下
+var shelf_packs: Array = []   # 貨架上這一排的卡包（Control）
+var clerk: Dictionary = {}    # 服務處小妹：{tr 圖, at 動畫格, mood 心情, t0 從第幾拍開始播, label 台詞, bubble, tw}
 var custom_warnings: Array = []
 
 # ---- 音效與演出 ----
@@ -212,6 +217,23 @@ var dev_flags: Dictionary = {}    # --tweak 檔案裡的實驗開關
 const CRUMB := Color("f2a65a")    # 食物屑屑的顏色
 const PACK_K := 1.25              # 開卡包時卡片的大小
 const PACK_ART := Vector2(64, 90) # 卡包封面圖的大小（像素圖，畫面上放大 3～4 倍）
+const SHELF_PER_PAGE := 5         # 服務處的貨架一排放幾包
+const CLERK_ART := Vector2(64, 80) # 服務處小妹的像素圖大小（art/clerk，由 tools/gen_clerk.py 畫）
+const CLERK_K := 4
+## 小妹的每種心情：[動畫有幾格, 播幾輪後回到待機（0＝一直播）]。格數要跟 tools/gen_clerk.py 的 MOODS 一樣。
+const CLERK_MOODS := {idle = [32, 0], hello = [16, 2], talk = [8, 3], point = [16, 2], happy = [16, 2], wow = [16, 3], sorry = [16, 3], shy = [16, 2]}
+const CLERK_HELLO := [
+	"歡迎光臨夜市服務處～！今天想抽哪一包呀？",
+	"嗨嗨！貨架上的卡包都是剛到的，慢慢挑～",
+	"來囉來囉！看中哪一包就點一下，我幫你介紹！",
+]
+const CLERK_TIPS := [
+	"小撇步：同一種稀有度裡，還沒收滿的卡會先出現喔！",
+	"重複的卡會自動換成金幣和食物屑屑，屑屑可以去兌換所換會動的卡面！",
+	"每一包至少有一張稀有以上，不會整包都是普通卡的！",
+	"想知道還缺哪些卡？櫃台上的「卡片圖鑑」翻一翻就知道～",
+	"我最喜歡看大家撕開卡包的那一瞬間了！",
+]
 var pack_items: Array = []        # 開卡包畫面的每一格：{slot, back, glow, e, open, home}
 var pack_left := 0                # 還有幾張沒翻開
 var pack_token := 0               # 每開一包加一：還在跑的翻牌動畫看到號碼不對就收手
@@ -254,12 +276,12 @@ const TUT_TOUR := [
 		"共用卡每位攤販都能放；專用卡只有這位攤販能用，通常是他打法的核心。\n按這兩個鈕切換。"],
 	["editor", Rect2(940, 66, 330, 650), "牌組裡的牌",
 		"右邊是已經放進牌組的牌，點一列就拿掉一張。\n上面的長條是銅板曲線：便宜的牌太少，前幾回合會沒牌可出。\n同一張最多 2 張，傳說和頂級最多 1 張。懶得排就按「自動補滿」。排好按左上角的「完成」。"],
-	["shop", Rect2(452, 98, 376, 432), "抽卡包",
-		"一包 {COST} 金幣、{SIZE} 張卡，至少一張稀有以上。有好幾個系列時，按兩邊的箭頭切換。\n買了之後點一下卡包把它撕開，再一張一張翻。\n抽到的新卡要到「夜市備攤」放進牌組才用得到。"],
-	["shop", Rect2(90, 118, 342, 410), "稀有度和機率",
-		"卡片分五種稀有度，越稀有越難抽到。\n同一種稀有度裡，還沒收滿的卡會先出現；全部收滿才會抽到重複的，重複的自動換成金幣和食物屑屑。\n連續好幾包沒出傳說會有保底。"],
-	["shop", Rect2(848, 118, 342, 450), "收藏和兌換",
-		"上面是這個系列收了幾種卡。\n「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換會動的卡面和攤販頭像。"],
+	["shop", Rect2(450, 78, 808, 298), "卡包貨架",
+		"所有的卡包系列都排在貨架上，點一包就選它。一包 {COST} 金幣、{SIZE} 張卡，至少一張稀有以上。\n買了之後點一下卡包把它撕開，再一張一張翻。\n抽到的新卡要到「夜市備攤」放進牌組才用得到。"],
+	["shop", Rect2(450, 374, 808, 248), "稀有度、機率和抽卡",
+		"這裡是選到那一包的介紹，還有五種稀有度的抽中機率和你收了幾種。越稀有越難抽到。\n同一種稀有度裡，還沒收滿的卡會先出現；全部收滿才會抽到重複的，重複的自動換成金幣和食物屑屑。\n連續好幾包沒出傳說會有保底。完整的說明按「抽卡規則」。"],
+	["shop", Rect2(16, 66, 432, 558), "服務處小妹",
+		"小妹會跟你說現在的狀況：金幣夠不夠、快不快到保底、選到的那一包還差幾種。點點她，她會跟你說小撇步。\n櫃台上的「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換會動的卡面和攤販頭像。"],
 	["solo", Rect2(58, 118, 1164, 342), "電腦對戰：四種難度",
 		"先從「簡單」開始熟悉。打贏拿金幣，輸了也有安慰獎；連勝的話獎金還會加成。\n最右邊的難度要先打贏一次「困難」才會開放。"],
 	["solo", Rect2(58, 464, 1164, 116), "今日特別場",
@@ -391,6 +413,7 @@ func _process(dt: float) -> void:
 		for at in anim_cache.values():
 			if at != null:
 				_anim_region(at)
+		clerk_frame()
 	if net_mode != "":
 		net_tick()
 
@@ -2080,56 +2103,302 @@ func render_shop() -> void:
 	var ids: Array = DB.pack_pool(ser.id)
 	var own_n: int = DB.pool("", ser.id).size()
 	var extra_n: int = ids.size() - own_n          # 從基本包借來的普通卡
-	label(start_layer, Rect2(0, 70, W, 26), "金幣從對戰、每日任務和簽到賺來；抽到重複的卡會換回金幣和食物屑屑。", 16, Color("d8cfee"))
-	# 中：卡包（有好幾個系列時可以左右切換）
+	var say: Array = shop_say if not shop_say.is_empty() else clerk_greeting()
+	shop_say = []
+	draw_clerk(say)
+	draw_shelf(all)
+	# 右下：選到的那一包（介紹、機率和收藏、抽卡）
+	panel(start_layer, Rect2(456, 380, 796, 236), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	panel(start_layer, Rect2(966, 398, 2, 200), sb(Color(GOLD, 0.3)))
 	var sname: String = ser.name
-	var glow := panel(start_layer, Rect2(560, 136, 160, 220), sb(Color(MONEY, 0.5), NO_COLOR, 0, 40, Color(MONEY, 0.5), 34))
-	glow.modulate.a = 0.55
-	var pack := pack_node(start_layer, Vector2(544, 106), ser, 3)
-	if speed > 0.0:
-		# 卡包輕輕浮著
-		var ft := pack.create_tween().set_loops()
-		ft.tween_property(pack, "position:y", 100.0, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		ft.tween_property(pack, "position:y", 106.0, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	var info := "一包 %d 張・這個系列共 %d 種卡" % [PACK_SIZE, own_n]
-	if extra_n > 0:
-		info += "＋基本包的普通卡 %d 種" % extra_n
-	if all.size() > 1:
-		style_button(mk_button(start_layer, Rect2(466, 214, 58, 68), "◀", 26, _shop_turn.bind(-1)), Color("c9c2dd"))
-		style_button(mk_button(start_layer, Rect2(756, 214, 58, 68), "▶", 26, _shop_turn.bind(1)), Color("c9c2dd"))
-		info = "系列 %d／%d・" % [shop_series + 1, all.size()] + info
-	label(start_layer, Rect2(390, 388, 500, 22), info, 14, GOLD, true)
-	wrap_label(start_layer, Rect2(440, 412, 400, 40), ser.desc, 14, CREAM)
-	var b := mk_button(start_layer, Rect2(480, 456, 320, 66), "抽一包　%d 金幣" % PACK_COST, 25, buy_pack)
+	if shop_rules:
+		label(start_layer, Rect2(480, 390, 470, 32), "抽卡規則", 22, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+		wrap_label(start_layer, Rect2(480, 426, 470, 182),
+			("每包會開出這個系列的卡，再加上「%s」的普通卡，至少一張稀有以上。" % DB.SERIES[0].name if extra_n > 0
+				else "每包只會開出這個系列的卡，【共用】卡和【攤販專用】卡都在裡面，至少一張稀有以上。")
+				+ "\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）和食物屑屑。\n系列裡沒有的稀有度，會改開最接近的。\n連續好幾包沒出傳說以上的卡會有保底。" % [
+				DB.RARITY[0].dust, DB.RARITY[1].dust, DB.RARITY[2].dust, DB.RARITY[3].dust, DB.RARITY[4].dust],
+			14, Color("e6def5"), HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+	else:
+		var info := "一包 %d 張・這個系列共 %d 種卡" % [PACK_SIZE, own_n]
+		if extra_n > 0:
+			info += "＋基本包的普通卡 %d 種" % extra_n
+		label(start_layer, Rect2(480, 388, 470, 34), sname, 23, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(start_layer, Rect2(480, 422, 470, 20), info, 13, GOLD, false, HORIZONTAL_ALIGNMENT_LEFT)
+		wrap_label(start_layer, Rect2(480, 446, 470, 40), ser.desc, 14, CREAM, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
+		# 五種稀有度：抽中機率和這一包收了幾種
+		var got: Array = [0, 0, 0, 0, 0]
+		var total: Array = [0, 0, 0, 0, 0]
+		var have := 0
+		for id in ids:
+			var cr: int = DB.rar_of(id)
+			total[cr] += 1
+			if owned(id) > 0:
+				got[cr] += 1
+				have += 1
+		for r in DB.RARITY.size():
+			var cx := 480.0 + r * 94.0
+			var rar: Dictionary = DB.RARITY[r]
+			gem(start_layer, Vector2(cx + 47, 503), 7, r)
+			label(start_layer, Rect2(cx, 514, 94, 22), rar.name, 14, Color(rar.color), true)
+			label(start_layer, Rect2(cx, 536, 94, 20), "機率 %d%%" % rar.rate, 13, CREAM)
+			label(start_layer, Rect2(cx, 556, 94, 20), "收 %d／%d" % [got[r], total[r]] if total[r] > 0 else "這包沒有", 13,
+				GOLD if total[r] > 0 and got[r] >= total[r] else Color("d8cfee"))
+		label(start_layer, Rect2(480, 582, 470, 24), ("這包開得出的卡：已收 %d／%d 種" if extra_n > 0 else "這個系列：已收 %d／%d 種") % [have, ids.size()],
+			14, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var b := mk_button(start_layer, Rect2(984, 398, 250, 72), "抽一包　%d 金幣" % PACK_COST, 23, buy_pack)
 	b.disabled = prof.coins < PACK_COST
 	if b.disabled:
-		label(start_layer, Rect2(380, 528, 520, 26), "金幣不夠，先去打幾場對戰再來。", 16, Color("ff8a8a"), true)
-	label(start_layer, Rect2(380, 556, 520, 24), pity_text(), 14, Color("d8cfee"))
-	# 左：機率
-	var lp := plain(start_layer, Rect2(96, 124, 330, 398))
-	panel(lp, Rect2(0, 0, 330, 398), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
-	label(lp, Rect2(0, 12, 330, 26), "每張卡的抽中機率", 17, CREAM, true)
-	for r in DB.RARITY.size():
-		var y := 52.0 + r * 38.0
-		var rar: Dictionary = DB.RARITY[r]
-		gem(lp, Vector2(40, y + 14), 8, r)
-		label(lp, Rect2(62, y, 130, 28), rar.name, 18, Color(rar.color), true, HORIZONTAL_ALIGNMENT_LEFT)
-		label(lp, Rect2(190, y, 110, 28), "%d%%" % rar.rate, 18, CREAM, true, HORIZONTAL_ALIGNMENT_RIGHT)
-	wrap_label(lp, Rect2(22, 246, 286, 146),
-		("每包會開出這個系列的卡，再加上「%s」的普通卡，至少一張稀有以上。" % DB.SERIES[0].name if extra_n > 0
-			else "每包只會開出這個系列的卡，【共用】卡和【攤販專用】卡都在裡面，至少一張稀有以上。")
-			+ "\n同一個稀有度裡，還沒收滿的卡會先出現；全部收滿後才會抽到重複的，並自動換成金幣（%d／%d／%d／%d／%d）和食物屑屑。\n系列裡沒有的稀有度，會改開最接近的。" % [
-			DB.RARITY[0].dust, DB.RARITY[1].dust, DB.RARITY[2].dust, DB.RARITY[3].dust, DB.RARITY[4].dust],
-		13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
-	# 右：這個系列的收藏進度
-	draw_progress(Rect2(854, 124, 330, 300), ids, ("「%s」開得出的卡" if extra_n > 0 else "「%s」的收藏") % sname)
-	style_button(mk_button(start_layer, Rect2(894, 440, 250, 56), "卡片圖鑑", 22, open_album.bind("shop")), Color("ffb3d1"))
-	style_button(mk_button(start_layer, Rect2(894, 506, 250, 56), "屑屑兌換所", 22, open_crumbs), CRUMB)
+		label(start_layer, Rect2(972, 474, 274, 22), "金幣不夠，先去打幾場對戰再來。", 13, Color("ff8a8a"), true)
+		# 按不下去的按鈕上面蓋一塊看不見的：點了小妹會跟你說還差多少
+		hit_area(start_layer, Rect2(984, 398, 250, 72), func() -> void:
+			snd("ui_error", 0.8)
+			clerk_say("sorry", "金幣還差 %s 個…打幾場對戰、領個簽到就有了，我在這裡等你！" % money(PACK_COST - int(prof.coins))))
+	wrap_label(start_layer, Rect2(984, 498, 250, 40), pity_text(), 13, Color("d8cfee"))
+	style_button(mk_button(start_layer, Rect2(1024, 548, 170, 46), "回卡包介紹" if shop_rules else "抽卡規則", 17, _shop_rules), Color("c9c2dd"))
 
 
-func _shop_turn(d: int) -> void:
-	var n: int = DB.open_series().size()
-	shop_series = posmod(shop_series + d, n)
+## 一塊看不見、可以點的區域（蓋在畫好的東西上面）。
+func hit_area(parent: Node, rect: Rect2, cb: Callable) -> Button:
+	var h := Button.new()
+	for key in ["normal", "hover", "pressed", "disabled", "focus"]:
+		h.add_theme_stylebox_override(key, StyleBoxEmpty.new())
+	h.focus_mode = Control.FOCUS_NONE
+	h.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	h.pressed.connect(cb)
+	parent.add_child(h)
+	h.position = rect.position
+	h.size = rect.size
+	return h
+
+
+## 右上：卡包貨架。所有開放的系列排成一排，點一包就選它；一排放不下（超過 SHELF_PER_PAGE 包）就分頁。
+func draw_shelf(all: Array) -> void:
+	var box := Rect2(456, 84, 796, 286)
+	panel(start_layer, box, sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	label(start_layer, Rect2(480, 92, 90, 26), "卡包貨架", 17, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(start_layer, Rect2(562, 92, 300, 26), "點一包，看它的介紹", 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
+	var pages: int = (all.size() + SHELF_PER_PAGE - 1) / SHELF_PER_PAGE
+	var page: int = shop_series / SHELF_PER_PAGE
+	if pages > 1:
+		label(start_layer, Rect2(1000, 92, 228, 26), "第 %d／%d 排" % [page + 1, pages], 14, GOLD, true, HORIZONTAL_ALIGNMENT_RIGHT)
+		style_button(mk_button(start_layer, Rect2(464, 188, 40, 68), "◀", 20, _shop_page.bind(-1)), Color("c9c2dd"))
+		style_button(mk_button(start_layer, Rect2(1204, 188, 40, 68), "▶", 20, _shop_page.bind(1)), Color("c9c2dd"))
+	# 層板
+	panel(start_layer, Rect2(514 if pages > 1 else 474, 312, 680 if pages > 1 else 760, 14), sb(Color("905a34"), INK, 3, 5, Color(0, 0, 0, 0.4), 4))
+	var first := page * SHELF_PER_PAGE
+	var n: int = mini(SHELF_PER_PAGE, all.size() - first)
+	var slot := 136.0 if n >= SHELF_PER_PAGE else 150.0
+	var x0 := box.position.x + (box.size.x - n * slot) / 2
+	shelf_packs.clear()
+	for j in n:
+		var i := first + j
+		var s: Dictionary = all[i]
+		var on := i == shop_series
+		var px := x0 + j * slot + (slot - PACK_ART.x * 2) / 2
+		var py := 122.0 if on else 132.0      # 選到的那一包被拿起來一點
+		if on:
+			var glow := panel(start_layer, Rect2(px + 16, py + 24, 96, 132), sb(Color(MONEY, 0.5), NO_COLOR, 0, 30, Color(MONEY, 0.5), 28))
+			glow.modulate.a = 0.6
+		var pk := pack_node(start_layer, Vector2(px, py), s, 2)
+		shelf_packs.append(pk)
+		if not on:
+			pk.modulate = Color(0.74, 0.74, 0.84)
+		elif speed > 0.0:
+			var ft := pk.create_tween().set_loops()
+			ft.tween_property(pk, "position:y", py - 5.0, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			ft.tween_property(pk, "position:y", py, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		var pool: Array = DB.pack_pool(s.id)
+		var have := 0
+		for id in pool:
+			if owned(id) > 0:
+				have += 1
+		var full := have >= pool.size()
+		label(start_layer, Rect2(x0 + j * slot, 334, slot, 24), "已收滿" if full else "收藏 %d／%d" % [have, pool.size()], 14,
+			PICK if on else (GOLD if full else Color("d8cfee")), on)
+		var hit := hit_area(start_layer, Rect2(x0 + j * slot, 118, slot, 244), _shop_pick.bind(i))
+		if not on:
+			hit.mouse_entered.connect(func() -> void:
+				if is_instance_valid(pk):
+					pk.modulate = Color.WHITE
+					pk.scale = Vector2(1.05, 1.05)
+					snd("card_hover", 0.5, 1.3))
+			hit.mouse_exited.connect(func() -> void:
+				if is_instance_valid(pk):
+					pk.modulate = Color(0.74, 0.74, 0.84)
+					pk.scale = Vector2.ONE)
+
+
+## 左邊：服務台和小妹。say 是 [心情, 台詞]。
+## 小妹是 64x80 的像素圖放大 4 倍（art/clerk，由 tools/gen_clerk.py 畫），下半身被櫃台擋住；對話框在她頭上。
+func draw_clerk(say: Array) -> void:
+	# 攤位的後牆和一串小燈泡
+	panel(start_layer, Rect2(36, 188, 392, 262), sb(Color("2a1e4a", 0.62), Color(GOLD, 0.4), 2, 18))
+	var bulbs := ["f4705c", "f8c832", "7ce2d2", "ffb4cc"]
+	for i in 9:
+		var bx := 60.0 + i * 43.0
+		var by := 204.0 - (4.0 - absf(i - 4.0)) * 1.5
+		var bulb := panel(start_layer, Rect2(bx - 5, by - 5, 10, 10), sb(Color(bulbs[i % bulbs.size()]), INK, 2, 5, Color(bulbs[i % bulbs.size()], 0.7), 6))
+		bulb.modulate.a = 1.0 if i % 3 != 1 else 0.6
+	var at := AtlasTexture.new()
+	at.filter_clip = true
+	var tr := TextureRect.new()
+	tr.texture = at
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	start_layer.add_child(tr)
+	tr.position = Vector2(104, 168)
+	tr.size = CLERK_ART * CLERK_K
+	tr.pivot_offset = Vector2(tr.size.x / 2, tr.size.y)
+	# 櫃台：檯面和正面，正面放看收藏、換獎勵的兩個按鈕
+	panel(start_layer, Rect2(30, 452, 404, 164), sb(Color("6a3e26"), INK, 3, 10, Color(0, 0, 0, 0.4), 6))
+	panel(start_layer, Rect2(22, 438, 420, 22), sb(Color("c68c56"), INK, 3, 8))
+	label(start_layer, Rect2(30, 464, 404, 24), "看收藏、換獎勵，都在這裡", 14, Color("f8d48e"), true)
+	style_button(mk_button(start_layer, Rect2(46, 496, 182, 58), "卡片圖鑑", 21, open_album.bind("shop")), Color("ffb3d1"))
+	style_button(mk_button(start_layer, Rect2(236, 496, 182, 58), "屑屑兌換所", 21, open_crumbs), CRUMB)
+	label(start_layer, Rect2(30, 570, 404, 28), "你開過 %d 包卡包・抽到 %d 張傳說以上" % [int(prof.stats.packs), int(prof.stats.legends)], 14, Color("e8c9a0"))
+	# 對話框
+	var tail := panel(start_layer, Rect2(196, 160, 22, 22), sb(CREAM, INK, 3, 3))
+	tail.pivot_offset = Vector2(11, 11)
+	tail.rotation = PI / 4
+	var bubble := panel(start_layer, Rect2(40, 84, 384, 90), sb(CREAM, INK, 3, 18))
+	panel(start_layer, Rect2(198, 169, 18, 5), sb(CREAM))
+	panel(start_layer, Rect2(56, 72, 96, 26), sb(Color("f272a2"), INK, 3, 13))
+	label(start_layer, Rect2(56, 72, 96, 26), "夜市小妹", 14, Color.WHITE, true)
+	var bl := wrap_label(start_layer, Rect2(60, 98, 344, 72), "", 16, INK, HORIZONTAL_ALIGNMENT_LEFT)
+	clerk = {tr = tr, at = at, mood = "idle", t0 = anim_tick, label = bl, bubble = bubble, tw = null}
+	hit_area(start_layer, Rect2(130, 212, 204, 226), clerk_poke)
+	clerk_say(str(say[0]), str(say[1]), false)
+
+
+## 小妹換一個心情、說一句話。心情播完會自己回到待機（clerk_frame）。
+func clerk_say(mood: String, text: String, pop: bool = true) -> void:
+	if clerk.is_empty() or not is_instance_valid(clerk.get("tr")):
+		return
+	clerk.mood = mood if CLERK_MOODS.has(mood) and art_tex("clerk/" + mood) != null else "idle"
+	clerk.t0 = anim_tick
+	clerk.at.atlas = art_tex("clerk/" + str(clerk.mood))
+	clerk_frame()
+	var l: Label = clerk.label
+	l.add_theme_font_size_override("font_size", 16 if text.length() <= 60 else 14)
+	l.text = text
+	if clerk.tw != null and clerk.tw.is_valid():
+		clerk.tw.kill()
+	clerk.tw = null
+	l.visible_ratio = 1.0
+	if speed > 0.0 and not sim:
+		# 字一個一個冒出來，小妹彈一下
+		l.visible_ratio = 0.0
+		var tw := l.create_tween()
+		tw.tween_property(l, "visible_ratio", 1.0, clampf(text.length() * 0.028, 0.25, 1.1))
+		clerk.tw = tw
+		if pop:
+			var tr: TextureRect = clerk.tr
+			tr.scale = Vector2(1.05, 0.95)
+			tr.create_tween().tween_property(tr, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## 小妹的動畫換到現在該播的那一格（_process 每 1/8 秒叫一次）。
+func clerk_frame() -> void:
+	if clerk.is_empty() or not is_instance_valid(clerk.get("tr")):
+		return
+	var info: Array = CLERK_MOODS.get(clerk.mood, CLERK_MOODS.idle)
+	var f: int = maxi(anim_tick - int(clerk.t0), 0)
+	if int(info[1]) > 0 and f >= int(info[0]) * int(info[1]):
+		clerk.mood = "idle"
+		clerk.t0 = anim_tick
+		clerk.at.atlas = art_tex("clerk/idle")
+		info = CLERK_MOODS.idle
+		f = 0
+	f %= int(info[0])
+	clerk.at.region = Rect2((f % ANIM_COLS) * CLERK_ART.x, (f / ANIM_COLS) * CLERK_ART.y, CLERK_ART.x, CLERK_ART.y)
+
+
+## 走進服務處時小妹說的話：金幣不夠、快到保底，不然就打招呼。
+func clerk_greeting() -> Array:
+	if int(prof.coins) < PACK_COST:
+		return ["sorry", "啊…金幣還差 %s 個才夠抽一包。去打幾場對戰、領個簽到再回來，我等你！" % money(PACK_COST - int(prof.coins))]
+	var left: int = maxi(1, META.PITY_PACKS - int(prof.pity))
+	if left <= 3:
+		return ["point", "偷偷跟你說…再 %d 包以內，一定會出傳說以上的卡喔！" % left]
+	return ["hello", CLERK_HELLO.pick_random()]
+
+
+## 選了一包卡包：小妹介紹它（收了幾種、還差幾種）。
+func clerk_intro(ser: Dictionary) -> Array:
+	var pool: Array = DB.pack_pool(ser.id)
+	var have := 0
+	for id in pool:
+		if owned(id) > 0:
+			have += 1
+	if have >= pool.size():
+		return ["wow", "「%s」你全部收滿了耶，太強了吧！再抽只會換到金幣和屑屑喔。" % ser.name]
+	if have == 0:
+		return ["point", "「%s」你還沒開過呢！%d 種卡都是新的，第一包最有驚喜～" % [ser.name, pool.size()]]
+	return ["point", "「%s」有 %d 種卡，你收了 %d 種，再 %d 種就收滿囉！" % [ser.name, pool.size(), have, pool.size() - have]]
+
+
+## 點小妹：前幾下有固定的反應，之後輪流講小提醒。
+func clerk_poke() -> void:
+	snd("card_hover", 0.7, 1.5)
+	var k := shop_pokes % (3 + CLERK_TIPS.size())
+	shop_pokes += 1
+	match k:
+		0:
+			clerk_say("happy", "嘿嘿，找我嗎？想知道什麼儘管問！")
+		1:
+			clerk_say("talk", "卡包的事問我就對了！再點我一下，我跟你說小撇步。")
+		2:
+			clerk_say("shy", "不、不要一直戳我啦～會癢耶！")
+		_:
+			clerk_say("point" if k % 2 == 1 else "talk", CLERK_TIPS[k - 3])
+
+
+## 開完卡包按「回服務處」：小妹看你抽到什麼。
+func shop_return() -> void:
+	var best := -1
+	var top := ""
+	var fresh := 0
+	var dust := 0
+	for e in last_pack:
+		if int(e.rar) > best:
+			best = int(e.rar)
+			top = str(e.id)
+		fresh += 1 if e.new else 0
+		dust += int(e.dust)
+	if best >= 3 and DB.CARDS.has(top):
+		shop_say = ["wow", "哇啊啊！是%s「%s」！今天手氣也太旺了吧！" % [DB.RARITY[best].name, DB.CARDS[top].name]]
+	elif fresh > 0:
+		shop_say = ["happy", "抽到 %d 種新卡！記得去「夜市備攤」把它們放進牌組喔～" % fresh]
+	elif dust > 0:
+		shop_say = ["sorry", "這包都是你有的卡…不過換回了 %d 金幣，下一包一定更好！" % dust]
+	elif best >= 0:
+		shop_say = ["happy", "卡又變多了！牌組可以排得更厲害囉～"]
+	render_shop()
+
+
+func _shop_pick(i: int) -> void:
+	var all: Array = DB.open_series()
+	if i < 0 or i >= all.size():
+		return
+	snd("ui_click")
+	shop_series = i
+	shop_rules = false
+	shop_say = clerk_intro(all[i])
+	refresh_screen.call_deferred()
+
+
+func _shop_page(d: int) -> void:
+	var all: Array = DB.open_series()
+	var pages: int = (all.size() + SHELF_PER_PAGE - 1) / SHELF_PER_PAGE
+	_shop_pick(mini(posmod(shop_series / SHELF_PER_PAGE + d, pages) * SHELF_PER_PAGE, all.size() - 1))
+
+
+func _shop_rules() -> void:
+	shop_rules = not shop_rules
+	shop_say = ["point", "規則都寫在右邊囉！簡單說：沒收滿的卡會先出現，重複的會換成金幣和屑屑。"] if shop_rules else ["talk", "看好了嗎？挑一包喜歡的吧！"]
 	refresh_screen.call_deferred()
 
 
@@ -5872,7 +6141,7 @@ func pack_done() -> void:
 	label(start_layer, Rect2(0, 484, W, 24), pity_text(), 14, Color("d8cfee"))
 	var again := mk_button(start_layer, Rect2(W / 2 - 270, 520, 260, 62), "再抽一包　%d 金幣" % PACK_COST, 21, buy_pack)
 	again.disabled = prof.coins < PACK_COST
-	style_button(mk_button(start_layer, Rect2(W / 2 + 10, 520, 260, 62), "回服務處", 21, render_shop), Color("c9c2dd"))
+	style_button(mk_button(start_layer, Rect2(W / 2 + 10, 520, 260, 62), "回服務處", 21, shop_return), Color("c9c2dd"))
 	if dust > 0:
 		snd("coins_many", 0.8)
 	if crumbs > 0:
@@ -7659,6 +7928,31 @@ func dev_shots_new(dir: String) -> void:
 	await shot(dir + "/32_prep.png")
 	render_shop()
 	await shot(dir + "/33_shop.png")
+	shop_pokes = 2
+	clerk_poke()
+	await shot(dir + "/33b_shop_shy.png")
+	shop_rules = true
+	shop_say = ["point", "規則都寫在右邊囉！簡單說：沒收滿的卡會先出現，重複的會換成金幣和屑屑。"]
+	render_shop()
+	await shot(dir + "/33c_shop_rules.png")
+	shop_rules = false
+	var shot_coins: int = prof.coins
+	prof.coins = 120
+	if DB.open_series().size() > 1:
+		shop_series = 1
+		shop_say = clerk_intro(DB.open_series()[1])
+	render_shop()
+	await shot(dir + "/33d_shop_series.png")
+	prof.coins = shot_coins
+	var shot_many: Array = []
+	for shot_i in 7:
+		shot_many.append(DB.open_series()[shot_i % DB.open_series().size()])
+	shop_series = 5
+	screen_begin("shop", "夜市服務處", render_menu)
+	draw_shelf(shot_many)
+	await shot(dir + "/33e_shop_pages.png")
+	shop_series = 0
+	render_shop()
 	# 對戰中的演出
 	my_hero = "chicken"
 	new_game("chicken", "tofu")
@@ -8592,7 +8886,7 @@ func dev_uitest() -> void:
 	var cards_before := 0
 	for id in prof.cards:
 		cards_before += owned(id)
-	await dev_click(o + Vector2(640, 463))
+	await dev_click(o + Vector2(1109, 434))
 	var dust := 0
 	var kept := 0
 	var best := 0
@@ -8806,9 +9100,76 @@ func dev_uitest() -> void:
 	show_start()
 	render_shop()
 	await frames(2)
-	await dev_click(o + Vector2(785, 248))
+	await dev_click(o + Vector2(929, 220))
 	await frames(3)
-	dev_check("夜市服務處可以切換卡包系列", DB.open_series().size() == 2 and shop_series == 1)
+	dev_check("夜市服務處：點貨架上的卡包就切換系列", DB.open_series().size() == 2 and shop_series == 1 and shelf_packs.size() == 2)
+	dev_check("選了卡包，小妹會介紹它", str(clerk.label.text).contains("測試包"))
+	# 服務處小妹
+	var mood_ok := true
+	for mood_k in CLERK_MOODS:
+		var ct := art_tex("clerk/" + str(mood_k))
+		var mood_rows: int = (int(CLERK_MOODS[mood_k][0]) + ANIM_COLS - 1) / ANIM_COLS
+		if ct == null or ct.get_width() != int(CLERK_ART.x) * ANIM_COLS or ct.get_height() != int(CLERK_ART.y) * mood_rows:
+			mood_ok = false
+	dev_check("小妹的每種心情都有動畫圖", mood_ok)
+	shop_pokes = 0
+	var line0: String = clerk.label.text
+	await dev_click(o + Vector2(232, 330))
+	dev_check("點小妹，她會換一句話、換個心情", shop_pokes == 1 and clerk.label.text != line0 and clerk.mood == "happy")
+	await dev_click(o + Vector2(232, 330))
+	await dev_click(o + Vector2(232, 330))
+	dev_check("一直點她會害羞", clerk.mood == "shy")
+	clerk.t0 = anim_tick - 200
+	clerk_frame()
+	dev_check("心情播完會回到待機", clerk.mood == "idle" and clerk.at.atlas == art_tex("clerk/idle"))
+	for poke_i in CLERK_TIPS.size() + 4:
+		clerk_poke()
+	dev_check("小撇步輪完會從頭再來，不會出錯", shop_pokes == CLERK_TIPS.size() + 7 and str(clerk.label.text) != "")
+	await dev_click(o + Vector2(1109, 571))
+	await frames(3)
+	dev_check("按「抽卡規則」會換成規則說明，小妹也會講", shop_rules and screen == "shop" and str(clerk.label.text).contains("規則"))
+	await dev_click(o + Vector2(1109, 571))
+	await frames(3)
+	dev_check("再按一次回到卡包介紹", not shop_rules)
+	var coins_keep: int = prof.coins
+	prof.coins = PACK_COST - 120
+	render_shop()
+	await frames(2)
+	dev_check("金幣不夠：小妹一進門就說還差多少", clerk.mood == "sorry" and str(clerk.label.text).contains("120"))
+	clerk_say("idle", "")
+	await dev_click(o + Vector2(1109, 434))
+	dev_check("金幣不夠時點抽卡按鈕：不會抽，小妹會提醒", screen == "shop" and prof.coins == PACK_COST - 120 and str(clerk.label.text).contains("120"))
+	prof.coins = PACK_COST * 3
+	prof.pity = META.PITY_PACKS - 2
+	dev_check("快到保底：小妹會提醒", str(clerk_greeting()[1]).contains("2 包"))
+	prof.pity = 0
+	dev_check("平常：小妹打招呼", clerk_greeting()[0] == "hello" and CLERK_HELLO.has(clerk_greeting()[1]))
+	last_pack = [{id = "c_test1", rar = 0, new = true, dust = 0, crumbs = 0}, {id = "c_test2", rar = 1, new = false, dust = 25, crumbs = 1}]
+	shop_return()
+	await frames(2)
+	dev_check("開完卡包回服務處：抽到新卡，小妹替你開心", screen == "shop" and clerk.mood == "happy" and str(clerk.label.text).contains("1 種新卡"))
+	last_pack = [{id = "c_test1", rar = 3, new = true, dust = 0, crumbs = 0}]
+	shop_return()
+	await frames(2)
+	dev_check("抽到傳說以上：小妹嚇一跳，還會說是哪一張", clerk.mood == "wow" and str(clerk.label.text).contains("測試兵"))
+	last_pack = [{id = "c_test1", rar = 0, new = false, dust = 10, crumbs = 1}]
+	shop_return()
+	await frames(2)
+	dev_check("整包都是重複的：小妹安慰你", clerk.mood == "sorry" and str(clerk.label.text).contains("10 金幣"))
+	# 貨架分頁：一排五包，超過就分排
+	var many: Array = []
+	for many_i in 7:
+		many.append(DB.open_series()[many_i % 2])
+	shop_series = 0
+	draw_shelf(many)
+	var first_row: int = shelf_packs.size()
+	shop_series = 6
+	draw_shelf(many)
+	dev_check("貨架一排五包，第二排放剩下的", first_row == 5 and shelf_packs.size() == 2)
+	shop_series = 1
+	prof.coins = coins_keep
+	render_shop()
+	await frames(2)
 	new_game("chicken", "tofu", random_deck("chicken"), random_deck("tofu"))
 	mull_layer.visible = false
 	G.phase = "play"
