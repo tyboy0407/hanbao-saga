@@ -180,6 +180,9 @@ var cell_press: Dictionary = {}
 var last_pack: Array = []
 var toast_lbl: Label
 var album_from := "shop"      # 圖鑑是從哪裡打開的，按返回就回那裡
+var album_packs := false      # 圖鑑的卡片下面寫的是「哪一包抽得到」（不是擁有幾張）
+var quests_open := false      # 每日任務的視窗開著
+var quest_msg := ""          # 每日任務視窗裡剛領到什麼
 var shop_series := 0          # 夜市服務處正在看第幾個卡包系列
 var shop_rules := false       # 右下角正在看抽卡規則（不是卡包介紹）
 var shop_say: Array = []      # 服務處的大嘴鳥下次重畫時要說的話：[心情, 台詞]；空的就照狀況打招呼
@@ -262,8 +265,8 @@ const TUT_TOUR := [
 		"這是你現在派上場的攤販。每位攤販有自己的攤販能力和專用卡。\n用同一位攤販打得越多，熟練度越高，升級會送金幣和食物屑屑。\n點這一塊可以換別的攤販。"],
 	["menu", Rect2(394, 142, 492, 398), "五個入口",
 		"電腦對戰：四種難度，每天還有一場規則不一樣的特別場。\n夜市巡迴：付入場費連闖八攤，獎金越疊越高，見好就收。\n連線對戰：開房間和朋友對打。\n夜市備攤：選攤販、排牌組。\n夜市服務處：抽卡包、看圖鑑。"],
-	["menu", Rect2(932, 164, 302, 374), "每日任務",
-		"每天有三個任務，做完回來按「領取」拿金幣和食物屑屑；不喜歡的任務每天可以換一個。\n下面的「夜市紀錄」看戰績和成就，「設定」調音量和對戰速度。"],
+	["menu", Rect2(932, 164, 302, 196), "每日任務",
+		"按「每日任務」會跳出今天的三個任務，做完回來按「領取」拿金幣和食物屑屑；不喜歡的任務每天可以換一個。有獎勵可以領的時候，按鈕右上角會有紅色的數字。\n下面的「夜市紀錄」看戰績和成就。「夜市服務處」右邊的小齒輪是設定，可以調音量和對戰速度。"],
 	["menu", Rect2(900, 10, 368, 58), "金幣和食物屑屑",
 		"金幣：對戰、任務、每日簽到都會給，用來抽卡包和連線押注。\n食物屑屑：抽到重複的卡時會拿到，可以換會動的卡面和頭像。"],
 	["prep", Rect2(14, 100, 1252, 350), "選擇攤販",
@@ -483,6 +486,20 @@ func badge(parent: Node, center: Vector2, r: float, text: String, bg: Color, fco
 	l.add_theme_constant_override("outline_size", maxi(3, roundi(fsize * 0.3)))
 	l.add_theme_color_override("font_outline_color", INK)
 	return l
+
+
+## 畫一個齒輪（設定的圖示）：八個齒加一個圓環，r 是齒尖到中心的距離。
+func gear_icon(parent: Node, center: Vector2, r: float, col: Color) -> Control:
+	var g := plain(parent, Rect2(center - Vector2(r, r), Vector2(r, r) * 2.0))
+	g.draw.connect(func() -> void:
+		var c := Vector2(r, r)
+		for i in 8:
+			var d := Vector2.from_angle(TAU * i / 8.0)
+			var n := d.orthogonal()
+			g.draw_colored_polygon(PackedVector2Array([c + d * r * 0.55 + n * r * 0.25, c + d * r + n * r * 0.16,
+				c + d * r - n * r * 0.16, c + d * r * 0.55 - n * r * 0.25]), col)
+		g.draw_arc(c, r * 0.5, 0.0, TAU, 40, col, r * 0.44, true))
+	return g
 
 
 func mk_button(parent: Node, rect: Rect2, text: String, fsize: int, cb: Callable) -> Button:
@@ -1409,13 +1426,30 @@ func render_menu() -> void:
 			render_prep.call_deferred())
 	if int(prof.streak) >= 1:
 		label(start_layer, Rect2(92, 516, 250, 22), "電腦對戰 %d 連勝中，下一場獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)], 13, MONEY, true)
-	# 右：每日任務、夜市紀錄、設定
-	draw_quests(Rect2(938, 170, 290, 300))
-	style_button(mk_button(start_layer, Rect2(938, 482, 140, 50), "夜市紀錄", 18, render_records), Color("ffe9a8"))
+	# 「夜市服務處」右邊的小齒輪：設定
+	var gear := mk_button(start_layer, Rect2(890, 473, 52, 52), "", 14, show_options)
+	style_button(gear, Color("c9c2dd"))
+	gear.tooltip_text = "設定"
+	gear_icon(gear, Vector2(26, 26), 17.0, INK)
+	# 右：每日任務（點了跳出視窗）、夜市紀錄
+	var side := [
+		["每日任務", quest_summary(), Color("9fe0d8"), show_quests],
+		["夜市紀錄", "戰績、收藏和成就", Color("ffe9a8"), render_records],
+	]
+	for i in side.size():
+		var sbn := mk_button(start_layer, Rect2(938, 170.0 + i * 79.0, 290, 70), "", 20, side[i][3])
+		style_button(sbn, side[i][2])
+		label(sbn, Rect2(0, 4, 290, 38), side[i][0], 26, INK, true)
+		label(sbn, Rect2(0, 42, 290, 22), side[i][1], 13, Color(INK, 0.85))
+	var quest_n := quests_ready()
+	if quest_n > 0:
+		badge(start_layer, Vector2(1222, 176), 14, str(quest_n), HP_C, Color.WHITE, 15)
 	var ready_n := ach_ready()
 	if ready_n > 0:
-		badge(start_layer, Vector2(1074, 486), 13, str(ready_n), HP_C, Color.WHITE, 14)
-	style_button(mk_button(start_layer, Rect2(1088, 482, 140, 50), "設定", 18, show_options), Color("c9c2dd"))
+		badge(start_layer, Vector2(1222, 255), 14, str(ready_n), HP_C, Color.WHITE, 15)
+	var got_first: bool = prof.first_win == META.today()
+	label(start_layer, Rect2(938, 331, 290, 22), "今日首勝加碼 +%d 金幣%s" % [META.FIRST_WIN_BONUS, "（已領）" if got_first else ""], 13,
+		Color("8a8296") if got_first else MONEY, true)
 	# 左下角：教學（第一次玩會自動開始，之後想再看按這裡）
 	style_button(mk_button(start_layer, Rect2(20, 638, 160, 62), "教學", 24, tut_start), Color("9be38a"))
 	# 右下角：圖鑑
@@ -1930,7 +1964,7 @@ func _album_caption(id: String) -> Array:
 	return ["擁有 %d／%d" % [have, cap], GREEN if have >= cap else CREAM, 1.0]
 
 
-## 卡片格子（牌組編輯和圖鑑共用），一頁三排。caption(id) 回傳 [說明文字, 文字顏色, 卡面亮度]。
+## 卡片格子（牌組編輯和圖鑑共用），一頁三排。caption(id) 回傳 [說明文字, 文字顏色, 卡面亮度]，第四個可以給字級。
 func draw_grid(ids: Array, origin: Vector2, cols: int, caption: Callable, on_click: Callable) -> void:
 	var per := cols * 3
 	var pages := maxi(1, ceili(ids.size() / float(per)))
@@ -1945,7 +1979,7 @@ func draw_grid(ids: Array, origin: Vector2, cols: int, caption: Callable, on_cli
 		var card := make_card(id, GRID_K, NO_COLOR, card_fancy(id))
 		cell.add_child(card)
 		card.modulate = Color(cap[2], cap[2], cap[2])
-		label(cell, Rect2(-8, cs.y + 3, cs.x + 16, 22), cap[0], 13, cap[1], true)
+		label(cell, Rect2(-8, cs.y + 3, cs.x + 16, 22), cap[0], int(cap[3]) if cap.size() > 3 else 13, cap[1], true)
 		cell.mouse_entered.connect(_on_cell_hover.bind(id, cell))
 		cell.mouse_exited.connect(hide_preview)
 		cell.gui_input.connect(_on_cell_input.bind(id, cell, on_click))
@@ -2431,11 +2465,58 @@ func render_album() -> void:
 		var tb := mk_button(start_layer, Rect2(318.0 + i * 136.0, 18, 130, 42), tabs[i][1], 15, _set_tab.bind(tabs[i][0]))
 		style_button(tb, COIN if grid_tab == tabs[i][0] else Color("8f88a8"))
 	var ids: Array = DB.pool(grid_tab)
-	draw_grid(ids, Vector2(64, 76), 9, _album_caption, Callable())
+	draw_grid(ids, Vector2(64, 76), 9, _album_pack_caption if album_packs else _album_caption, _album_goto_pack if album_packs else Callable())
 	var have: int = ids.filter(func(id: String) -> bool: return owned(id) > 0).size()
 	var kind: String = "共用卡：所有攤販都能用" if grid_tab == "neutral" else "%s專用卡" % DB.HEROES[grid_tab].name
 	label(start_layer, Rect2(64, 664, 380, 38), "%s　已收集 %d／%d 種" % [kind, have, ids.size()], 16, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
-	label(start_layer, Rect2(836, 664, 380, 38), "滑鼠移上去（手機按住）可以放大看", 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_RIGHT)
+	label(start_layer, Rect2(816, 664, 196, 38), "點卡片去服務處看那一包" if album_packs else "移上去（手機按住）可放大", 12, PICK if album_packs else Color("d8cfee"), album_packs,
+		HORIZONTAL_ALIGNMENT_RIGHT)
+	style_button(mk_button(start_layer, Rect2(1022, 664, 196, 38), "改看擁有幾張" if album_packs else "看哪一包抽得到", 15, _album_toggle),
+		Color("c9c2dd") if album_packs else Color("ffb3d1"))
+
+
+func _album_toggle() -> void:
+	album_packs = not album_packs
+	refresh_screen.call_deferred()
+
+
+## 這張卡在哪些卡包抽得到（只看服務處有上架的系列；卡片自己的系列排最前面）。
+func card_packs(id: String) -> Array:
+	var out: Array = DB.open_series().filter(func(s: Dictionary) -> bool: return DB.pack_pool(s.id).has(id))
+	var own: String = DB.CARDS[id].get("series", "base")
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.id == own and b.id != own)
+	return out
+
+
+## 圖鑑切到「看哪一包抽得到」時，卡片下面寫卡包的名字（用系列的顏色）。
+func _album_pack_caption(id: String) -> Array:
+	var dim := 1.0 if owned(id) > 0 else 0.38
+	var packs := card_packs(id)
+	if packs.is_empty():
+		return ["目前抽不到", Color("8a8296"), dim, 13]
+	var text: String = packs[0].name
+	if packs.size() > 1:
+		text += " 等%d包" % packs.size()
+	var n := text.length()
+	return [text, Color(packs[0].color).lerp(Color.WHITE, 0.5), dim, 13 if n <= 9 else (12 if n <= 10 else (11 if n <= 11 else 10))]
+
+
+## 圖鑑切到「看哪一包抽得到」時點卡片：直接去服務處，貨架上選好那一包。
+func _album_goto_pack(id: String) -> void:
+	var packs := card_packs(id)
+	if packs.is_empty():
+		toast("這張卡目前沒有卡包抽得到。")
+		return
+	var all: Array = DB.open_series()
+	for i in all.size():
+		if all[i].id == packs[0].id:
+			shop_series = i
+	shop_rules = false
+	var have := owned(id)
+	shop_say = ["point", "想要「%s」嗎？它在「%s」裡，%s" % [DB.CARDS[id].name, packs[0].name,
+		"抽抽看吧！" if have == 0 else "你已經有 %d 張囉！" % have]]
+	hide_preview()
+	render_shop()
 
 
 func _on_quit_pressed() -> void:
@@ -5743,6 +5824,7 @@ func apply_options() -> void:
 
 
 func show_options() -> void:
+	quests_open = false
 	clear_keep_bg(opt_layer)
 	opt_layer.visible = true
 	panel(opt_layer, Rect2(390, 110, 500, 500), sb(Color("241a3d"), GOLD, 3, 20, Color(0, 0, 0, 0.6), 16))
@@ -6307,36 +6389,78 @@ func ensure_daily() -> void:
 	give_reward({coins = coins, crumbs = crumbs})
 
 
-func draw_quests(rect: Rect2) -> void:
-	var box := plain(start_layer, rect)
-	var bw := rect.size.x
-	panel(box, Rect2(Vector2.ZERO, rect.size), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
-	label(box, Rect2(0, 10, bw, 24), "每日任務", 16, CREAM, true)
+## 還有幾個任務做完了沒領。
+func quests_ready() -> int:
+	var n := 0
+	for q in prof.quests.list:
+		if not q.got and int(q.n) >= int(META.QUESTS[q.id].goal):
+			n += 1
+	return n
+
+
+## 主選單「每日任務」按鈕下面那一行。
+func quest_summary() -> String:
 	var list: Array = prof.quests.list
 	if list.is_empty():
-		wrap_label(box, Rect2(20, 60, bw - 40, 120), "每天會有三個任務，完成就能領金幣和食物屑屑。", 14, Color("d8cfee"))
+		return "每天三個任務，完成領獎勵"
+	var ready := quests_ready()
+	if ready > 0:
+		return "有 %d 個獎勵可以領！" % ready
+	var got := 0
+	for q in list:
+		if q.got:
+			got += 1
+	if got >= list.size():
+		return "今天的任務都完成了，明天再來"
+	return "今天完成 %d／%d，點開看任務" % [got, list.size()]
+
+
+## 每日任務的彈出視窗：今天的三個任務、進度、領獎和換任務。點視窗外面或「關閉」收起來。
+func show_quests() -> void:
+	clear_keep_bg(opt_layer)
+	opt_layer.visible = true
+	quests_open = true
+	hit_area(opt_layer, Rect2(0, 0, W, H), close_quests).mouse_default_cursor_shape = Control.CURSOR_ARROW
+	plain(opt_layer, Rect2(330, 104, 620, 512), Control.MOUSE_FILTER_STOP)
+	panel(opt_layer, Rect2(330, 104, 620, 512), sb(Color("241a3d"), GOLD, 3, 20, Color(0, 0, 0, 0.6), 16))
+	label(opt_layer, Rect2(330, 116, 620, 46), "每日任務", 32, PICK, true)
+	label(opt_layer, Rect2(330, 162, 620, 24), "每天三個任務，完成就能領金幣和食物屑屑；不想做的每天可以換掉一個。", 14, Color("d8cfee"))
+	if quest_msg != "":
+		label(opt_layer, Rect2(330, 188, 620, 24), quest_msg, 15, GREEN, true)
+	var list: Array = prof.quests.list
+	if list.is_empty():
+		wrap_label(opt_layer, Rect2(380, 260, 520, 120), "今天的任務還沒送到，回主選單再進來看看。", 16, Color("d8cfee"))
 	for i in list.size():
 		var q: Dictionary = list[i]
 		var def: Dictionary = META.QUESTS[q.id]
-		var y := 40.0 + i * 76.0
+		var y := 216.0 + i * 96.0
 		var done: bool = int(q.n) >= int(def.goal)
-		panel(box, Rect2(10, y, bw - 20, 70), sb(Color(1, 1, 1, 0.16 if (done and not q.got) else 0.07), NO_COLOR, 0, 10))
-		label(box, Rect2(20, y + 4, 200, 22), META.quest_text(q), 13, Color("8a8296") if q.got else Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
-		panel(box, Rect2(20, y + 31, 150, 10), sb(Color(0, 0, 0, 0.5), NO_COLOR, 0, 5))
+		panel(opt_layer, Rect2(356, y, 568, 86), sb(Color(1, 1, 1, 0.16 if (done and not q.got) else 0.07), Color(GREEN, 0.6) if (done and not q.got) else NO_COLOR,
+			2 if (done and not q.got) else 0, 12))
+		label(opt_layer, Rect2(378, y + 7, 400, 26), META.quest_text(q), 18, Color("8a8296") if q.got else Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+		panel(opt_layer, Rect2(378, y + 39, 300, 12), sb(Color(0, 0, 0, 0.5), NO_COLOR, 0, 6))
 		var frac := clampf(float(q.n) / float(def.goal), 0.0, 1.0)
 		if frac > 0.0:
-			panel(box, Rect2(20, y + 31, maxf(10.0, 150.0 * frac), 10), sb(GREEN if done else COIN, NO_COLOR, 0, 5))
-		label(box, Rect2(176, y + 25, 44, 22), "%d/%d" % [mini(int(q.n), int(def.goal)), def.goal], 12, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
-		label(box, Rect2(20, y + 45, 200, 22), reward_text(def), 12, MONEY, false, HORIZONTAL_ALIGNMENT_LEFT)
+			panel(opt_layer, Rect2(378, y + 39, maxf(12.0, 300.0 * frac), 12), sb(GREEN if done else COIN, NO_COLOR, 0, 6))
+		label(opt_layer, Rect2(688, y + 32, 80, 26), "%d／%d" % [mini(int(q.n), int(def.goal)), def.goal], 15, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(opt_layer, Rect2(378, y + 55, 400, 24), "獎勵：" + reward_text(def), 14, MONEY, false, HORIZONTAL_ALIGNMENT_LEFT)
 		if q.got:
-			label(box, Rect2(214, y + 18, 60, 34), "已領", 14, Color("8a8296"), true)
+			label(opt_layer, Rect2(790, y + 20, 116, 46), "已領", 17, Color("8a8296"), true)
 		elif done:
-			style_button(mk_button(box, Rect2(212, y + 16, 64, 38), "領取", 16, claim_quest.bind(i)), Color("9be38a"))
+			style_button(mk_button(opt_layer, Rect2(790, y + 20, 116, 46), "領取", 20, claim_quest.bind(i)), Color("9be38a"))
 		elif not prof.quests.rerolled:
-			style_button(mk_button(box, Rect2(226, y + 20, 48, 30), "換", 13, reroll_quest.bind(i)), Color("c9c2dd"))
+			style_button(mk_button(opt_layer, Rect2(800, y + 24, 96, 38), "換一個", 15, reroll_quest.bind(i)), Color("c9c2dd"))
 	var got_first: bool = prof.first_win == META.today()
-	label(box, Rect2(0, rect.size.y - 30, bw, 22), "今日首勝加碼 +%d 金幣%s" % [META.FIRST_WIN_BONUS, "（已領）" if got_first else ""], 13,
+	label(opt_layer, Rect2(330, 508, 620, 24), "今日首勝加碼 +%d 金幣%s" % [META.FIRST_WIN_BONUS, "（已領）" if got_first else "：今天第一場勝利多拿"], 14,
 		Color("8a8296") if got_first else MONEY, true)
+	style_button(mk_button(opt_layer, Rect2(540, 546, 200, 52), "關閉", 21, close_quests), Color("c9c2dd"))
+
+
+func close_quests() -> void:
+	quests_open = false
+	quest_msg = ""
+	opt_layer.visible = false
+	refresh_screen.call_deferred()
 
 
 func claim_quest(i: int) -> void:
@@ -6351,7 +6475,11 @@ func claim_quest(i: int) -> void:
 	give_reward(def)
 	check_achs()
 	snd("coins_many", 0.8)
-	menu_note = "任務獎勵：%s" % reward_text(def)
+	if quests_open:
+		quest_msg = "領到了：%s" % reward_text(def)
+		show_quests.call_deferred()
+	else:
+		menu_note = "任務獎勵：%s" % reward_text(def)
 	refresh_screen.call_deferred()
 
 
@@ -6364,6 +6492,9 @@ func reroll_quest(i: int) -> void:
 	prof.quests.list[i] = META.roll_quest(taken)
 	prof.quests.rerolled = true
 	save_profile()
+	if quests_open:
+		quest_msg = ""
+		show_quests.call_deferred()
 	refresh_screen.call_deferred()
 
 
@@ -6371,6 +6502,7 @@ func reroll_quest(i: int) -> void:
 func show_login() -> void:
 	if not login_pending():
 		return
+	quests_open = false
 	clear_keep_bg(opt_layer)
 	opt_layer.visible = true
 	panel(opt_layer, Rect2(190, 150, 900, 420), sb(Color("241a3d"), GOLD, 3, 20, Color(0, 0, 0, 0.6), 16))
@@ -7909,6 +8041,18 @@ func dev_shots_new(dir: String) -> void:
 	render_menu()
 	await pause(0.3)
 	await shot(dir + "/26_menu.png")
+	show_quests()
+	await shot(dir + "/26b_quests.png")
+	quests_open = false
+	opt_layer.visible = false
+	album_packs = false
+	open_album("menu")
+	await shot(dir + "/57_album.png")
+	album_packs = true
+	render_album()
+	await shot(dir + "/57b_album_packs.png")
+	album_packs = false
+	render_menu()
 	prof.login = {day = "", n = 2}
 	show_login()
 	await shot(dir + "/27_login.png")
@@ -8334,6 +8478,36 @@ func dev_uitest_meta() -> void:
 	show_start()
 	await frames(2)
 	dev_check("回主選單會看到每日任務", screen == "menu" and start_layer.visible)
+	# 每日任務收在按鈕裡，點了跳出視窗
+	prof.quests = {day = META.today(), rerolled = false, list = [{id = "win2", n = 2, got = false}, {id = "minion12", n = 3, got = false},
+		{id = "hero", n = 0, got = false, hero = "tofu"}]}
+	render_menu()
+	await frames(2)
+	dev_check("主選單：有獎勵可以領時，每日任務按鈕會提醒", quests_ready() == 1 and quest_summary().contains("1 個獎勵"))
+	await dev_click(o + Vector2(1083, 205))
+	dev_check("按「每日任務」跳出任務視窗", opt_layer.visible and quests_open)
+	c0 = prof.coins
+	await dev_click(o + Vector2(848, 259))
+	await frames(3)
+	dev_check("在視窗裡領獎，視窗不會關", prof.quests.list[0].got and prof.coins == c0 + 150 and quests_open and opt_layer.visible and quest_msg != "")
+	await dev_click(o + Vector2(848, 355))
+	await frames(3)
+	dev_check("在視窗裡換任務", prof.quests.rerolled and prof.quests.list[1].id != "minion12" and quests_open)
+	await dev_click(o + Vector2(640, 572))
+	await frames(3)
+	dev_check("按「關閉」收起視窗，回到主選單", not opt_layer.visible and not quests_open and screen == "menu")
+	dev_check("都領完、還有沒做完的：按鈕寫今天完成幾個", quests_ready() == 0 and quest_summary().contains("1／3"))
+	show_quests()
+	await frames(2)
+	await dev_click(o + Vector2(120, 400))
+	await frames(3)
+	dev_check("點視窗外面也會關", not opt_layer.visible and not quests_open)
+	# 設定是「夜市服務處」右邊的小齒輪
+	await dev_click(o + Vector2(916, 499))
+	dev_check("主選單：夜市服務處右邊的齒輪打開設定", opt_layer.visible and not quests_open and screen == "menu")
+	close_options()
+	await frames(3)
+	dev_check("設定關掉後回到主選單", not opt_layer.visible and screen == "menu")
 	# 簽到
 	prof.login = {day = "", n = 6}
 	c0 = prof.coins
@@ -9172,6 +9346,31 @@ func dev_uitest() -> void:
 	prof.coins = coins_keep
 	render_shop()
 	await frames(2)
+	# 圖鑑：看哪一包抽得到
+	var base_rare: String = DB.pool("", "base").filter(func(c: String) -> bool: return DB.rar_of(c) > 0)[0]
+	dev_check("卡片在哪一包：基本包的卡在基本包，測試包的卡在測試包", card_packs("c_test1").size() == 1 and card_packs("c_test1")[0].id == "s_test"
+		and card_packs(base_rare).size() == 1 and card_packs(base_rare)[0].id == "base")
+	for pk_ser in DB.SERIES:
+		if pk_ser.id == "s_test":
+			pk_ser.base_commons = true
+	var common_id: String = DB.base_commons()[0]
+	dev_check("系列有借基本包的普通卡：那張卡兩包都抽得到，自己的系列排前面", card_packs(common_id).size() == 2 and card_packs(common_id)[0].id == "base"
+		and str(_album_pack_caption(common_id)[0]).contains("等2包") and card_packs(base_rare).size() == 1)
+	for pk_ser in DB.SERIES:
+		if pk_ser.id == "s_test":
+			pk_ser.base_commons = false
+	album_packs = false
+	open_album("menu")
+	await frames(2)
+	dev_check("圖鑑平常寫擁有幾張", str(_album_caption("c_test1")[0]) != str(_album_pack_caption("c_test1")[0]) and str(_album_pack_caption("c_test1")[0]) == "測試包")
+	await dev_click(o + Vector2(1120, 683))
+	await frames(3)
+	dev_check("圖鑑按「看哪一包抽得到」會切換", album_packs and screen == "album")
+	_album_goto_pack("c_test1")
+	await frames(2)
+	dev_check("切換後點卡片：去服務處、貨架選好那一包，大嘴鳥會說是哪張卡", screen == "shop" and DB.open_series()[shop_series].id == "s_test"
+		and str(clerk.label.text).contains("測試兵"))
+	album_packs = false
 	new_game("chicken", "tofu", random_deck("chicken"), random_deck("tofu"))
 	mull_layer.visible = false
 	G.phase = "play"
