@@ -1,16 +1,18 @@
 # -*- coding: utf-8 -*-
-"""憨包戰紀 — 夜市服務處小妹的像素動畫產生器。
+"""憨包戰紀 — 夜市服務處的大嘴鳥（服務台人員）的像素動畫產生器。
 
-小妹是雙馬尾、戴遮陽帽、手上拿著小旗子的元氣妹，半身站在櫃台後面（下半身被櫃台擋住）。
+大嘴鳥是原創角色：頭和身體連成一顆膠囊的黑鳥，白肚子、兩顆貼在一起的大圓眼、一張橘色大嘴，
+綁著頭巾、穿粉紅圍裙、翅膀拿著小旗子，
+半身站在櫃台後面（下半身被櫃台擋住），臉朝右邊的貨架。
 64x80 的像素圖，遊戲裡放大 4 倍。每種心情一張動畫圖，8 欄、每秒 8 格：
 
-    art/clerk/idle.png    待機：呼吸、眨眼、馬尾晃、旗子飄（32 格）
+    art/clerk/idle.png    待機：呼吸、眨眼、頭頂的毛晃、旗子飄（32 格）
     art/clerk/hello.png   打招呼：舉旗子揮、跳一下
-    art/clerk/talk.png    說話：嘴巴一開一合
-    art/clerk/point.png   介紹：右手比向貨架
+    art/clerk/talk.png    說話：大嘴一開一合
+    art/clerk/point.png   介紹：翅膀比向貨架
     art/clerk/happy.png   開心：瞇眼笑、跳、亮晶晶
-    art/clerk/wow.png     驚喜：星星眼、兩手舉高
-    art/clerk/sorry.png   抱歉：八字眉、冒汗
+    art/clerk/wow.png     驚喜：星星眼、拍翅膀
+    art/clerk/sorry.png   抱歉：眼皮垂下來、冒汗
     art/clerk/shy.png     害羞：> < 閉眼、臉紅、左右晃
 
 遊戲那邊每種心情有幾格寫在 main.gd 的 CLERK_MOODS，改了這裡的格數要一起改。
@@ -29,21 +31,11 @@ COLS = 8
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(TOOLS, "..", "art", "clerk")
 
-HAIR = "brown"
 E, R, Pg, L = GA.E, GA.R, GA.Pg, GA.L
 
 
 def sh(mask, dx, dy):
     return {(x + dx, y + dy) for (x, y) in mask}
-
-
-def sway(mask, ay, k):
-    """以 ay 那一列為根，越往下的列左右偏越多（馬尾）。"""
-    return {(x + int(round((y - ay) * k)) if y > ay else x, y) for (x, y) in mask}
-
-
-def mir(mask):
-    return {(63 - x, y) for (x, y) in mask}
 
 
 def tri(f, period, phase=0):
@@ -52,147 +44,122 @@ def tri(f, period, phase=0):
 
 # ============================================================ 一格
 
+BODY = "dark"
+RED_IN = "#7a1c2c"
+
+
 def draw(p):
-    """p：這一格的姿勢。hy 頭的上下、hop 整個人跳多高、dx 整個人左右、tail 馬尾擺多少、
-    eyes／mouth／brows／blush 表情、al／ar 左右手的姿勢、flag 旗子飄到第幾格、fx 疊在最上面的效果。"""
+    """p：這一格的姿勢。hy 臉的上下、hop 整隻跳多高、dx 整隻左右、crest 頭頂的毛往哪邊歪、
+    eyes／beak／blush 表情、al／ar 左右翅膀的姿勢、flag 旗子飄到第幾格、fx 疊在最上面的效果。"""
     s = GA.Sprite()
     hy = p.get("hy", 0)
     oy = -p.get("hop", 0)
     ox = p.get("dx", 0)
-    tail = p.get("tail", 0.0)
+    crest = p.get("crest", 0)
     al, ar = p.get("al", "hold"), p.get("ar", "down")
+    beak = p.get("beak", "shut")
 
     def put(mask, spec, o=True, head=False):
         s.shape(sh(mask, ox, oy + (hy if head else 0)), spec, o)
 
-    # ---- 馬尾（在最後面）
-    tail_l = Pg([(19, 17), (13, 12), (7, 14), (3, 22), (2, 33), (4, 44), (8, 51), (12, 46), (10, 36), (11, 27), (15, 22), (20, 22)])
-    put(sway(tail_l, 18, tail), HAIR, head=True)
-    put(sway(mir(tail_l), 18, tail), HAIR, head=True)
-    put(sway({(5, 24), (5, 25), (4, 30), (5, 36), (6, 42), (8, 47)}, 18, tail), HAIR + "0", o=False, head=True)
-    put(sway(mir({(7, 20), (6, 26), (7, 32), (8, 40)}), 18, tail), HAIR + "2", o=False, head=True)
-    # ---- 後面的手（右手放下、或是比向貨架、或是舉高）
+    # ---- 頭頂的三撮毛、頭巾打的結（在身體後面）
+    tuft = Pg([(20, 14), (22, 9), (26, 13)]) | Pg([(25, 13), (28, 7), (31, 13)]) | Pg([(30, 14), (34, 10), (35, 15)])
+    put(sh(tuft, crest, 0), BODY, head=True)
+    put(Pg([(14, 17), (8, 13), (8, 19)]) | Pg([(14, 18), (9, 22), (14, 23)]), "white", head=True)
+    # ---- 身體：頭和身體連成一顆膠囊，白肚子、粉紅圍裙
+    cap = E(27, 26, 14.5, 14.5) | R(13, 26, 41, 66) | E(27, 66, 14.5, 16)
+    put(cap, BODY)
+    put(E(28, 52, 11, 10) & cap, "white", o=False)
+    put(Pg([(17, 58), (39, 58), (42, 80), (13, 80)]) & cap, "pink")
+    put((L(19, 58, 22, 49, 1.4) | L(37, 58, 34, 49, 1.4)) & cap, "pink1", o=False)
+    put({(27, 66), (28, 66), (26, 67), (27, 67), (28, 67), (29, 67), (27, 68), (28, 68), (26, 65), (29, 65)}, "yellow1", o=False)
+    put({(27, 67), (28, 67)}, "yellow2", o=False)
+    # 頭巾
+    band = {(x, y) for (x, y) in cap if 15 <= y <= 17}
+    put(band, "white1", o=False, head=True)
+    put({(x, y) for (x, y) in band if y == 16 and x % 4 < 2}, "red1", o=False, head=True)
+    # ---- 右邊的翅膀（靠貨架那一邊）
     if ar == "down":
-        put(L(45, 53, 48, 66, 3.4), "skin")
-    # ---- 身體：白上衣、泡泡袖、粉紅圍裙
-    put(R(29, 43, 34, 48), "skin0", o=False)
-    put(Pg([(22, 47), (42, 47), (46, 56), (47, 80), (16, 80), (17, 56)]), "white")
-    put(E(19.5, 51, 4.5, 4.5), "white")
-    put(E(44.5, 51, 4.5, 4.5), "white")
-    put({(17, 54), (18, 55), (19, 55), (20, 55), (21, 54), (43, 54), (44, 55), (45, 55), (46, 55), (47, 54)}, "pink1", o=False)
-    put(Pg([(25, 53), (38, 53), (41, 80), (22, 80)]), "pink")
-    put(L(25, 53, 27, 47, 1.6), "pink1", o=False)
-    put(L(38, 53, 36, 47, 1.6), "pink1", o=False)
-    put({(31, 61), (32, 61), (30, 62), (31, 62), (32, 62), (33, 62), (31, 63), (32, 63), (30, 60), (33, 60)}, "yellow1", o=False)
-    put({(31, 62), (32, 62)}, "yellow2", o=False)
-    put({(24, 70), (25, 70), (38, 70), (39, 70)}, "pink0", o=False)
-    # 領口的小蝴蝶結
-    put({(29, 48), (30, 48), (30, 49), (33, 48), (34, 48), (33, 49), (31, 49), (32, 49), (29, 50), (34, 50)}, "red1", o=False)
-    put({(31, 49), (32, 49)}, "yellow1", o=False)
-    # ---- 頭：後腦的頭髮、臉、瀏海
-    put(E(32, 29.5, 15, 14), HAIR, head=True)
-    put(E(32, 34, 12, 10.5), "skin", head=True)
-    bang = {(x, y) for (x, y) in E(32, 29.5, 15, 14) if y <= 28}
-    bang |= {(x, 29) for x in range(18, 47) if x % 5 in (0, 1, 2)} | {(x, 30) for x in range(18, 47) if x % 5 == 1}
-    put(bang, HAIR, o=False, head=True)
-    put(R(17, 29, 19, 40), HAIR, o=False, head=True)
-    put(R(45, 29, 47, 40), HAIR, o=False, head=True)
-    put({(18, 41), (46, 41), (19, 41)}, HAIR + "0", o=False, head=True)
-    put({(24, 17), (25, 16), (26, 16), (27, 17), (30, 17), (36, 18)}, HAIR + "2", o=False, head=True)
-    # 遮陽帽：帽帶和往前伸的帽簷
-    put(R(18, 20, 46, 22), "white", head=True)
-    put({(x, 21) for x in range(18, 47) if x % 4 < 2}, "pink1", o=False, head=True)
-    put(Pg([(17, 23), (47, 23), (51, 27), (13, 27)]), "yellow", head=True)
-    put({(x, 23) for x in range(18, 47)}, "yellow2", o=False, head=True)
-    put({(x, 27) for x in range(14, 51)}, "yellow0", o=False, head=True)
-    # 綁馬尾的蝴蝶結
-    for bow in (Pg([(13, 12), (17, 15), (13, 19)]) | Pg([(21, 12), (17, 15), (21, 19)]),):
-        put(bow, "pink", head=True)
-        put(mir(bow), "pink", head=True)
-    put({(17, 15), (17, 16), (46, 15), (46, 16)}, "pink2", o=False, head=True)
-    # ---- 臉
+        put(Pg([(39, 50), (45, 54), (49, 62), (47, 68), (42, 66), (39, 60)]), BODY)
+        put({(46, 62), (47, 64), (46, 66), (44, 65)}, BODY + "2", o=False)
+    elif ar == "point":    # 伸出去比向貨架
+        put(Pg([(39, 52), (48, 53), (58, 51), (62, 55), (56, 60), (46, 62), (39, 62)]), BODY)
+        put({(58, 53), (59, 54), (60, 55), (57, 57), (54, 58)}, BODY + "2", o=False)
+    elif ar == "flap":     # 往上拍
+        put(Pg([(39, 54), (47, 53), (57, 50), (62, 53), (56, 60), (46, 63), (39, 63)]), BODY)
+        put({(57, 52), (58, 53), (59, 54), (55, 57)}, BODY + "2", o=False)
+    # ---- 臉：兩顆貼在一起的大圓眼
     blush = p.get("blush", 1)
-    put({(21, 38), (22, 38), (23, 38), (41, 38), (42, 38), (43, 38)}, "pink2" if blush == 1 else "pink1", o=False, head=True)
-    if blush >= 2:
-        put({(21, 37), (23, 37), (22, 39), (41, 37), (43, 37), (42, 39), (20, 38), (44, 38)}, "pink1", o=False, head=True)
+    if blush >= 2:          # 害羞、開心才臉紅
+        put({(15, 35), (16, 35), (17, 35), (15, 36), (16, 36), (17, 36), (14, 35), (14, 36), (18, 35), (18, 36),
+             (15, 34), (16, 34), (17, 34), (15, 37), (16, 37), (17, 37)}, "pink1", o=False, head=True)
     eyes = p.get("eyes", "open")
-    for (ex, flip) in ((24, False), (36, True)):
-        def m(pts):
-            return {(ex + (3 - dx if flip else dx), y) for (dx, y) in pts}
-        box = [(dx, y) for dx in range(4) for y in range(32, 37)]
+    for (cx, cy, d) in ((21, 26, 1), (32, 26, -1)):     # d：這隻眼睛的外側在哪一邊（1＝左、-1＝右）
+        white = E(cx + 0.5, cy + 0.5, 6.2, 6.8)
+        if eyes in ("open", "sad", "star"):
+            put(white, "W", head=True)
+            put({(x, y) for (x, y) in white if y >= cy + 5}, "white0", o=False, head=True)
         if eyes == "open":
-            put(m(box), "K", o=False, head=True)
-            put(m([(0, 32), (1, 32), (0, 33)]), "W", o=False, head=True)
-            put(m([(2, 36), (3, 36), (3, 35)]), HAIR + "1", o=False, head=True)
-            put(m([(-1, 31), (0, 31)]), "K", o=False, head=True)
-        elif eyes == "closed":
-            put(m([(0, 35), (1, 35), (2, 35), (3, 35), (-1, 34)]), "K", o=False, head=True)
-        elif eyes == "happy":
-            put(m([(-1, 36), (0, 35), (1, 34), (2, 34), (3, 35), (4, 36)]), "K", o=False, head=True)
-        elif eyes == "sad":
-            put(m([(dx, y) for (dx, y) in box if y >= 33]), "K", o=False, head=True)
-            put(m([(0, 33), (1, 33)]), "W", o=False, head=True)
-            put(m([(2, 36), (3, 36)]), HAIR + "1", o=False, head=True)
-            put(m([(1, 37), (1, 38)]), "blue2", o=False, head=True)
-        elif eyes == "wide":
-            put(m(box + [(dx, 31) for dx in range(4)]), "K", o=False, head=True)
-            put(m([(1, 32), (2, 32), (1, 33), (2, 33), (1, 34), (2, 34), (1, 35), (2, 35)]), "W", o=False, head=True)
-            put(m([(2, 33), (2, 34)]), "K", o=False, head=True)
-        elif eyes == "shut":   # > <
-            put(m([(0, 32), (1, 33), (2, 34), (3, 34), (1, 35), (0, 36)]), "K", o=False, head=True)
+            put(E(cx + 2, cy + 1, 2.8, 3.3), "K", o=False, head=True)
+            put({(cx, cy - 1), (cx + 1, cy - 1), (cx, cy)}, "W", o=False, head=True)
+        elif eyes == "sad":     # 眼皮垂下來（外側比較低）、眼珠往下看
+            lid = Pg([(cx - 8, cy - 8), (cx + 8, cy - 8), (cx + 8, cy - 1 - 3 * d), (cx - 8, cy - 1 + 3 * d)]) & white
+            put(E(cx + 1, cy + 3, 2.6, 2.8), "K", o=False, head=True)
+            put({(cx, cy + 2)}, "W", o=False, head=True)
+            put(lid, BODY, head=True)
+            put({(cx - 4 * d, cy + 8), (cx - 4 * d, cy + 9), (cx - 4 * d, cy + 10)}, "blue2", o=False, head=True)
         elif eyes == "star":
-            put(m([(1, 32), (2, 32), (1, 36), (2, 36), (-1, 34), (4, 34), (0, 33), (3, 33), (0, 35), (3, 35), (0, 34), (3, 34),
-                   (1, 33), (2, 33), (1, 35), (2, 35)]), "yellow1", o=False, head=True)
-            put(m([(1, 34), (2, 34), (1, 33), (2, 35)]), "W", o=False, head=True)
-    brows = p.get("brows", "")
-    if brows == "worry":
-        put({(23, 30), (24, 29), (25, 29), (26, 28), (40, 30), (39, 29), (38, 29), (37, 28)}, HAIR + "0", o=False, head=True)
-    elif brows == "up":
-        put({(24, 29), (25, 28), (26, 28), (27, 29), (36, 29), (37, 28), (38, 28), (39, 29)}, HAIR + "0", o=False, head=True)
-    mouth = p.get("mouth", "smile")
-    if mouth == "smile":
-        put({(30, 40), (31, 41), (32, 41), (33, 40)}, "K", o=False, head=True)
-    elif mouth == "open":
-        put(R(30, 40, 33, 42), "#7a1c2c", o=False, head=True)
-        put({(31, 42), (32, 42)}, "pink1", o=False, head=True)
-    elif mouth == "big":
-        put(R(29, 39, 34, 43) - {(29, 43), (34, 43)}, "#7a1c2c", o=False, head=True)
-        put({(30, 39), (31, 39), (32, 39), (33, 39)}, "W", o=False, head=True)
-        put({(31, 43), (32, 43), (30, 42), (33, 42), (31, 42), (32, 42)}, "pink1", o=False, head=True)
-    elif mouth == "o":
-        put(R(31, 40, 32, 42), "#7a1c2c", o=False, head=True)
-    elif mouth == "wavy":
-        put({(29, 41), (30, 40), (31, 41), (32, 40), (33, 41), (34, 40)}, "K", o=False, head=True)
-    elif mouth == "cat":
-        put({(29, 40), (30, 41), (31, 40), (32, 40), (33, 41), (34, 40)}, "K", o=False, head=True)
-    # ---- 前面的手
-    if ar == "point":      # 攤開手掌比向右邊的貨架
-        put(L(45, 53, 54, 56, 3.4), "skin")
-        put(E(57.5, 55.5, 3, 2.6), "skin")
-        put({(60, 53), (61, 53), (61, 52)}, "skin1", o=False)
-    elif ar == "cheer":
-        put(L(45, 52, 53, 43, 3.4), "skin")
-        put(E(54.5, 40.5, 2.8, 2.8), "skin")
+            star = {(cx + 1 + a, cy + 1) for a in range(-3, 4)} | {(cx + 1, cy + 1 + a) for a in range(-3, 4)}
+            star |= {(cx + a, cy + b) for a in (0, 1, 2) for b in (0, 1, 2)}
+            put(star, "orange1", o=False, head=True)
+            put({(cx + 1, cy + 1), (cx + 1, cy), (cx, cy + 1), (cx + 2, cy + 1), (cx + 1, cy + 2)}, "yellow2", o=False, head=True)
+        elif eyes == "closed":  # 眨眼：一條往下彎的線
+            arc = [(-4, 0), (-3, 1), (-2, 2), (-1, 2), (0, 2), (1, 2), (2, 2), (3, 1), (4, 0)]
+            put({(cx + 1 + a, cy + 1 + b) for (a, b) in arc} | {(cx + 1 + a, cy + 2 + b) for (a, b) in arc[2:7]}, "W", o=False, head=True)
+        elif eyes == "happy":   # 瞇眼笑：往上彎
+            arc = [(-4, 2), (-3, 1), (-2, 0), (-1, -1), (0, -1), (1, -1), (2, 0), (3, 1), (4, 2)]
+            put({(cx + 1 + a, cy + 1 + b) for (a, b) in arc} | {(cx + 1 + a, cy + 2 + b) for (a, b) in arc}, "W", o=False, head=True)
+        elif eyes == "shut":    # > <
+            arr = [(-3 * d, -3), (-2 * d, -2), (-1 * d, -1), (0, 0), (-1 * d, 1), (-2 * d, 2), (-3 * d, 3)]
+            put({(cx + 1 + a, cy + 1 + b) for (a, b) in arr} | {(cx + 1 + a + d, cy + 1 + b) for (a, b) in arr}, "W", o=False, head=True)
+    # ---- 大嘴：上喙是橘色、脊上一道黃、尖端一塊黑；下喙會張開
+    if beak == "open":
+        put(Pg([(27, 41), (58, 43), (55, 48), (28, 46)]), RED_IN, head=True)
+        put({(x, 45) for x in range(36, 48)} | {(x, 46) for x in range(38, 46)}, "pink1", o=False, head=True)
+        put(Pg([(26, 45), (55, 48), (52, 51), (28, 49)]), "orange", head=True)
+    elif beak == "big":
+        put(Pg([(27, 41), (58, 43), (53, 52), (28, 49)]), RED_IN, head=True)
+        put({(x, y) for x in range(35, 47) for y in (47, 48)} | {(x, 49) for x in range(38, 45)}, "pink1", o=False, head=True)
+        put(Pg([(26, 48), (53, 52), (49, 55), (28, 52)]), "orange", head=True)
+    else:
+        put(Pg([(26, 41), (57, 43), (54, 46), (28, 45)]), "orange", head=True)
+    upper = Pg([(26, 34), (33, 31), (44, 30), (53, 32), (59, 36), (61, 40), (58, 43), (26, 41)])
+    put(upper, "orange", head=True)
+    put({(x, y) for (x, y) in upper if (y <= 31 and x >= 34) or (y <= 33 and 30 <= x <= 50) or (y == 34 and 29 <= x <= 44)}, "yellow1", o=False, head=True)
+    put({(x, y) for (x, y) in upper if y == 31 and 36 <= x <= 45}, "yellow2", o=False, head=True)
+    put({(x, y) for (x, y) in upper if x + y * 0.6 >= 80.5}, "black1", o=False, head=True)
+    put({(40, 35), (41, 35)}, "orange0", o=False, head=True)       # 鼻孔
+    put({(25, 41), (24, 40)}, "K", o=False, head=True)             # 嘴角往上翹
+    # ---- 左邊的翅膀拿旗子
     fl = p.get("flag", 0) % 4
-    if al == "hold":       # 左手拿旗子靠在身邊
-        put(L(11, 44, 11, 64, 1.2), "tan0", o=False)
-        pen = [Pg([(10, 44), (1, 47), (10, 51)]), Pg([(10, 44), (1, 48), (10, 51)]), Pg([(10, 44), (2, 47), (10, 51)]), Pg([(10, 44), (1, 46), (10, 51)])][fl]
+    if al == "hold":
+        put(L(9, 42, 9, 66, 1.2), "tan0", o=False)
+        pen = [Pg([(8, 42), (1, 45), (8, 49)]), Pg([(8, 42), (1, 46), (8, 49)]), Pg([(8, 42), (2, 45), (8, 49)]), Pg([(8, 42), (1, 44), (8, 49)])][fl]
         put(pen, "red")
-        put({(7, 47), (8, 47), (8, 48)}, "yellow2", o=False)
-        put(L(19, 53, 14, 60, 3.4), "skin")
-        put(E(12, 60.5, 2.8, 2.8), "skin")
+        put({(6, 45), (5, 45), (6, 46)}, "yellow2", o=False)
+        put(Pg([(15, 50), (9, 54), (5, 61), (7, 67), (12, 65), (15, 60)]), BODY)
+        put({(7, 62), (8, 64), (7, 65), (10, 64)}, BODY + "2", o=False)
     else:                  # 舉高揮旗子：wave1／wave2 兩個角度
-        tip = (3, 18) if al == "wave1" else (11, 15)
-        hand = (9, 41)
-        put(L(hand[0], hand[1], tip[0], tip[1], 1.2), "tan0", o=False)
+        tip = (2, 18) if al == "wave1" else (7, 14)
+        put(L(7, 42, tip[0], tip[1], 1.2), "tan0", o=False)
         if al == "wave1":
-            pen = Pg([(4, 18), (14, 19 + (fl % 2)), (6, 25)])
+            put(Pg([(3, 18), (11, 20 + (fl % 2)), (4, 25)]), "red")
+            put({(5, 21)}, "yellow2", o=False)
         else:
-            pen = Pg([(12, 15), (22, 18 + (fl % 2)), (12, 22)])
-        put(pen, "red")
-        put({(7, 21) if al == "wave1" else (14, 18)}, "yellow2", o=False)
-        put(L(19, 52, 11, 44, 3.4), "skin")
-        put(E(9.5, 41.5, 2.8, 2.8), "skin")
+            put(Pg([(8, 14), (16, 12 + (fl % 2)), (9, 21)]), "red")
+            put({(10, 16)}, "yellow2", o=False)
+        put(Pg([(15, 56), (9, 49), (4, 43), (7, 38), (13, 42), (16, 48)]), BODY)
+        put({(7, 40), (8, 41), (6, 43)}, BODY + "2", o=False)
     s.finish()
     # ---- 疊在最上面的效果（不描框）
     for fx in p.get("fx", []):
@@ -200,9 +167,9 @@ def draw(p):
         if kind == "spark":      # 十字亮點，n＝0 小、1 大
             n = fx[3]
             s.shape({(x, y)}, "W", o=False)
-            s.shape({(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)}, "yellow2", o=False)
+            s.shape({(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)}, "yellow1", o=False)
             if n:
-                s.shape({(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)}, "yellow1", o=False)
+                s.shape({(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)}, "orange1", o=False)
         elif kind == "sweat":
             s.shape({(x, y), (x, y + 1), (x - 1, y + 1), (x + 1, y + 1), (x, y + 2), (x - 1, y + 2), (x + 1, y + 2)}, "blue2", o=False)
             s.shape({(x, y - 1)}, "blue1", o=False)
@@ -211,61 +178,61 @@ def draw(p):
             s.shape({(x - 1, y), (x + 1, y), (x - 2, y + 1), (x - 1, y + 1), (x, y + 1), (x + 1, y + 1), (x + 2, y + 1), (x - 1, y + 2), (x, y + 2), (x + 1, y + 2), (x, y + 3)}, "pink1", o=False)
             s.shape({(x - 1, y)}, "pink2", o=False)
         elif kind == "note":
-            s.shape({(x, y), (x, y + 1), (x, y + 2), (x, y + 3), (x + 1, y), (x + 2, y + 1), (x - 1, y + 3), (x - 1, y + 4), (x, y + 4)}, "teal2", o=False)
+            s.shape({(x, y), (x, y + 1), (x, y + 2), (x, y + 3), (x + 1, y), (x + 2, y + 1), (x - 1, y + 3), (x - 1, y + 4), (x, y + 4)}, "teal1", o=False)
         elif kind == "bang":     # 驚嘆號
-            s.shape({(x, y), (x, y + 1), (x, y + 2), (x, y + 4)}, "yellow2", o=False)
+            s.shape({(x, y), (x, y + 1), (x, y + 2), (x, y + 4)}, "red1", o=False)
         elif kind == "puff":     # 害羞冒的熱氣
-            s.shape({(x, y), (x + 1, y - 1), (x, y - 2)}, "pink2", o=False)
+            s.shape({(x, y), (x + 1, y - 1), (x, y - 2)}, "pink1", o=False)
     return s
 
 
 # ============================================================ 每種心情的每一格
 
 def idle(f):
-    return {"hy": 0 if f % 16 < 8 else 1, "tail": 0.05 * tri(f, 16), "eyes": "closed" if f in (21, 22) else "open",
-            "mouth": "cat" if 26 <= f <= 29 else "smile", "flag": f // 2}
+    return {"hy": 0 if f % 16 < 8 else 1, "crest": tri(f, 16), "eyes": "closed" if f in (21, 22) else "open",
+            "beak": "open" if f in (27, 28) else "shut", "flag": f // 2}
 
 
 def hello(f):
-    return {"hop": (0, 2, 3, 2, 0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0)[f], "hy": 0, "tail": 0.09 * tri(f, 8),
-            "eyes": "happy", "mouth": "big" if f % 4 < 2 else "open", "al": "wave1" if f % 4 < 2 else "wave2", "flag": f,
-            "fx": [("spark", 50, 20, f % 4 < 2), ("spark", 56, 34, f % 4 >= 2)] if f % 8 < 6 else []}
+    return {"hop": (0, 2, 3, 2, 0, 0, 0, 0, 0, 1, 2, 1, 0, 0, 0, 0)[f], "crest": tri(f, 8),
+            "eyes": "happy", "beak": "big" if f % 4 < 2 else "open", "al": "wave1" if f % 4 < 2 else "wave2", "flag": f,
+            "fx": [("spark", 46, 12, f % 4 < 2), ("spark", 55, 20, f % 4 >= 2)] if f % 8 < 6 else []}
 
 
 def talk(f):
-    return {"hy": 0 if f < 4 else 1, "tail": 0.04 * tri(f, 8), "eyes": "open", "mouth": "open" if f % 4 < 2 else "smile", "flag": f // 2}
+    return {"hy": 0 if f < 4 else 1, "crest": tri(f, 8), "eyes": "open", "beak": "open" if f % 4 < 2 else "shut", "flag": f // 2}
 
 
 def point(f):
-    return {"hy": 0 if f % 8 < 4 else 1, "tail": 0.05 * tri(f, 16), "eyes": "closed" if f == 13 else "open",
-            "mouth": "open" if f % 4 < 2 else "smile", "ar": "point", "brows": "up", "flag": f // 2,
-            "fx": [("spark", 61, 47, 0)] if f % 8 < 3 else []}
+    return {"hy": 0 if f % 8 < 4 else 1, "crest": tri(f, 16), "eyes": "closed" if f == 13 else "open",
+            "beak": "open" if f % 4 < 2 else "shut", "ar": "point", "flag": f // 2,
+            "fx": [("spark", 61, 45, 0)] if f % 8 < 3 else []}
 
 
 def happy(f):
-    return {"hop": (0, 2, 4, 4, 2, 0, 0, 0)[f % 8], "tail": 0.1 * tri(f, 8, 2), "eyes": "happy", "mouth": "big",
-            "al": "wave1" if f % 4 < 2 else "wave2", "ar": "cheer", "flag": f, "blush": 2,
-            "fx": [("spark", 6 + (f * 7) % 9, 30 + (f * 5) % 7, f % 2), ("spark", 52 + (f * 3) % 8, 22 + (f * 7) % 9, (f + 1) % 2),
-                   ("note", 57, 12 - (f % 8) // 2)]}
+    return {"hop": (0, 2, 4, 4, 2, 0, 0, 0)[f % 8], "crest": tri(f, 8, 2), "eyes": "happy", "beak": "big",
+            "al": "wave1" if f % 4 < 2 else "wave2", "ar": "flap" if f % 4 < 2 else "down", "flag": f, "blush": 2,
+            "fx": [("spark", 44 + (f * 3) % 8, 8 + (f * 7) % 9, (f + 1) % 2), ("spark", 56 + (f * 5) % 5, 16 + (f * 3) % 6, f % 2),
+                   ("note", 52, 10 - (f % 8) // 2)]}
 
 
 def wow(f):
-    return {"hop": (0, 3, 5, 5, 3, 0, 0, 0)[f % 8], "tail": 0.12 * tri(f, 8, 2), "eyes": "star", "mouth": "big", "brows": "up",
-            "al": "wave1" if f % 4 < 2 else "wave2", "ar": "cheer", "flag": f, "blush": 2,
-            "fx": [("spark", 5 + (f * 5) % 11, 26 + (f * 3) % 9, f % 2), ("spark", 50 + (f * 7) % 10, 16 + (f * 5) % 11, (f + 1) % 2),
-                   ("spark", 30 + (f * 11) % 9, 6 + (f * 3) % 5, f % 2), ("bang", 58, 6 + (f % 2))]}
+    return {"hop": (0, 3, 5, 5, 3, 0, 0, 0)[f % 8], "crest": tri(f, 4), "eyes": "star", "beak": "big",
+            "al": "wave1" if f % 4 < 2 else "wave2", "ar": "flap" if f % 4 < 2 else "down", "flag": f, "blush": 2,
+            "fx": [("spark", 43 + (f * 5) % 9, 8 + (f * 3) % 8, f % 2), ("spark", 54 + (f * 7) % 7, 14 + (f * 5) % 9, (f + 1) % 2),
+                   ("spark", 38 + (f * 11) % 7, 5 + (f * 3) % 4, f % 2), ("bang", 60, 8 + (f % 2))]}
 
 
 def sorry(f):
     drop = (f % 16) // 2
-    return {"hy": 1, "tail": 0.02 * tri(f, 16), "eyes": "closed" if f in (9, 10) else "sad", "brows": "worry",
-            "mouth": "wavy" if f % 8 < 6 else "o", "flag": f // 4, "fx": [("sweat", 49, 27 + drop)] if drop < 6 else []}
+    return {"hy": 1, "crest": -1, "eyes": "closed" if f in (9, 10) else "sad",
+            "beak": "shut" if f % 8 < 6 else "open", "flag": f // 4, "fx": [("sweat", 43, 14 + drop)] if drop < 6 else []}
 
 
 def shy(f):
-    return {"dx": (1, 0, -1, 0)[f % 4] if f < 10 else 0, "hy": 1, "tail": 0.1 * tri(f, 4), "eyes": "shut" if f < 12 else "happy",
-            "blush": 2, "mouth": "wavy" if f < 12 else "cat", "flag": f,
-            "fx": [("puff", 16, 22 - (f % 6) // 2), ("puff", 47, 21 - ((f + 3) % 6) // 2), ("heart", 54, 12 - (f % 8) // 2)] if f % 2 == 0 or f > 8 else []}
+    return {"dx": (1, 0, -1, 0)[f % 4] if f < 10 else 0, "hy": 1, "crest": tri(f, 4), "eyes": "shut" if f < 12 else "happy",
+            "blush": 2, "beak": "shut", "flag": f,
+            "fx": [("puff", 11, 16 - (f % 6) // 2), ("puff", 42, 16 - ((f + 3) % 6) // 2), ("heart", 51, 12 - (f % 8) // 2)] if f % 2 == 0 or f > 8 else []}
 
 
 MOODS = [("idle", idle, 32), ("hello", hello, 16), ("talk", talk, 8), ("point", point, 16), ("happy", happy, 16),
@@ -297,7 +264,7 @@ def write_all(sheets):
 def write_preview(out_dir, sheets, z=4):
     from PIL import Image
     os.makedirs(out_dir, exist_ok=True)
-    bgc = (58, 44, 78)
+    bgc = (242, 207, 143)
 
     def comp(s):
         im = Image.new("RGB", (PW, PH), bgc)

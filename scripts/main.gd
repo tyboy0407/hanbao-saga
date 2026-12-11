@@ -182,10 +182,10 @@ var toast_lbl: Label
 var album_from := "shop"      # 圖鑑是從哪裡打開的，按返回就回那裡
 var shop_series := 0          # 夜市服務處正在看第幾個卡包系列
 var shop_rules := false       # 右下角正在看抽卡規則（不是卡包介紹）
-var shop_say: Array = []      # 服務處小妹下次重畫時要說的話：[心情, 台詞]；空的就照狀況打招呼
-var shop_pokes := 0           # 點了小妹幾下
+var shop_say: Array = []      # 服務處的大嘴鳥下次重畫時要說的話：[心情, 台詞]；空的就照狀況打招呼
+var shop_pokes := 0           # 點了大嘴鳥幾下
 var shelf_packs: Array = []   # 貨架上這一排的卡包（Control）
-var clerk: Dictionary = {}    # 服務處小妹：{tr 圖, at 動畫格, mood 心情, t0 從第幾拍開始播, label 台詞, bubble, tw}
+var clerk: Dictionary = {}    # 服務處的大嘴鳥：{tr 圖, at 動畫格, mood 心情, t0 從第幾拍開始播, label 台詞, bubble, tw}
 var custom_warnings: Array = []
 
 # ---- 音效與演出 ----
@@ -218,13 +218,13 @@ const CRUMB := Color("f2a65a")    # 食物屑屑的顏色
 const PACK_K := 1.25              # 開卡包時卡片的大小
 const PACK_ART := Vector2(64, 90) # 卡包封面圖的大小（像素圖，畫面上放大 3～4 倍）
 const SHELF_PER_PAGE := 5         # 服務處的貨架一排放幾包
-const CLERK_ART := Vector2(64, 80) # 服務處小妹的像素圖大小（art/clerk，由 tools/gen_clerk.py 畫）
+const CLERK_ART := Vector2(64, 80) # 服務處的大嘴鳥的像素圖大小（art/clerk，由 tools/gen_clerk.py 畫）
 const CLERK_K := 4
-## 小妹的每種心情：[動畫有幾格, 播幾輪後回到待機（0＝一直播）]。格數要跟 tools/gen_clerk.py 的 MOODS 一樣。
+## 大嘴鳥的每種心情：[動畫有幾格, 播幾輪後回到待機（0＝一直播）]。格數要跟 tools/gen_clerk.py 的 MOODS 一樣。
 const CLERK_MOODS := {idle = [32, 0], hello = [16, 2], talk = [8, 3], point = [16, 2], happy = [16, 2], wow = [16, 3], sorry = [16, 3], shy = [16, 2]}
 const CLERK_HELLO := [
-	"歡迎光臨夜市服務處～！今天想抽哪一包呀？",
-	"嗨嗨！貨架上的卡包都是剛到的，慢慢挑～",
+	"嘎！歡迎光臨夜市服務處～今天想抽哪一包呀？",
+	"嘎嘎！貨架上的卡包都是剛到的，慢慢挑～",
 	"來囉來囉！看中哪一包就點一下，我幫你介紹！",
 ]
 const CLERK_TIPS := [
@@ -232,7 +232,7 @@ const CLERK_TIPS := [
 	"重複的卡會自動換成金幣和食物屑屑，屑屑可以去兌換所換會動的卡面！",
 	"每一包至少有一張稀有以上，不會整包都是普通卡的！",
 	"想知道還缺哪些卡？櫃台上的「卡片圖鑑」翻一翻就知道～",
-	"我最喜歡看大家撕開卡包的那一瞬間了！",
+	"我的嘴巴大，消息也靈通：我最喜歡看大家撕開卡包的那一瞬間了！",
 ]
 var pack_items: Array = []        # 開卡包畫面的每一格：{slot, back, glow, e, open, home}
 var pack_left := 0                # 還有幾張沒翻開
@@ -280,8 +280,8 @@ const TUT_TOUR := [
 		"所有的卡包系列都排在貨架上，點一包就選它。一包 {COST} 金幣、{SIZE} 張卡，至少一張稀有以上。\n買了之後點一下卡包把它撕開，再一張一張翻。\n抽到的新卡要到「夜市備攤」放進牌組才用得到。"],
 	["shop", Rect2(450, 374, 808, 248), "稀有度、機率和抽卡",
 		"這裡是選到那一包的介紹，還有五種稀有度的抽中機率和你收了幾種。越稀有越難抽到。\n同一種稀有度裡，還沒收滿的卡會先出現；全部收滿才會抽到重複的，重複的自動換成金幣和食物屑屑。\n連續好幾包沒出傳說會有保底。完整的說明按「抽卡規則」。"],
-	["shop", Rect2(16, 66, 432, 558), "服務處小妹",
-		"小妹會跟你說現在的狀況：金幣夠不夠、快不快到保底、選到的那一包還差幾種。點點她，她會跟你說小撇步。\n櫃台上的「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換會動的卡面和攤販頭像。"],
+	["shop", Rect2(16, 66, 432, 558), "服務處的大嘴鳥",
+		"大嘴鳥會跟你說現在的狀況：金幣夠不夠、快不快到保底、選到的那一包還差幾種。點點牠，牠會跟你說小撇步。\n櫃台上的「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換會動的卡面和攤販頭像。"],
 	["solo", Rect2(58, 118, 1164, 342), "電腦對戰：四種難度",
 		"先從「簡單」開始熟悉。打贏拿金幣，輸了也有安慰獎；連勝的話獎金還會加成。\n最右邊的難度要先打贏一次「困難」才會開放。"],
 	["solo", Rect2(58, 464, 1164, 116), "今日特別場",
@@ -2150,7 +2150,7 @@ func render_shop() -> void:
 	b.disabled = prof.coins < PACK_COST
 	if b.disabled:
 		label(start_layer, Rect2(972, 474, 274, 22), "金幣不夠，先去打幾場對戰再來。", 13, Color("ff8a8a"), true)
-		# 按不下去的按鈕上面蓋一塊看不見的：點了小妹會跟你說還差多少
+		# 按不下去的按鈕上面蓋一塊看不見的：點了大嘴鳥會跟你說還差多少
 		hit_area(start_layer, Rect2(984, 398, 250, 72), func() -> void:
 			snd("ui_error", 0.8)
 			clerk_say("sorry", "金幣還差 %s 個…打幾場對戰、領個簽到就有了，我在這裡等你！" % money(PACK_COST - int(prof.coins))))
@@ -2229,11 +2229,13 @@ func draw_shelf(all: Array) -> void:
 					pk.scale = Vector2.ONE)
 
 
-## 左邊：服務台和小妹。say 是 [心情, 台詞]。
-## 小妹是 64x80 的像素圖放大 4 倍（art/clerk，由 tools/gen_clerk.py 畫），下半身被櫃台擋住；對話框在她頭上。
+## 左邊：服務台和大嘴鳥。say 是 [心情, 台詞]。
+## 大嘴鳥是 64x80 的像素圖放大 4 倍（art/clerk，由 tools/gen_clerk.py 畫），下半身被櫃台擋住；對話框在牠頭上。
 func draw_clerk(say: Array) -> void:
 	# 攤位的後牆和一串小燈泡
-	panel(start_layer, Rect2(36, 188, 392, 262), sb(Color("2a1e4a", 0.62), Color(GOLD, 0.4), 2, 18))
+	panel(start_layer, Rect2(36, 188, 392, 262), sb(Color("f2cf8f"), INK, 3, 18, Color("ffd98a", 0.35), 14))
+	for stripe in 6:
+		panel(start_layer, Rect2(63 + stripe * 62, 191, 28, 256), sb(Color("f8dca6")))
 	var bulbs := ["f4705c", "f8c832", "7ce2d2", "ffb4cc"]
 	for i in 9:
 		var bx := 60.0 + i * 43.0
@@ -2249,7 +2251,7 @@ func draw_clerk(say: Array) -> void:
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	start_layer.add_child(tr)
-	tr.position = Vector2(104, 168)
+	tr.position = Vector2(104, 188)
 	tr.size = CLERK_ART * CLERK_K
 	tr.pivot_offset = Vector2(tr.size.x / 2, tr.size.y)
 	# 櫃台：檯面和正面，正面放看收藏、換獎勵的兩個按鈕
@@ -2266,14 +2268,14 @@ func draw_clerk(say: Array) -> void:
 	var bubble := panel(start_layer, Rect2(40, 84, 384, 90), sb(CREAM, INK, 3, 18))
 	panel(start_layer, Rect2(198, 169, 18, 5), sb(CREAM))
 	panel(start_layer, Rect2(56, 72, 96, 26), sb(Color("f272a2"), INK, 3, 13))
-	label(start_layer, Rect2(56, 72, 96, 26), "夜市小妹", 14, Color.WHITE, true)
+	label(start_layer, Rect2(56, 72, 96, 26), "大嘴鳥", 14, Color.WHITE, true)
 	var bl := wrap_label(start_layer, Rect2(60, 98, 344, 72), "", 16, INK, HORIZONTAL_ALIGNMENT_LEFT)
 	clerk = {tr = tr, at = at, mood = "idle", t0 = anim_tick, label = bl, bubble = bubble, tw = null}
-	hit_area(start_layer, Rect2(130, 212, 204, 226), clerk_poke)
+	hit_area(start_layer, Rect2(120, 204, 232, 234), clerk_poke)
 	clerk_say(str(say[0]), str(say[1]), false)
 
 
-## 小妹換一個心情、說一句話。心情播完會自己回到待機（clerk_frame）。
+## 大嘴鳥換一個心情、說一句話。心情播完會自己回到待機（clerk_frame）。
 func clerk_say(mood: String, text: String, pop: bool = true) -> void:
 	if clerk.is_empty() or not is_instance_valid(clerk.get("tr")):
 		return
@@ -2289,7 +2291,7 @@ func clerk_say(mood: String, text: String, pop: bool = true) -> void:
 	clerk.tw = null
 	l.visible_ratio = 1.0
 	if speed > 0.0 and not sim:
-		# 字一個一個冒出來，小妹彈一下
+		# 字一個一個冒出來，大嘴鳥彈一下
 		l.visible_ratio = 0.0
 		var tw := l.create_tween()
 		tw.tween_property(l, "visible_ratio", 1.0, clampf(text.length() * 0.028, 0.25, 1.1))
@@ -2300,7 +2302,7 @@ func clerk_say(mood: String, text: String, pop: bool = true) -> void:
 			tr.create_tween().tween_property(tr, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-## 小妹的動畫換到現在該播的那一格（_process 每 1/8 秒叫一次）。
+## 大嘴鳥的動畫換到現在該播的那一格（_process 每 1/8 秒叫一次）。
 func clerk_frame() -> void:
 	if clerk.is_empty() or not is_instance_valid(clerk.get("tr")):
 		return
@@ -2316,7 +2318,7 @@ func clerk_frame() -> void:
 	clerk.at.region = Rect2((f % ANIM_COLS) * CLERK_ART.x, (f / ANIM_COLS) * CLERK_ART.y, CLERK_ART.x, CLERK_ART.y)
 
 
-## 走進服務處時小妹說的話：金幣不夠、快到保底，不然就打招呼。
+## 走進服務處時大嘴鳥說的話：金幣不夠、快到保底，不然就打招呼。
 func clerk_greeting() -> Array:
 	if int(prof.coins) < PACK_COST:
 		return ["sorry", "啊…金幣還差 %s 個才夠抽一包。去打幾場對戰、領個簽到再回來，我等你！" % money(PACK_COST - int(prof.coins))]
@@ -2326,7 +2328,7 @@ func clerk_greeting() -> Array:
 	return ["hello", CLERK_HELLO.pick_random()]
 
 
-## 選了一包卡包：小妹介紹它（收了幾種、還差幾種）。
+## 選了一包卡包：大嘴鳥介紹它（收了幾種、還差幾種）。
 func clerk_intro(ser: Dictionary) -> Array:
 	var pool: Array = DB.pack_pool(ser.id)
 	var have := 0
@@ -2340,7 +2342,7 @@ func clerk_intro(ser: Dictionary) -> Array:
 	return ["point", "「%s」有 %d 種卡，你收了 %d 種，再 %d 種就收滿囉！" % [ser.name, pool.size(), have, pool.size() - have]]
 
 
-## 點小妹：前幾下有固定的反應，之後輪流講小提醒。
+## 點大嘴鳥：前幾下有固定的反應，之後輪流講小提醒。
 func clerk_poke() -> void:
 	snd("card_hover", 0.7, 1.5)
 	var k := shop_pokes % (3 + CLERK_TIPS.size())
@@ -2351,12 +2353,12 @@ func clerk_poke() -> void:
 		1:
 			clerk_say("talk", "卡包的事問我就對了！再點我一下，我跟你說小撇步。")
 		2:
-			clerk_say("shy", "不、不要一直戳我啦～會癢耶！")
+			clerk_say("shy", "嘎…不、不要一直戳我的羽毛啦～會癢耶！")
 		_:
 			clerk_say("point" if k % 2 == 1 else "talk", CLERK_TIPS[k - 3])
 
 
-## 開完卡包按「回服務處」：小妹看你抽到什麼。
+## 開完卡包按「回服務處」：大嘴鳥看你抽到什麼。
 func shop_return() -> void:
 	var best := -1
 	var top := ""
@@ -2369,7 +2371,7 @@ func shop_return() -> void:
 		fresh += 1 if e.new else 0
 		dust += int(e.dust)
 	if best >= 3 and DB.CARDS.has(top):
-		shop_say = ["wow", "哇啊啊！是%s「%s」！今天手氣也太旺了吧！" % [DB.RARITY[best].name, DB.CARDS[top].name]]
+		shop_say = ["wow", "嘎啊啊！是%s「%s」！今天手氣也太旺了吧！" % [DB.RARITY[best].name, DB.CARDS[top].name]]
 	elif fresh > 0:
 		shop_say = ["happy", "抽到 %d 種新卡！記得去「夜市備攤」把它們放進牌組喔～" % fresh]
 	elif dust > 0:
@@ -9103,22 +9105,22 @@ func dev_uitest() -> void:
 	await dev_click(o + Vector2(929, 220))
 	await frames(3)
 	dev_check("夜市服務處：點貨架上的卡包就切換系列", DB.open_series().size() == 2 and shop_series == 1 and shelf_packs.size() == 2)
-	dev_check("選了卡包，小妹會介紹它", str(clerk.label.text).contains("測試包"))
-	# 服務處小妹
+	dev_check("選了卡包，大嘴鳥會介紹它", str(clerk.label.text).contains("測試包"))
+	# 服務處的大嘴鳥
 	var mood_ok := true
 	for mood_k in CLERK_MOODS:
 		var ct := art_tex("clerk/" + str(mood_k))
 		var mood_rows: int = (int(CLERK_MOODS[mood_k][0]) + ANIM_COLS - 1) / ANIM_COLS
 		if ct == null or ct.get_width() != int(CLERK_ART.x) * ANIM_COLS or ct.get_height() != int(CLERK_ART.y) * mood_rows:
 			mood_ok = false
-	dev_check("小妹的每種心情都有動畫圖", mood_ok)
+	dev_check("大嘴鳥的每種心情都有動畫圖", mood_ok)
 	shop_pokes = 0
 	var line0: String = clerk.label.text
 	await dev_click(o + Vector2(232, 330))
-	dev_check("點小妹，她會換一句話、換個心情", shop_pokes == 1 and clerk.label.text != line0 and clerk.mood == "happy")
+	dev_check("點大嘴鳥，牠會換一句話、換個心情", shop_pokes == 1 and clerk.label.text != line0 and clerk.mood == "happy")
 	await dev_click(o + Vector2(232, 330))
 	await dev_click(o + Vector2(232, 330))
-	dev_check("一直點她會害羞", clerk.mood == "shy")
+	dev_check("一直點牠會害羞", clerk.mood == "shy")
 	clerk.t0 = anim_tick - 200
 	clerk_frame()
 	dev_check("心情播完會回到待機", clerk.mood == "idle" and clerk.at.atlas == art_tex("clerk/idle"))
@@ -9127,7 +9129,7 @@ func dev_uitest() -> void:
 	dev_check("小撇步輪完會從頭再來，不會出錯", shop_pokes == CLERK_TIPS.size() + 7 and str(clerk.label.text) != "")
 	await dev_click(o + Vector2(1109, 571))
 	await frames(3)
-	dev_check("按「抽卡規則」會換成規則說明，小妹也會講", shop_rules and screen == "shop" and str(clerk.label.text).contains("規則"))
+	dev_check("按「抽卡規則」會換成規則說明，大嘴鳥也會講", shop_rules and screen == "shop" and str(clerk.label.text).contains("規則"))
 	await dev_click(o + Vector2(1109, 571))
 	await frames(3)
 	dev_check("再按一次回到卡包介紹", not shop_rules)
@@ -9135,27 +9137,27 @@ func dev_uitest() -> void:
 	prof.coins = PACK_COST - 120
 	render_shop()
 	await frames(2)
-	dev_check("金幣不夠：小妹一進門就說還差多少", clerk.mood == "sorry" and str(clerk.label.text).contains("120"))
+	dev_check("金幣不夠：大嘴鳥一進門就說還差多少", clerk.mood == "sorry" and str(clerk.label.text).contains("120"))
 	clerk_say("idle", "")
 	await dev_click(o + Vector2(1109, 434))
-	dev_check("金幣不夠時點抽卡按鈕：不會抽，小妹會提醒", screen == "shop" and prof.coins == PACK_COST - 120 and str(clerk.label.text).contains("120"))
+	dev_check("金幣不夠時點抽卡按鈕：不會抽，大嘴鳥會提醒", screen == "shop" and prof.coins == PACK_COST - 120 and str(clerk.label.text).contains("120"))
 	prof.coins = PACK_COST * 3
 	prof.pity = META.PITY_PACKS - 2
-	dev_check("快到保底：小妹會提醒", str(clerk_greeting()[1]).contains("2 包"))
+	dev_check("快到保底：大嘴鳥會提醒", str(clerk_greeting()[1]).contains("2 包"))
 	prof.pity = 0
-	dev_check("平常：小妹打招呼", clerk_greeting()[0] == "hello" and CLERK_HELLO.has(clerk_greeting()[1]))
+	dev_check("平常：大嘴鳥打招呼", clerk_greeting()[0] == "hello" and CLERK_HELLO.has(clerk_greeting()[1]))
 	last_pack = [{id = "c_test1", rar = 0, new = true, dust = 0, crumbs = 0}, {id = "c_test2", rar = 1, new = false, dust = 25, crumbs = 1}]
 	shop_return()
 	await frames(2)
-	dev_check("開完卡包回服務處：抽到新卡，小妹替你開心", screen == "shop" and clerk.mood == "happy" and str(clerk.label.text).contains("1 種新卡"))
+	dev_check("開完卡包回服務處：抽到新卡，大嘴鳥替你開心", screen == "shop" and clerk.mood == "happy" and str(clerk.label.text).contains("1 種新卡"))
 	last_pack = [{id = "c_test1", rar = 3, new = true, dust = 0, crumbs = 0}]
 	shop_return()
 	await frames(2)
-	dev_check("抽到傳說以上：小妹嚇一跳，還會說是哪一張", clerk.mood == "wow" and str(clerk.label.text).contains("測試兵"))
+	dev_check("抽到傳說以上：大嘴鳥嚇一跳，還會說是哪一張", clerk.mood == "wow" and str(clerk.label.text).contains("測試兵"))
 	last_pack = [{id = "c_test1", rar = 0, new = false, dust = 10, crumbs = 1}]
 	shop_return()
 	await frames(2)
-	dev_check("整包都是重複的：小妹安慰你", clerk.mood == "sorry" and str(clerk.label.text).contains("10 金幣"))
+	dev_check("整包都是重複的：大嘴鳥安慰你", clerk.mood == "sorry" and str(clerk.label.text).contains("10 金幣"))
 	# 貨架分頁：一排五包，超過就分排
 	var many: Array = []
 	for many_i in 7:
