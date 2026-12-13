@@ -1083,6 +1083,51 @@ def build():
       show([11], ev(lambda f: f % 8 < 5)), show([12], ev(lambda f: (f + 4) % 8 < 5)), show([13], ev(lambda f: f % 8 >= 3)),
       fx("glint", rect=(9, 0, 25, 6), at=6, span=5, period=16))
 
+    # ---- 夜市小動物幫
+    PAD = [(0, 0), (0, 0), (0, -1), (0, -1)]
+    a("c_mxlircn4z5", blink(), wag([3, 4], (19, 25), deg=12, period=16),
+      fx("glint", rect=(3, 2, 11, 11), at=4, span=6, period=16), fx("sparkle", pts=[(2, 13, 8), (13, 1, 24)], small=True))
+    a("c_mxlisd1y4b", breathe(24, still=[0, 1], lag=[9, 10, 11]), blink(), wag([0, 1], (22, 28), deg=12, period=8),
+      wag([4, 6], (22, 9), poses=rep(0, 26) + [-12, -12, 0, 0, 0, 0]))
+    a("c_mxlitc5bhk", move([0, 3, 4], LEG), move([1, 2, 5], LEG, phase=2), sway([6, 7], 6, k=0.2, period=8),
+      blink([16, 17], hide=[18], at=(18, 19)), fx("glint", rect=(8, 3, 23, 10), at=6, span=6, period=16))
+    a("c_mxliu40shx", move([6, 7, 8, 9, 10, 11, 12, 13, 17], rep((0, 0), 4) + rep((1, 1), 2) + rep((0, 0), 2)),
+      show([17], ev(lambda f: f % 16 < 12)), fx("steam", x=25, y=19, n=2, gap=6),
+      fx("glint", rect=(18, 20, 31, 31), at=10, span=5, period=16))
+    a("c_mxlivnz9au", move([12, 13, 14], UP8), move([5, 6], UP8, phase=4), wag([0], (26, 27), deg=14, period=16),
+      fx("heart", x=27, y=6, period=16, life=10, rise=6, t0=4), fx("heart", x=3, y=11, period=16, life=10, rise=6, t0=12))
+    a("c_mxlixao16y", show([12, 13, 14], ev(lambda f: f % 16 not in (6, 7))),
+      show([15, 16, 17], ev(lambda f: (f + 5) % 16 not in (6, 7))),
+      show([18, 19, 20], ev(lambda f: (f + 10) % 16 not in (6, 7))), show([21, 22, 23], ev(lambda f: f % 32 < 22)),
+      move([12, 13, 14], rep((0, 0), 8) + rep((1, 0), 8)), move([18, 19, 20], rep((0, 0), 8) + rep((-1, 0), 8), phase=4),
+      wag([24, 25], (25, 31), deg=10, period=8))
+    a("c_mxlixw6pqa", pulse([12, 13], 15, 29, rep((1, 1), 8) + rep((1.04, 1.12), 8)), wag([11], (4, 25), deg=12, period=8),
+      fx("zzz", x=27, y=15, period=16, life=12, rise=6), fx("glint", rect=(0, 1, 13, 22), at=20, span=6))
+    a("c_mxliyk0x6k", breathe(26, still=[0, 1], lag=[7, 8, 9, 10, 11]), blink(),
+      wag([18], (6, 19), poses=FLAP), wag([19], (26, 19), poses=NFLAP), fx("glint", rect=(11, 19, 17, 24), at=6, span=5, period=16))
+    a("c_mxlizhzj8h", breathe(19, still=[0, 1, 8, 9, 10, 11, 12, 13, 14, 15]), blink(),
+      wag([3, 5], (22, 9), poses=rep(0, 26) + [-12, -12, 0, 0, 0, 0]), fx("glint", rect=(4, 17, 28, 29), at=4, span=7, period=16),
+      fx("sparkle", pts=[(3, 17, 6), (29, 18, 18), (27, 30, 28)], small=True))
+    a("c_mxlj0a1inr", move([1, 2, 3, 4, 5], UP8), move([6, 7, 8, 9, 10, 11], UP8, phase=4), move([12, 13, 14], UP8, phase=2),
+      fx("heart", x=15, y=7, period=16, life=10, rise=5, t0=6))
+    a("c_mxlj2z1fat", breathe(23, still=[0, 3, 4]), blink(), wag([0], (27, 29), deg=10, period=16),
+      wag([17, 18], (18, 19), poses=rep(0, 12) + [8, 8, 0, 0, 8, 8, 0, 0] + rep(0, 12)))
+    a("c_mxlj3tqzlw", breathe(23, still=[0, 1, 6, 14, 15, 16], lag=[2]), blink([10], hide=[11], at=(21, 22)),
+      move([9], rep((0, 0), 2) + rep((0, 1), 2)), show([14, 15, 16], ev(lambda f: f % 16 < 11)),
+      move([7, 8, 9, 10, 11, 12, 13], rep((0, 0), 12) + rep((1, 0), 4)))
+    a("c_mxlj4lnsn3", breathe(27, still=[0, 1, 2]), blink([9, 10], hide=[11], at=(26, 27)), wave([8], 24),
+      fx("glint", rect=(7, 16, 24, 27), at=6, span=6, period=16))
+    a("c_mxlj5n2c0e", move([0, 1, 2, 3], rep((0, 0), 4) + rep((1, 1), 4)), move([4, 5, 6, 7], rep((0, 0), 6) + rep((-1, 1), 2)),
+      move([8, 9, 10, 11], UP8, phase=2), move([19], TOSS), show([19], ev(lambda f: f % 8 != 0)))
+    a("c_mxlj6amvom", breathe(21, still=[0, 1, 2, 3, 4, 5, 19]), blink([15, 16], hide=[17], at=(26, 27)),
+      show([3], ev(lambda f: f % 8 < 5)), fx("glint", rect=(24, 1, 28, 6), at=12, span=4),
+      fx("sparkle", pts=[(4, 4, 6), (30, 12, 20)], small=True, c="yellow2"))
+    a("c_mxlj7cgb26", breathe(26, still=[0, 1], lag=[5, 6]), blink([9], hide=[10]), wag([0], (26, 28), deg=14, period=8),
+      fx("glint", rect=(9, 0, 23, 6), at=6, span=5, period=16))
+    a("c_mxlj8o1dmb", breathe(24, still=[0, 1, 2, 3, 4], lag=[15, 16, 17]), wag([12, 13, 14], (8, 17), deg=12, period=8),
+      fx("glint", rect=(1, 0, 30, 24), at=4, span=8, period=16),
+      fx("sparkle", pts=[(2, 3, 2), (29, 3, 10), (1, 20, 18), (30, 20, 26)], small=True), fx("glint", rect=(20, 16, 27, 23), at=12, span=4))
+
     # ---- 剉冰小妹
     a("snowball", bob([3], period=8), move([0, 1, 2], [(0, 0), (-1, 0), (-2, 0), (-1, 0)]),
       show([0, 2], ev(lambda f: f % 4 != 3)), show([6], ev(lambda f: f % 16 < 10)), show([7], ev(lambda f: (f + 8) % 16 < 10)))

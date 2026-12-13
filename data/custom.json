@@ -14,6 +14,13 @@
 			"color": "68dfab",
 			"base_commons": true,
 			"cover": "ice"
+		},
+		{
+			"id": "s_mxlip3e694",
+			"name": "夜市小動物幫",
+			"desc": "台灣會出現的各種夜市小動物",
+			"color": "ffffff",
+			"base_commons": true
 		}
 	],
 	"cards": [
@@ -787,6 +794,394 @@
 					"op": "buff_all",
 					"a": 1,
 					"h": 0
+				}
+			]
+		},
+		{
+			"id": "c_mxlircn4z5",
+			"series": "s_mxlip3e694",
+			"name": "小壁虎",
+			"type": "minion",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "黏在燈泡旁的綠色小壁虎",
+			"atk": 1,
+			"hp": 1,
+			"kw": [
+				"shield"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxlisd1y4b",
+			"series": "s_mxlip3e694",
+			"name": "水溝鼠",
+			"type": "minion",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【收攤】抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "叼著一張紙牌的灰老鼠",
+			"atk": 1,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxlitc5bhk",
+			"series": "s_mxlip3e694",
+			"name": "蟑螂小兵",
+			"type": "minion",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【收攤】對一個隨機敵人造成 1 點傷害。",
+			"auto_text": true,
+			"art_desc": "戴小頭盔的蟑螂（蟑螂帝王的手下）",
+			"atk": 1,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxliu40shx",
+			"series": "s_mxlip3e694",
+			"name": "討食鴿子",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【收攤】召喚一個 1/1 的小壁虎。",
+			"auto_text": true,
+			"art_desc": "歪頭盯著你雞排的鴿子",
+			"atk": 2,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "c_mxlircn4z5"
+				}
+			]
+		},
+		{
+			"id": "c_mxlivnz9au",
+			"series": "s_mxlip3e694",
+			"name": "撒嬌三花貓",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】凍結一個敵人。",
+			"auto_text": true,
+			"art_desc": "翻肚撒嬌的三花貓",
+			"atk": 2,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "freeze_target"
+				}
+			],
+			"target": "enemy"
+		},
+		{
+			"id": "c_mxlixao16y",
+			"series": "s_mxlip3e694",
+			"name": "貓群出沒",
+			"type": "spell",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "召喚 2 個 1/1 的夜市野貓。",
+			"auto_text": true,
+			"art_desc": "攤位底下冒出好幾雙眼睛",
+			"play": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "cat"
+				}
+			]
+		},
+		{
+			"id": "c_mxlixw6pqa",
+			"series": "s_mxlip3e694",
+			"name": "廟口看門狗",
+			"type": "minion",
+			"cost": 3,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "趴在廟口石獅旁的土狗",
+			"atk": 2,
+			"hp": 5,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxliyk0x6k",
+			"series": "s_mxlip3e694",
+			"name": "鴿子大隊長",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】你的其他手下 +1/+0。",
+			"auto_text": true,
+			"art_desc": "戴大盤帽的胖鴿子",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "buff_others",
+					"a": 1,
+					"h": 0
+				}
+			]
+		},
+		{
+			"id": "c_mxlizhzj8h",
+			"series": "s_mxlip3e694",
+			"name": "鼠來寶",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】如果你的手下比對手多，獲得 1 枚銅板。",
+			"auto_text": true,
+			"art_desc": "抱著金元寶的小老鼠",
+			"atk": 3,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "coin_if",
+					"n": 1,
+					"cond": "more_minions"
+				}
+			]
+		},
+		{
+			"id": "c_mxlj0a1inr",
+			"series": "s_mxlip3e694",
+			"name": "流浪動物之家",
+			"type": "spell",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "召喚各一隻夜市狗勾、夜市野貓、鍋貼小弟。",
+			"auto_text": false,
+			"art_desc": "紙箱裡擠滿小動物",
+			"play": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "c_mxeovnktiv"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "cat"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "lil"
+				}
+			]
+		},
+		{
+			"id": "c_mxlj2z1fat",
+			"series": "s_mxlip3e694",
+			"name": "夜市貓老大",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】召喚 2 個 1/1 的夜市野貓。",
+			"auto_text": true,
+			"art_desc": "缺一隻耳朵的胖橘貓",
+			"atk": 2,
+			"hp": 3,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "cat"
+				}
+			]
+		},
+		{
+			"id": "c_mxlj3tqzlw",
+			"series": "s_mxlip3e694",
+			"name": "學舌鸚鵡",
+			"type": "minion",
+			"cost": 3,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【登場】複製對手牌庫裡的一張牌，放進你的手牌。",
+			"auto_text": true,
+			"art_desc": "站在攤販肩上的綠鸚鵡",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "copy_deck",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxlj4lnsn3",
+			"series": "s_mxlip3e694",
+			"name": "壁虎守門員",
+			"type": "minion",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【登場】你的所有手下獲得【鍋蓋】。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 2,
+			"hp": 5,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "give_shield_all"
+				}
+			]
+		},
+		{
+			"id": "c_mxlj5n2c0e",
+			"series": "s_mxlip3e694",
+			"name": "餵食時間",
+			"type": "spell",
+			"cost": 5,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "你的所有手下 +2/+2。",
+			"auto_text": true,
+			"art_desc": "一大盆飼料和搶食的動物",
+			"play": [
+				{
+					"op": "buff_all",
+					"a": 2,
+					"h": 2
+				}
+			]
+		},
+		{
+			"id": "c_mxlj6amvom",
+			"series": "s_mxlip3e694",
+			"name": "夜貓子",
+			"type": "minion",
+			"cost": 5,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【打烊】抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "掛在招牌上、眼睛發亮的貓頭鷹",
+			"atk": 3,
+			"hp": 5,
+			"kw": [],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxlj7cgb26",
+			"series": "s_mxlip3e694",
+			"name": "流浪狗王 黃哥",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】場上每有一個其他友方手下，自己 +1/+1，你的其他手下 +1/+1。",
+			"auto_text": true,
+			"art_desc": "戴紅領巾的大黃狗",
+			"atk": 4,
+			"hp": 5,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "buff_self_per_other"
+				},
+				{
+					"op": "buff_others",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxlj8o1dmb",
+			"series": "s_mxlip3e694",
+			"name": "夜市招財貓神",
+			"type": "minion",
+			"cost": 9,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "【登場】如果你場上沒有其他手下，獲得 6 枚銅板。\n【打烊】對所有敵方手下造成 1 點傷害。",
+			"auto_text": true,
+			"art_desc": "坐在神桌上、發金光的巨大橘貓",
+			"atk": 6,
+			"hp": 8,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "coin_if",
+					"n": 6,
+					"cond": "no_other"
+				}
+			],
+			"end_turn": [
+				{
+					"op": "damage_enemy_minions",
+					"n": 1
 				}
 			]
 		}

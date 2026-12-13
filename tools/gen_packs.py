@@ -257,6 +257,19 @@ def bg_firework(s, f):
             fill(s, {(x, y)}, "yellow1")
 
 
+def bg_animals(s, f):
+    # 巷子裡的夜晚：月亮、星星，下面一道紅磚牆（徽章裡是夜市貓老大）
+    fill(s, DISC, "#223058")
+    fill(s, {(x, y) for (x, y) in DISC if y >= 36}, "#2c3c6a")
+    fill(s, GA.E(20, 30, 3, 3) - GA.E(21.5, 29, 2.6, 2.6), "yellow1")
+    stars(s, f, [(26, 23), (38, 22), (47, 30), (17, 38), (48, 40), (32, 22)])
+    wall = {(x, y) for (x, y) in DISC if y >= 49}
+    fill(s, wall, "#8c3e2c")
+    fill(s, {(x, y) for (x, y) in wall if y in (49, 53)}, "#5e2618")
+    fill(s, {(x, y) for (x, y) in wall if (y < 53 and x % 8 == 3) or (y > 53 and x % 8 == 7)}, "#5e2618")
+    fill(s, {(x, 50) for x in range(14, 52) if x % 8 in (5, 6)}, "#b4583e")
+
+
 THEMES = {
     # 款式: (背景, 徽章裡的角色（動態卡面的圖名）, 角色的左上角, 前景)
     "lantern":  (bg_lantern, None, None, None),
@@ -265,6 +278,7 @@ THEMES = {
     "ice":      (bg_ice, "icelord", (16, 22), fg_ice),
     "wok":      (bg_wok, "wokking", (16, 23), fg_wok),
     "firework": (bg_firework, "fireworks", (16, 21), None),
+    "animals":  (bg_animals, "c_mxlj2z1fat", (16, 23), None),
 }
 
 
@@ -354,7 +368,7 @@ def write_all(body, covers):
 def write_preview(out_dir, body, covers, z=4):
     from PIL import Image
     os.makedirs(out_dir, exist_ok=True)
-    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2"}
+    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0"}
     bgc = (38, 30, 58)
 
     def comp(theme, f):

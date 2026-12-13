@@ -1395,6 +1395,10 @@
 		{
 			"id": "firework",
 			"name": "夜空煙火"
+		},
+		{
+			"id": "animals",
+			"name": "動物幫"
 		}
 	],
 	"pack_cost": 500,
