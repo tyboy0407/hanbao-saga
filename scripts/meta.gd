@@ -73,7 +73,56 @@ const BOONS := {
 	sturdy = {name = "加大份", text = "你的手下上場時生命 +1。", max = 2, img = "bigger"},
 	heal = {name = "養生湯", text = "你的每個回合開始時，攤販回復 2 點生命。", max = 2, img = "power_bowl"},
 	helper = {name = "工讀生", text = "每場開打時，場上先站一個「鍋貼小弟」。", max = 2, img = "lil"},
+	# 攤販專屬（hero：只有用這位攤販時才會抽到）
+	ck_spell = {name = "老油條", text = "你的法術傷害 +1。", max = 1, img = "chili", hero = "chicken"},
+	ck_oil = {name = "大火快炸", text = "攤販能力「彈油」改成造成 2 點傷害。", max = 1, img = "power_oil", hero = "chicken"},
+	ck_cutlet = {name = "炸物拼盤", text = "每場開打時，手上多一張「爆漿雞排」。", max = 1, img = "cutlet", hero = "chicken"},
+	bb_pearl = {name = "加量不加價", text = "攤販能力「加料」一次召喚兩顆珍珠。", max = 1, img = "pearl", hero = "boba"},
+	bb_floor = {name = "珍珠鋪底", text = "每場開打時，場上先站兩顆珍珠。", max = 1, img = "army", hero = "boba"},
+	bb_sweet = {name = "全糖", text = "你的珍珠上場時 +1/+1。", max = 1, img = "sugar", hero = "boba"},
+	tf_heal = {name = "呷補", text = "攤販能力「呷飽未」改成回復 4 點生命。", max = 1, img = "douhua", hero = "tofu"},
+	tf_taunt = {name = "老主顧", text = "你有【擋路】的手下上場時生命 +2。", max = 1, img = "ginger", hero = "tofu"},
+	tf_soup = {name = "阿嬤的湯", text = "你的回合結束時，你的所有手下回復 2 點生命。", max = 1, img = "redbean", hero = "tofu"},
+	ic_cheap = {name = "冰鎮特價", text = "攤販能力「冰鎮」少 1 枚銅板。", max = 1, img = "power_ice", hero = "ice"},
+	ic_brick = {name = "冰磚", text = "被凍結的敵人受到的傷害 +1。", max = 1, img = "shatter", hero = "ice"},
+	ic_breeze = {name = "冷氣團", text = "你的回合結束時，隨機凍結一個敵方手下。", max = 1, img = "coldwave", hero = "ice"},
+	gf_cheap = {name = "便宜撈", text = "攤販能力「撈一把」少 1 枚銅板。", max = 1, img = "power_net", hero = "goldfish"},
+	gf_tank = {name = "金魚缸", text = "每場開打時，複製對手牌庫裡的兩張牌放進手牌。", max = 1, img = "koi", hero = "goldfish"},
+	gf_lucky = {name = "招財金魚", text = "你的手牌比對手多時，你的手下上場時 +1/+1。", max = 1, img = "abacus", hero = "goldfish"},
+	wk_rice = {name = "開店備料", text = "每場開打時，場上先站一個「蛋炒飯小兵」。", max = 2, img = "friedrice", hero = "wok"},
+	wk_fire = {name = "大火快炒", text = "你有【衝衝衝】的手下上場時攻擊力 +1。", max = 1, img = "highfire", hero = "wok"},
+	wk_lid = {name = "熱鍋蓋", text = "攤販能力「蓋鍋蓋」也讓那個手下攻擊力 +1。", max = 1, img = "power_lid", hero = "wok"},
 }
+
+# ---- 夜市黑白切：付 CUT_FEE 入場，系統隨機派一位攤販；兩張卡挑一張，挑滿一副牌組，再兩個加持挑一個、挑 CUT_BOONS 次，
+#      然後一場接一場打電腦，輸一場就結束。每贏一場馬上拿 CUT_WIN 金幣，對手一場比一場強。
+const CUT_FEE := 500
+const CUT_WIN := 100
+const CUT_BOONS := 3
+const CUT_CLASS_WEIGHT := 3   # 選牌時，攤販專用卡比共用卡多幾倍機會出現
+## 第 n 場（0 起算）的對手：level 電腦的難度；hp／cards／coin 對手攤販多幾點生命、起手多幾張牌、多幾枚銅板。
+## 前十場照表，之後每場再加一點（沒有上限）。數值是用 --simcut 量出來的。
+const CUT_STAGES := [
+	{level = 0, hp = 0, cards = 0, coin = 0},
+	{level = 0, hp = 5, cards = 0, coin = 0},
+	{level = 1, hp = 0, cards = 0, coin = 0},
+	{level = 1, hp = 5, cards = 0, coin = 0},
+	{level = 2, hp = 0, cards = 0, coin = 0},
+	{level = 2, hp = 6, cards = 1, coin = 0},
+	{level = 2, hp = 12, cards = 2, coin = 0},
+	{level = 2, hp = 16, cards = 2, coin = 0},
+	{level = 2, hp = 14, cards = 2, coin = 1},
+	{level = 2, hp = 18, cards = 2, coin = 1},
+]
+
+
+static func cut_stage(n: int) -> Dictionary:
+	if n < CUT_STAGES.size():
+		return CUT_STAGES[n]
+	var k := n - CUT_STAGES.size() + 1   # 第十場以後：生命每場 +4，每四場多一張起手牌、每五場多一枚銅板
+	var last: Dictionary = CUT_STAGES[-1]
+	return {level = int(last.level), hp = int(last.hp) + 4 * k, cards = mini(4, int(last.cards) + k / 4), coin = mini(3, int(last.coin) + k / 5)}
+
 
 # ---- 攤販熟練度：用哪位攤販打就累積哪位的經驗
 const HERO_MAX_LV := 10
@@ -144,14 +193,19 @@ static func daily_rule(day: String = "") -> String:
 	return ids[posmod(n * 3 + 1, ids.size())]
 
 
-## 過關後給玩家挑的三個加持（已經疊滿的不會出現）。
-static func roll_boons(have: Dictionary) -> Array:
+## 給玩家挑的 n 個加持（已經疊滿的、別位攤販專屬的不會出現）。hero：這次用的攤販。
+static func roll_boons(have: Dictionary, hero: String = "", n: int = 3) -> Array:
 	var ids: Array = []
 	for id in BOONS:
-		if int(have.get(str(id), 0)) < int(BOONS[id].max):
+		if int(have.get(str(id), 0)) < int(BOONS[id].max) and boon_for(str(id), hero):
 			ids.append(str(id))   # 存成一般字串：之後要跟存檔讀回來的比
 	ids.shuffle()
-	return ids.slice(0, 3)
+	return ids.slice(0, n)
+
+
+## 這個加持這位攤販能不能用（一般加持大家都能用）。
+static func boon_for(id: String, hero: String) -> bool:
+	return BOONS.has(id) and (not BOONS[id].has("hero") or str(BOONS[id].hero) == hero)
 
 
 ## 升到下一級需要多少經驗。
