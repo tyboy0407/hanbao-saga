@@ -1128,6 +1128,24 @@ def build():
       fx("glint", rect=(1, 0, 30, 24), at=4, span=8, period=16),
       fx("sparkle", pts=[(2, 3, 2), (29, 3, 10), (1, 20, 18), (30, 20, 26)], small=True), fx("glint", rect=(20, 16, 27, 23), at=12, span=4))
 
+    BUZZ = [(0, 0), (0, -1)]                          # 翅膀嗡嗡振動
+    a("c_mxoo3fzfkx", bob(ops=list(range(7, 23)), amp=1, period=16), move([7, 8, 9], BUZZ),
+      fx("drop", x=2, y=23, c="red1", period=16, life=6, rise=-4, t0=4))
+    a("c_mxoo43la33", bob(ops=list(range(2, 10)), period=16), bob(ops=list(range(10, 18)), period=16, phase=5),
+      bob(ops=list(range(18, 26)), period=16, phase=10), move([2, 10, 18], BUZZ),
+      move([26], UP8), move([27], UP8, phase=4), move([28], UP8, phase=2),
+      fx("note", x=9, y=8, period=16, life=10, rise=6, t0=2), fx("note", x=24, y=10, period=16, life=10, rise=6, t0=10))
+    a("c_mxoo5c3rr4", sway([0, 1], 4, k=0.25, period=8),
+      move([23], rep((0, 0), 8) + rep((-1, 0), 4) + rep((0, 0), 8) + rep((1, 0), 4) + rep((0, 0), 8)),
+      move([6, 7], LEG), move([8, 9], LEG, phase=2),
+      show([28], ev(lambda f: f % 16 < 12)), move([28], rep((0, 0), 4) + rep((0, 1), 4) + rep((0, 2), 4) + rep((0, 0), 4)))
+    a("c_mxoo8xuco3", move([1, 2, 3], BUZZ), move([13, 14, 15], SHIVER), blink([11], hide=[12], at=(14, 15)),
+      move([16, 17], rep((0, 0), 6) + [(0, 1), (0, 2)]), show([16, 17], ev(lambda f: f % 8 < 7)),
+      move([18], UP8))
+    a("c_mxoofym04w", move([0, 1, 2], BUZZ), breathe(24, still=[0, 1, 2, 3, 4, 18, 19, 20, 21], lag=[16, 17]),
+      wag([18, 19, 20], (26, 26), deg=8, period=16), fx("glint", rect=(11, 1, 20, 7), at=6, span=5, period=16),
+      fx("sparkle", pts=[(9, 2, 4), (23, 3, 20)], small=True))
+
     # ---- 剉冰小妹
     a("snowball", bob([3], period=8), move([0, 1, 2], [(0, 0), (-1, 0), (-2, 0), (-1, 0)]),
       show([0, 2], ev(lambda f: f % 4 != 3)), show([6], ev(lambda f: f % 16 < 10)), show([7], ev(lambda f: (f + 8) % 16 < 10)))

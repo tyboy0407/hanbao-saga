@@ -1028,10 +1028,10 @@
 			"text": "【登場】召喚 2 個 1/1 的夜市野貓。",
 			"auto_text": true,
 			"art_desc": "缺一隻耳朵的胖橘貓",
-			"atk": 2,
-			"hp": 3,
+			"atk": 4,
+			"hp": 2,
 			"kw": [
-				"charge"
+				"stealth"
 			],
 			"spell_power": 0,
 			"battlecry": [
@@ -1182,6 +1182,111 @@
 				{
 					"op": "damage_enemy_minions",
 					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxoo3fzfkx",
+			"series": "s_mxlip3e694",
+			"name": "水溝小黑蚊",
+			"type": "minion",
+			"cost": 1,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 1,
+			"kw": [
+				"lifesteal"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxoo43la33",
+			"series": "s_mxlip3e694",
+			"name": "蚊蚊交響曲",
+			"type": "spell",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "召喚 3 個 1/1 的水溝小黑蚊。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "summon",
+					"count": 3,
+					"id": "c_mxoo3fzfkx"
+				}
+			]
+		},
+		{
+			"id": "c_mxoo5c3rr4",
+			"series": "s_mxlip3e694",
+			"name": "喔不素嘎抓",
+			"type": "minion",
+			"cost": 8,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "【收攤】召喚一個 5/10 的蟑螂帝王。",
+			"auto_text": true,
+			"art_desc": "一隻假裝自己不是蟑螂的蟑螂",
+			"atk": 6,
+			"hp": 6,
+			"kw": [
+				"reborn"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "c_mxepwetuuo"
+				}
+			]
+		},
+		{
+			"id": "c_mxoo8xuco3",
+			"series": "s_mxlip3e694",
+			"name": "小蒼蠅",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 1,
+			"kw": [
+				"poison"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_mxoofym04w",
+			"series": "s_mxlip3e694",
+			"name": "亞奇蒼蠅王",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】召喚 2 個 1/1 的小蒼蠅。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 5,
+			"hp": 5,
+			"kw": [
+				"lifesteal"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "c_mxoo8xuco3"
 				}
 			]
 		}
