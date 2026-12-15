@@ -132,7 +132,7 @@ def clean(data, base):
             out["atk"] = as_int(c.get("atk"), 0, 20, what + "的攻擊力")
             out["hp"] = as_int(c.get("hp"), 1, 30, what + "的生命")
             kw = c.get("kw") if isinstance(c.get("kw"), list) else []
-            out["kw"] = [k for k in ("taunt", "charge", "shield") if k in kw]
+            out["kw"] = [k for k in base.get("minion_kw", ("taunt", "charge", "shield")) if k in kw]
             out["spell_power"] = as_int(c.get("spell_power", 0), 0, 5, what + "的重口味")
         targeted = False
         for key in triggers:

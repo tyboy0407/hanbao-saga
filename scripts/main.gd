@@ -18,8 +18,12 @@ const ICONS := {
 	spark = ["....k....", "...kyk...", "...kyk...", ".kkyyykk.", "kyyyyyyyk", ".kkyyykk.", "...kyk...", "...kyk...", "....k...."],
 	sleep = ["kkkkkkkkk", "kbbbbbbbk", "kkkkkbbbk", "...kbbbk.", "..kbbbk..", ".kbbbk...", "kbbbkkkkk", "kbbbbbbbk", "kkkkkkkkk"],
 	snow = ["....k....", ".k.kbk.k.", "kbkkbkkbk", ".kkbbbkk.", "kbbbwbbbk", ".kkbbbkk.", "kbkkbkkbk", ".k.kbk.k.", "....k...."],
+	poison = ["....k....", "...kgk...", "..kgggk..", ".kgggggk.", "kgwgggggk", "kgwgggggk", "kgggggggk", ".kgggggk.", "..kkkkk.."],
+	blood = ["....k....", "...krk...", "..krrrk..", ".krrrrrk.", "krwrrrrrk", "krwrrrrrk", "krrrrrrrk", ".krrrrrk.", "..kkkkk.."],
+	cat = ["k.......k", "kok...kok", "kookkkook", "koooooook", "kokoookok", "koooooook", "koookoook", ".koooook.", "..kkkkk.."],
+	eyes = [".kkk.kkk.", ".kyk.kyk.", ".kkk.kkk."],
 }
-const ICON_COLORS := {"k": "2a1a12", "w": "fff4dc", "y": "ffd23f", "b": "8fd3ff"}
+const ICON_COLORS := {"k": "2a1a12", "w": "fff4dc", "y": "ffd23f", "b": "8fd3ff", "g": "8be04e", "r": "ff4d5e", "o": "ffa040"}
 
 const W := 1280.0
 const H := 720.0
@@ -3135,6 +3139,7 @@ func mk_minion(id: String, pi: int) -> Dictionary:
 		atk = d.atk + more_atk, hp = d.hp + more_hp, max_hp = d.hp + more_hp,
 		taunt = kw.has("taunt"), shield = kw.has("shield"),
 		sick = not kw.has("charge"), attacks_left = 1, hit_at = -9999, frozen = 0,
+		stealth = kw.has("stealth"), poison = kw.has("poison"), lifesteal = kw.has("lifesteal"), reborn = kw.has("reborn"),
 	}
 
 
@@ -3175,32 +3180,41 @@ func uids(arr: Array) -> Array:
 
 func valid_targets(pi: int, spec: String) -> Array:
 	var my := P(pi)
-	var en := P(1 - pi)
+	var seen_en: Array = P(1 - pi).board.filter(func(m: Dictionary) -> bool: return not hidden(m))   # 躲攤下的敵人指定不到
 	match spec:
 		"any":
-			return [my.hero] + my.board + [en.hero] + en.board
+			return [my.hero] + my.board + [P(1 - pi).hero] + seen_en
 		"minion":
-			return my.board + en.board
+			return my.board + seen_en
 		"enemy_minion":
-			return en.board.duplicate()
+			return seen_en
 		"friendly_minion":
 			return my.board.duplicate()
 		"enemy":
-			return [en.hero] + en.board
+			return [P(1 - pi).hero] + seen_en
 		"frozen_enemy_minion":
-			return en.board.filter(is_frozen)
+			return seen_en.filter(is_frozen)
 	return []
+
+
+## 躲攤下：敵人攻擊不到、指定不到（自己人還是可以指定它）。
+func hidden(m) -> bool:
+	return m != null and not m.is_hero and m.get("stealth", false)
 
 
 func attack_targets(pi: int) -> Array:
 	var en := P(1 - pi)
 	var taunts: Array = []
+	var open: Array = []
 	for m in en.board:
+		if hidden(m):
+			continue   # 躲起來的「擋路」也不用先打
+		open.append(m)
 		if m.taunt and m.hp > 0:
 			taunts.append(m)
 	if not taunts.is_empty():
 		return taunts
-	return [en.hero] + en.board
+	return [en.hero] + open
 
 
 func can_attack(m: Dictionary) -> bool:
@@ -3345,7 +3359,8 @@ func sdmg(pi: int, n: int) -> int:
 	return n
 
 
-func damage(t, n: int) -> int:
+## src：造成傷害的手下（法術、攤販能力、餓肚子是 null）。它有「有毒」就毒死手下，有「吸血」就幫主人回血。
+func damage(t, n: int, src = null) -> int:
 	if t == null or n <= 0:
 		return 0
 	if not t.is_hero:
@@ -3358,6 +3373,12 @@ func damage(t, n: int) -> int:
 	t.hp -= n
 	t.hit_at = Time.get_ticks_msec()
 	float_text(t.uid, "-%d" % n, Color("ff4d4d"), "hit")
+	if src != null and not src.is_hero:
+		if src.get("poison", false) and not t.is_hero and t.hp > 0:
+			t.hp = 0
+			float_text(t.uid, "中毒！", Color("8be04e"), "destroy")
+		if src.get("lifesteal", false):
+			heal(P(src.owner).hero, n)
 	if t.is_hero:
 		tally(1 - t.owner, "face", n)
 	if G.active == 1 - t.owner:
@@ -3443,26 +3464,26 @@ func run_effect(eff, pi: int, me, target) -> void:
 				for i in n:
 					draw_card(pi)
 			"damage_target":
-				damage(target, n)
+				damage(target, n, me)
 			"damage_enemy_minions":
 				for m in en.board.duplicate():
-					damage(m, n)
+					damage(m, n, me)
 			"damage_all_enemies":
-				damage(en.hero, n)
+				damage(en.hero, n, me)
 				for m in en.board.duplicate():
-					damage(m, n)
+					damage(m, n, me)
 			"damage_enemy_hero":
-				damage(en.hero, n)
+				damage(en.hero, n, me)
 			"damage_random_enemy":
 				for i in e.get("times", 1):
 					var pool: Array = [en.hero]
 					for m in en.board:
 						if m.hp > 0:
 							pool.append(m)
-					damage(pool.pick_random(), n)
+					damage(pool.pick_random(), n, me)
 			"damage_all_minions":
 				for m in all_minions():
-					damage(m, n)
+					damage(m, n, me)
 			"max_coins":
 				if my.max_coins < mini(n, MAX_COINS):
 					my.max_coins = mini(n, MAX_COINS)
@@ -3492,7 +3513,7 @@ func run_effect(eff, pi: int, me, target) -> void:
 			"damage_frozen_enemies":
 				for t in [en.hero] + en.board.duplicate():
 					if is_frozen(t):
-						damage(t, n)
+						damage(t, n, me)
 			"thaw_target":
 				if is_frozen(target):
 					target.frozen = 0
@@ -3600,7 +3621,9 @@ func resolve_deaths() -> void:
 					tw.tween_property(n, "modulate:a", 0.0, 0.34 * speed)
 					tw.tween_property(n, "scale", Vector2(0.6, 0.6), 0.34 * speed)
 		await wait(0.4)
+		var spots := {}   # 九條命：記住原本站的位置，復活時站回去
 		for m in dead:
+			spots[m.uid] = P(m.owner).board.find(m)
 			erase_uid(P(m.owner).board, m.uid)
 			log_msg("【%s】陣亡" % DB.CARDS[m.id].name)
 		render()
@@ -3610,8 +3633,28 @@ func resolve_deaths() -> void:
 				run_effect(d.deathrattle, m.owner, m, null)
 				render()
 				await wait(0.35)
+		for m in dead:
+			if m.get("reborn", false):
+				revive(m, spots[m.uid])
 	render()
 	check_over()
+
+
+## 九條命：像剛打出來的新卡一樣回到場上，但只有 1 點生命，也不會再復活一次。
+func revive(m: Dictionary, spot: int) -> void:
+	var p := P(m.owner)
+	if p.board.size() >= MAX_BOARD:
+		return
+	var r := mk_minion(m.id, m.owner)
+	r.hp = 1
+	r.max_hp = 1
+	r.reborn = false
+	r.reborn_used = true
+	p.board.insert(clampi(spot, 0, p.board.size()), r)
+	log_msg("【%s】用掉一條命，復活了" % DB.CARDS[m.id].name)
+	render()
+	float_text(r.uid, "九條命！", Color("ffd23f"), "buff")
+	snd("summon", 1.1, 1.0, 0.08)
 
 
 func check_over() -> bool:
@@ -3682,6 +3725,9 @@ func attack(att: Dictionary, tgt: Dictionary) -> void:
 	if G.over != "" or att.hp <= 0:
 		return
 	att.attacks_left -= 1
+	if att.get("stealth", false):
+		att.stealth = false   # 出手攻擊就從攤子底下現身
+		float_text(att.uid, "現身！", CREAM)
 	var tname: String = "英雄" if tgt.is_hero else "【%s】" % DB.CARDS[tgt.id].name
 	log_msg("%s的【%s】攻擊%s" % [who(att.owner), DB.CARDS[att.id].name, tname])
 	add_history({pi = att.owner, kind = "attack", img = att.id, img2 = char_img(tgt), card = "", bg = DB.CLS_COLOR[DB.CARDS[att.id].get("cls", "neutral")],
@@ -3689,12 +3735,12 @@ func attack(att: Dictionary, tgt: Dictionary) -> void:
 	render()
 	await lunge(att.uid, tgt.uid)
 	var back: int = 0 if tgt.is_hero else tgt.atk
-	var dealt := damage(tgt, att.atk)
+	var dealt := damage(tgt, att.atk, att)
 	if dealt > 0 and not dry and G.has("tally"):
 		var by: Dictionary = G.tally[att.owner].get("by", {})
 		by[att.id] = int(by.get(att.id, 0)) + dealt
 		G.tally[att.owner]["by"] = by
-	damage(att, back)
+	damage(att, back, null if tgt.is_hero else tgt)
 	if att.owner == 0:
 		coach_done("attack")
 	render()
@@ -3934,6 +3980,14 @@ func minion_value(m: Dictionary) -> float:
 		v += 1.5
 	if m.shield:
 		v += maxf(1.0, m.atk * 0.5)
+	if m.get("stealth", false):
+		v += 1.0 + m.atk * 0.3
+	if m.get("poison", false):
+		v += 2.5 if m.atk > 0 else 0.5
+	if m.get("lifesteal", false):
+		v += m.atk * 0.5
+	if m.get("reborn", false):
+		v += 1.0 + m.atk * 0.5
 	if d.has("deathrattle"):
 		v += 1.0
 	if d.has("end_turn"):
@@ -4173,16 +4227,19 @@ func ai_pick_attack(pi: int):
 			if t.is_hero:
 				s = 2.0 + a.atk * 0.3
 			else:
-				var kills: bool = a.atk >= t.hp and not t.shield
-				var dies: bool = t.atk >= a.hp and not a.shield
+				var kills: bool = (a.atk >= t.hp or a.get("poison", false)) and not t.shield
+				var dies: bool = t.atk > 0 and (t.atk >= a.hp or t.get("poison", false)) and not a.shield
+				# 九條命：打倒的會再爬起來（只算一半），自己倒了也會回來（損失很小）
+				var t_val: float = mval(t) * (0.5 if t.get("reborn", false) else 1.0)
+				var a_val: float = 1.0 if a.get("reborn", false) else float(mval(a))
 				if kills and not dies:
-					s = 10.0 + mval(t) - a.atk * 0.1
+					s = 10.0 + t_val - a.atk * 0.1
 				elif kills and dies:
-					s = mval(t) - mval(a) + 3.0
+					s = t_val - a_val + 3.0
 				elif not dies:
 					s = 2.5 if t.shield else 1.0
 				else:
-					s = -5.0 + (2.0 if t.shield else 0.0)
+					s = -5.0 + (2.0 if t.shield else 0.0) + (4.0 if a.get("reborn", false) else 0.0)
 			if best == null or s > best.s:
 				best = {a = a, t = t, s = s}
 	return best
@@ -4529,7 +4586,24 @@ func make_minion(m: Dictionary) -> Control:
 	else:
 		panel(c, Rect2(2, 0, 100, 100), sb(cls_col, INK, 3, 22, glow, gs))
 	art_node(c, Rect2(4, 2, 96, 96), m.id, d.art, 56, "star" if cos_card(m.owner, m.id) else "")
+	if m.get("stealth", false):
+		# 躲攤下：頭上蓋著紅白條紋的攤位雨棚，底下暗暗的只看得到一雙眼睛
+		panel(c, Rect2(4, 2, 96, 96), sb(Color(0.08, 0.05, 0.16, 0.6), NO_COLOR, 0, 14 if m.taunt else 20))
+		var awning := plain(c, Rect2(10, 4, 84, 30))
+		awning.draw.connect(func() -> void:
+			for i in 7:
+				var col := Color("d94a3a") if i % 2 == 0 else Color("fff4dc")
+				awning.draw_rect(Rect2(i * 12, 0, 12, 18), col)
+				awning.draw_circle(Vector2(i * 12 + 6, 18), 6.0, col)
+			awning.draw_rect(Rect2(0, 0, 84, 3), INK))
+		pix_icon(c, Vector2(38, 54), "eyes", 3.0)
 	var icons: Array[String] = []
+	if m.get("poison", false):
+		icons.append("poison")
+	if m.get("lifesteal", false):
+		icons.append("blood")
+	if m.get("reborn", false):
+		icons.append("cat")
 	if d.has("deathrattle"):
 		icons.append("skull")
 	if d.has("end_turn"):
@@ -5216,13 +5290,16 @@ func _draw_trade(at: Vector2) -> void:
 	if att == null or tgt == null or att.is_hero:
 		return
 	var blocked: bool = not tgt.is_hero and tgt.get("shield", false)
-	var kill: bool = not blocked and att.atk >= tgt.hp
-	var text := "擊倒！" if kill else ("被鍋蓋擋住" if blocked else "剩 %d 點生命" % (tgt.hp - att.atk))
+	var poisoned: bool = not tgt.is_hero and att.get("poison", false) and att.atk < tgt.hp
+	var kill: bool = not blocked and (att.atk >= tgt.hp or poisoned)
+	var text := ("毒死！" if poisoned else "擊倒！") if kill else ("被鍋蓋擋住" if blocked else "剩 %d 點生命" % (tgt.hp - att.atk))
+	if kill and tgt.get("reborn", false):
+		text += "（會復活）"
 	_aim_tag(at + Vector2(0, -92), text, Color("ff4d4d") if kill else Color("3a2a6b"))
 	if not tgt.is_hero and tgt.atk > 0:
 		var mine: Vector2 = center_of(nodes[att.uid]) if nodes.has(att.uid) and is_instance_valid(nodes[att.uid]) else at
 		var safe: bool = att.get("shield", false)
-		var die: bool = not safe and tgt.atk >= att.hp
+		var die: bool = not safe and (tgt.atk >= att.hp or tgt.get("poison", false))
 		_aim_tag(mine + Vector2(0, 76), "會陣亡" if die else ("鍋蓋擋下" if safe else "反擊 -%d" % tgt.atk), Color("8a1c2c") if die else Color("3a2a6b"))
 
 
@@ -7018,7 +7095,16 @@ func _on_minion_hover(uid: int, id: String) -> void:
 
 
 func frozen_note(t) -> String:
-	return "凍結中：輪到它時不能攻擊" if is_frozen(t) else ""
+	if t == null or t.is_hero:
+		return ""
+	var notes: Array = []
+	if is_frozen(t):
+		notes.append("凍結中：輪到它時不能攻擊")
+	if t.get("stealth", false):
+		notes.append("躲在攤子下：攻擊後才現身")
+	if t.get("reborn_used", false):
+		notes.append("九條命已經用掉")
+	return "・".join(notes)
 
 
 ## 觸控：按住場上的手下不放，顯示完整卡面。
@@ -7055,6 +7141,9 @@ func click_char(uid: int) -> void:
 		if sel.get("targets") != null:
 			if sel.targets.has(uid):
 				exec_sel(t)
+				return
+			if hidden(t) and t.owner == 1:
+				hint("它躲在攤子底下，打不到也指定不到！")
 				return
 			if sel.type == "minion" and t.owner == 1:
 				hint("必須先攻擊有「擋路」的手下！")
@@ -7764,7 +7853,7 @@ func dev_dumpdb(path: String) -> void:
 	var heroes: Array = []
 	for hid in DB.HEROES:
 		heroes.append({id = str(hid), name = DB.HEROES[hid].name, color = DB.CLS_COLOR[hid]})
-	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, neutral_color = DB.CLS_COLOR.neutral,
+	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
 		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -8604,11 +8693,13 @@ func dev_uitest_meta() -> void:
 	dev_check("再點一下取消選取", sel.is_empty())
 	# 喊話
 	speed = 1.0
-	var kids := fx.get_child_count()
+	var bubbles := func() -> int:   # 只數對話泡泡（z_index 25），別的特效剛好消失也不會誤判
+		return fx.get_children().filter(func(n: Node) -> bool: return n is Control and n.z_index == 25 and not n.is_queued_for_deletion()).size()
+	var kids: int = bubbles.call()
 	emote_ms = 0
 	do_emote("hi")
 	await frames(3)
-	dev_check("喊話會冒出對話泡泡", fx.get_child_count() > kids)
+	dev_check("喊話會冒出對話泡泡", bubbles.call() > kids)
 	# 傳說卡的登場秀演得完
 	busy = false
 	dp.hand = [{uid = next_uid(), id = "dragon"}]
@@ -9230,7 +9321,7 @@ func dev_uitest() -> void:
 	# 自訂卡片與卡包系列
 	var warn: Array = DB.add_custom({series = [{id = "s_test", name = "測試包", desc = "", color = "2f7fd1"}], cards = [
 		{id = "c_test1", series = "s_test", name = "測試兵", type = "minion", cost = 2.0, atk = 2.0, hp = 3.0, rar = 0.0,
-			kw = ["taunt", "fly"], battlecry = [{op = "damage_target", n = 2.0}], deathrattle = [{op = "destroy_target"}]},
+			kw = ["taunt", "fly", "poison"], battlecry = [{op = "damage_target", n = 2.0}], deathrattle = [{op = "destroy_target"}]},
 		{id = "c_test2", series = "s_test", name = "測試術", type = "spell", cost = 1.0, rar = 1.0, cls = "boba",
 			play = [{op = "draw", n = 2.0}, {op = "nonsense"}, {op = "damage_enemy_hero", n = 99.0}]},
 		{id = "c_bad", name = "壞掉的法術", type = "spell", cost = 1.0, rar = 0.0},
@@ -9239,7 +9330,7 @@ func dev_uitest() -> void:
 	var t1: Dictionary = DB.CARDS.get("c_test1", {})
 	var t2: Dictionary = DB.CARDS.get("c_test2", {})
 	dev_check("自訂卡片會讀進來，有問題的會被跳過", not t1.is_empty() and not t2.is_empty() and not DB.CARDS.has("c_bad") and DB.CARDS.cat.atk == 1 and warn.size() == 2)
-	dev_check("自訂卡片的欄位會被檢查和修正", t1.get("kw") == ["taunt"] and t1.get("target") == "any" and not t1.has("deathrattle")
+	dev_check("自訂卡片的欄位會被檢查和修正", t1.get("kw") == ["taunt", "poison"] and t1.get("target") == "any" and not t1.has("deathrattle")
 		and t2.play.size() == 2 and t2.play[1].n == 30 and t2.play[1].spell and t1.ai.kind == "damage")
 	dev_check("攤販專用的自訂卡只有那位攤販能用", DB.usable("c_test2", "boba") and not DB.usable("c_test2", "tofu") and DB.usable("c_test1", "tofu"))
 	prof.coins = 2000
@@ -9514,6 +9605,7 @@ func dev_uitest() -> void:
 	damage(nh_iron, 1)
 	await end_turn(0)
 	dev_check("鐵鍋師傅打烊時重新蓋上鍋蓋", nh_iron.shield and nh_iron.hp > 0)
+	await dev_uitest_animal_kw()
 	var tf_bad: Array = []
 	for tf_id in DB.CARDS:
 		var tf_text := card_text(DB.CARDS[tf_id])
@@ -9526,6 +9618,92 @@ func dev_uitest() -> void:
 	await dev_uitest_meta()
 	await dev_uitest_modes()
 	show_start()
+
+
+## 動物特性：躲攤下、有毒、吸血、九條命。
+func dev_uitest_animal_kw() -> void:
+	new_game("chicken", "boba")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	var me := P(0)
+	var foe := P(1)
+	me.coins = 30
+	var hid := mk_minion("cat", 1)
+	hid.stealth = true
+	var wall := mk_minion("egg", 1)
+	wall.stealth = true
+	foe.board = [hid, wall]
+	dev_check("躲攤下的敵人攻擊不到、指定不到（躲起來的擋路也不用先打）", uids(attack_targets(0)) == [foe.hero.uid]
+		and uids(valid_targets(0, "enemy")) == [foe.hero.uid] and valid_targets(0, "enemy_minion").is_empty())
+	dev_check("自己的躲攤下手下還是可以指定", valid_targets(1, "friendly_minion").size() == 2)
+	render()
+	await shot(OS.get_user_data_dir() + "/uitest_stealth.png")
+	run_effect([{op = "damage_enemy_minions", n = 1}], 0, null, null)
+	await resolve_deaths()
+	dev_check("範圍傷害打得到躲攤下的手下，打到也繼續躲著", foe.board.size() == 1 and wall.hp == 3 and wall.stealth)
+	wall.sick = false
+	G.active = 1
+	await attack(wall, me.hero)
+	G.active = 0
+	dev_check("躲攤下的手下出手攻擊後現身", not wall.stealth and uids(attack_targets(0)) == [wall.uid])
+	var snake := mk_minion("cat", 0)
+	snake.poison = true
+	snake.sick = false
+	me.board = [snake]
+	await attack(snake, wall)
+	dev_check("有毒：攻擊打到就毒死對方", foe.board.is_empty())
+	var lid := mk_minion("egg", 1)
+	lid.shield = true
+	foe.board = [lid]
+	var toad := mk_minion("steak", 0)
+	toad.poison = true
+	me.board = [toad]
+	run_effect([{op = "damage_target", n = 1}], 0, toad, lid)
+	var lid_hp: int = lid.hp
+	run_effect([{op = "damage_target", n = 1}], 0, toad, lid)
+	await resolve_deaths()
+	dev_check("有毒：鍋蓋擋得住；效果造成的傷害也會毒死", lid_hp == 4 and foe.board.is_empty())
+	run_effect([{op = "damage_target", n = 1}], 0, null, foe.hero)
+	dev_check("有毒不會毒死英雄", foe.hero.hp > 0)
+	me.hero.hp = 15
+	var bat := mk_minion("steak", 0)
+	bat.lifesteal = true
+	bat.atk = 3
+	bat.sick = false
+	me.board = [bat]
+	await attack(bat, foe.hero)
+	dev_check("吸血：攻擊造成多少傷害就回多少血", me.hero.hp == 18)
+	run_effect([{op = "damage_enemy_hero", n = 2}], 0, bat, null)
+	dev_check("吸血：效果造成的傷害也回血", me.hero.hp == 20)
+	run_effect([{op = "damage_enemy_hero", n = 2}], 0, null, null)
+	dev_check("沒有吸血的法術不回血", me.hero.hp == 20)
+	var cat9 := mk_minion("steak", 0)
+	cat9.reborn = true
+	buff(cat9, 2, 2)
+	give_shield(cat9)
+	me.board = [mk_minion("cat", 0), cat9, mk_minion("cat", 0)]
+	destroy(cat9)
+	await resolve_deaths()
+	var back: Dictionary = me.board[1] if me.board.size() == 3 else {}
+	dev_check("九條命：以 1 點生命復活、站回原位，強化和鍋蓋都消失", not back.is_empty() and back.id == "steak" and back.uid != cat9.uid
+		and back.hp == 1 and back.max_hp == 1 and back.atk == DB.CARDS.steak.atk and not back.shield and not back.reborn)
+	dev_check("九條命用掉後會顯示在卡面說明上", frozen_note(back) == "九條命已經用掉")
+	render()
+	await shot(OS.get_user_data_dir() + "/uitest_reborn.png")
+	destroy(back)
+	await resolve_deaths()
+	dev_check("九條命只有一次", me.board.size() == 2)
+	me.board = []
+	for i in MAX_BOARD:
+		me.board.append(mk_minion("cat", 0))
+	me.board[0].reborn = true
+	foe.board = [mk_minion("cat", 1)]
+	foe.board[0].reborn = true
+	foe.board[0].poison = true
+	var ai_pick = ai_pick_attack(0)
+	dev_check("電腦會攻擊、九條命和有毒的手下也算得出來", ai_pick != null)
+	G.active = -1
 
 
 ## 連線測試用的自動玩家：輪到自己就照電腦的邏輯出一步。

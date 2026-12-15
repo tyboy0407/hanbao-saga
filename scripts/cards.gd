@@ -12,7 +12,13 @@ const KW := {
 	end_turn = {name = "打烊", tip = "在你的回合結束時觸發。"},
 	spell_power = {name = "重口味", tip = "你的法術傷害增加。"},
 	freeze = {name = "凍結", tip = "被凍結的手下，下一個回合不能攻擊；英雄被凍結則不能用攤販能力。"},
+	stealth = {name = "躲攤下", tip = "敵人不能攻擊它，也不能用法術或能力指定它，直到它自己出手攻擊。範圍和隨機效果還是打得到。"},
+	poison = {name = "有毒", tip = "被它造成傷害的手下直接陣亡（鍋蓋擋得住）。"},
+	lifesteal = {name = "吸血", tip = "它造成多少傷害，你的英雄就回多少血。"},
+	reborn = {name = "九條命", tip = "第一次陣亡時，以 1 點生命復活（身上的強化會消失）。"},
 }
+## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
+const MINION_KW := ["taunt", "charge", "shield", "stealth", "poison", "lifesteal", "reborn"]
 
 ## 稀有度由低到高。rate：抽卡機率（%）；limit：一副牌組最多放幾張；dust：多出來放不進牌組的卡換成多少金幣。
 const RARITY := [
@@ -574,7 +580,7 @@ static func _build_card(c: Dictionary):
 		var kw: Array = []
 		var raw_kw = c.get("kw", [])
 		if raw_kw is Array:
-			for k in ["taunt", "charge", "shield"]:
+			for k in MINION_KW:
 				if raw_kw.has(k):
 					kw.append(k)
 		if not kw.is_empty():

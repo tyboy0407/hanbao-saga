@@ -378,7 +378,7 @@ function cardForm(c) {
   </div>`;
   if (minion) {
     html += `<p class="hint" id="budget"></p><h3>關鍵字</h3><div class="checks">
-      ${["taunt", "charge", "shield"].map((k) => `<label><input type="checkbox" data-kw="${k}" ${c.kw.includes(k) ? "checked" : ""}>${B().kw[k].name} <small>${B().kw[k].tip}</small></label>`).join("")}
+      ${minionKw().map((k) => `<label><input type="checkbox" data-kw="${k}" ${c.kw.includes(k) ? "checked" : ""}>${B().kw[k].name} <small>${B().kw[k].tip}</small></label>`).join("")}
       <label>重口味 +<input type="number" min="0" max="5" value="${c.spell_power}" data-f="spell_power" style="width:64px"> <small>你的法術傷害增加（0 就是沒有）</small></label></div>`;
   }
   html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
@@ -431,6 +431,11 @@ function renderEdit() {
   const c = curCard();
   $("edit").innerHTML = c ? cardForm(c) : seriesView();
   updateHints();
+}
+
+// 手下可以勾的關鍵字（從遊戲匯出的 base.json 來；舊版沒有這欄就用原本的三個）
+function minionKw() {
+  return B().minion_kw || ["taunt", "charge", "shield"];
 }
 
 function updateHints() {
@@ -504,7 +509,7 @@ function onEdit(ev) {
   if (!c) return;
   let rerender = !!el.dataset.re;
   if (el.dataset.kw) {
-    c.kw = ["taunt", "charge", "shield"].filter((k) => (k === el.dataset.kw ? el.checked : c.kw.includes(k)));
+    c.kw = minionKw().filter((k) => (k === el.dataset.kw ? el.checked : c.kw.includes(k)));
   } else if (el.dataset.trg) {                          // 效果裡的欄位
     const e = c[el.dataset.trg][+el.dataset.i], k = el.dataset.k;
     if (k === "op") {

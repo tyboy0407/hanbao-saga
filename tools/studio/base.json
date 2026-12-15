@@ -1178,8 +1178,33 @@
 		"freeze": {
 			"name": "凍結",
 			"tip": "被凍結的手下，下一個回合不能攻擊；英雄被凍結則不能用攤販能力。"
+		},
+		"stealth": {
+			"name": "躲攤下",
+			"tip": "敵人不能攻擊它，也不能用法術或能力指定它，直到它自己出手攻擊。範圍和隨機效果還是打得到。"
+		},
+		"poison": {
+			"name": "有毒",
+			"tip": "被它造成傷害的手下直接陣亡（鍋蓋擋得住）。"
+		},
+		"lifesteal": {
+			"name": "吸血",
+			"tip": "它造成多少傷害，你的英雄就回多少血。"
+		},
+		"reborn": {
+			"name": "九條命",
+			"tip": "第一次陣亡時，以 1 點生命復活（身上的強化會消失）。"
 		}
 	},
+	"minion_kw": [
+		"taunt",
+		"charge",
+		"shield",
+		"stealth",
+		"poison",
+		"lifesteal",
+		"reborn"
+	],
 	"neutral_color": "c9d6df",
 	"ops": {
 		"damage_target": {
