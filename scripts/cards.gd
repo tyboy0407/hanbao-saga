@@ -312,7 +312,7 @@ static func pool(group: String = "", series: String = "") -> Array:
 	var out: Array = []
 	for id in CARDS:
 		var d: Dictionary = CARDS[id]
-		if not d.has("rar"):
+		if not d.has("rar") or d.has("up"):
 			continue
 		if (group == "" or d.get("cls", "neutral") == group) and (series == "" or d.get("series", "base") == series):
 			out.append(str(id))
@@ -461,6 +461,8 @@ static func signature() -> int:
 	var parts: Array = []
 	for id in CARDS:
 		var d: Dictionary = CARDS[id]
+		if d.has("up"):
+			continue   # 黑白切升級過的卡只在自己的電腦上，連線用不到
 		parts.append("%s:%s:%s:%s:%s" % [id, d.cost, d.get("atk", 0), d.get("hp", 0), d.get("text", "")])
 	parts.sort()
 	return hash("|".join(parts))
@@ -682,3 +684,168 @@ static func _all_in(ops: Array, allowed: Array) -> bool:
 		if not allowed.has(op):
 			return false
 	return true
+
+
+# ============================================================ 夜市黑白切：升級過的卡
+# 備料市集升級一張卡時，會做出一張新的卡，代號是「原本的代號~升級種類」，例如 steak~cost。
+# 這種卡有 up（原本的代號），不會出現在卡包、圖鑑和一般牌組裡，圖用原本那張的。
+
+const UP_OPS := {   # 法術「加量」時，哪些效果的哪些數字要 +1
+	damage_target = ["n"], heal_target = ["n"], damage_enemy_hero = ["n"], damage_enemy_minions = ["n"],
+	damage_all_enemies = ["n"], damage_random_enemy = ["n"], heal_hero = ["n"], draw = ["n"],
+	gain_coin = ["n"], buff_target = ["a", "h"], buff_others = ["a", "h"], buff_all = ["a", "h"],
+	summon = ["count"], steal_hand = ["n"], steal_deck = ["n"], copy_deck = ["n"], coin_if = ["n"],
+}
+const CN_NUM := ["零", "一", "兩", "三", "四", "五", "六", "七", "八", "九", "十"]
+
+
+static func base_of(id: String) -> String:
+	return id.get_slice("~", 0)
+
+
+static func is_up(id: String) -> bool:
+	return id.contains("~")
+
+
+## 這張卡可以怎麼升級（最多三種）：cost 費用 −1、more 手下 +1/+1／法術的數字 +1、kw_<特性> 手下多一個特性、draw 法術多抽一張牌。
+## kw 是手下要多的那個特性（呼叫的人先隨機挑好，這樣同一次升級畫面看到的不會一直變）。
+static func up_kinds(id: String, kw: String = "") -> Array:
+	if not CARDS.has(id) or CARDS[id].has("up"):
+		return []
+	var d: Dictionary = CARDS[id]
+	var out: Array = []
+	if int(d.cost) > 0:
+		out.append("cost")
+	if _up_card(id, "more") != null:
+		out.append("more")
+	if d.type == "minion":
+		if kw != "" and not d.get("kw", []).has(kw):
+			out.append("kw_" + kw)
+	else:
+		out.append("draw")
+	return out
+
+
+## 手下還沒有的特性（升級「多一個特性」時從這裡挑）。
+static func free_kw(id: String) -> Array:
+	var have: Array = CARDS[id].get("kw", []) if CARDS.has(id) else []
+	return MINION_KW.filter(func(k: String) -> bool: return not have.has(k))
+
+
+## 拿到升級後那張卡的代號（第一次用到時才做出來）；不能這樣升級就回傳空字串。
+static func upgrade(id: String, kind: String) -> String:
+	var uid := "%s~%s" % [id, kind]
+	if CARDS.has(uid):
+		return uid
+	var d = _up_card(id, kind)
+	if d == null:
+		return ""
+	CARDS[uid] = d
+	return uid
+
+
+## 升級種類的說明（升級畫面的按鈕上用）。
+static func up_note(kind: String) -> String:
+	if kind == "cost":
+		return "便宜一點：費用 −1"
+	if kind == "more":
+		return "加量：數值 +1"
+	if kind == "draw":
+		return "多一味：打出後多抽一張牌"
+	if kind.begins_with("kw_"):
+		var k := kind.substr(3)
+		return "多一個特性：【%s】" % (KW[k].name if KW.has(k) else k)
+	return kind
+
+
+static func _up_card(id: String, kind: String):
+	if not CARDS.has(id) or CARDS[id].has("up"):
+		return null
+	var d: Dictionary = CARDS[id].duplicate(true)
+	d.up = id
+	d.up_kind = kind
+	d.name = str(d.name) + "＋"
+	var minion: bool = d.type == "minion"
+	if kind == "cost":
+		if int(d.cost) <= 0:
+			return null
+		d.cost = int(d.cost) - 1
+	elif kind == "more":
+		if minion:
+			d.atk = int(d.atk) + 1
+			d.hp = int(d.hp) + 1
+		else:
+			if not d.has("play") or not d.has("text"):
+				return null
+			var list: Array = d.play if d.play is Array else [d.play]
+			var text: String = d.text
+			var at := 0
+			var changed := false
+			for e in list:
+				for a in UP_OPS.get(e.op, []):
+					if not e.has(a):
+						continue
+					var r: Array = _bump_text(text, int(e[a]), int(e[a]) + 1, at)
+					if r.is_empty():
+						return null   # 說明裡找不到這個數字，就不提供「加量」
+					text = r[0]
+					at = r[1]
+					e[a] = int(e[a]) + 1
+					changed = true
+			if not changed:
+				return null
+			d.play = list
+			d.text = text
+			if d.has("ai") and d.ai.has("n"):
+				d.ai.n = int(d.ai.n) + 1
+	elif kind == "draw":
+		if minion:
+			return null
+		var list2: Array = (d.play if d.play is Array else [d.play]) if d.has("play") else []
+		list2.append({op = "draw", n = 1})
+		d.play = list2
+		d.text = str(d.get("text", "")) + "抽一張牌。"
+	elif kind.begins_with("kw_"):
+		var k := kind.substr(3)
+		if not minion or not MINION_KW.has(k) or d.get("kw", []).has(k):
+			return null
+		var kws: Array = d.get("kw", []).duplicate()
+		kws.append(k)
+		d.kw = kws
+	else:
+		return null
+	return d
+
+
+## 把說明裡（從 from 開始）第一個 old 換成 new：阿拉伯數字或國字（一、兩、三……）都找。回傳 [新說明, 換完的位置]；找不到回傳 []。
+static func _bump_text(text: String, old: int, new: int, from: int) -> Array:
+	var best := -1
+	var blen := 0
+	var i := from
+	while i < text.length():
+		var ch := text[i]
+		if ch >= "0" and ch <= "9":
+			var j := i
+			while j < text.length() and text[j] >= "0" and text[j] <= "9":
+				j += 1
+			if int(text.substr(i, j - i)) == old:
+				best = i
+				blen = j - i
+				break
+			i = j
+			continue
+		if old >= 1 and old < CN_NUM.size() and (ch == CN_NUM[old] or (old == 2 and ch == "二")):
+			var nxt := text[i + 1] if i + 1 < text.length() else ""
+			if nxt in ["張", "點", "個", "枚", "次", "顆", "隻", "位"]:
+				best = i
+				blen = 1
+				break
+		i += 1
+	if best < 0:
+		return []
+	var rep := str(new)
+	var cn := text[best] < "0" or text[best] > "9"
+	if cn:
+		rep = " %d " % new
+	var out := text.substr(0, best) + rep + text.substr(best + blen)
+	return [out, best + rep.length()]

@@ -94,34 +94,90 @@ const BOONS := {
 	wk_lid = {name = "熱鍋蓋", text = "攤販能力「蓋鍋蓋」也讓那個手下攻擊力 +1。", max = 1, img = "power_lid", hero = "wok"},
 }
 
-# ---- 夜市黑白切：付 CUT_FEE 入場，系統隨機派一位攤販；兩張卡挑一張，挑滿一副牌組，再兩個加持挑一個、挑 CUT_BOONS 次，
-#      然後一場接一場打電腦，輸一場就結束。每贏一場馬上拿 CUT_WIN 金幣，對手一場比一場強。
+# ---- 夜市黑白切：付 CUT_FEE 入場，系統隨機派一位攤販；兩張卡挑一張，挑滿一副牌組，再兩個加持挑一個、挑 CUT_BOONS 次。
+#      接著走三段夜市地圖，每段 CUT_COLS 個路口、最後是頭目攤。攤販的生命會一路帶著走，生命歸零就結束。
+#      每打倒一個頭目（過完一段）拿 CUT_ACT_PRIZE 金幣。地圖上的小吃攤、備料市集花的是這一趟專用的「零錢」。
 const CUT_FEE := 500
-const CUT_WIN := 100
+const CUT_ACT_PRIZE := 500
+const CUT_CLEAR_CRUMBS := 60      # 三段全破另外給的屑屑
 const CUT_BOONS := 3
-const CUT_CLASS_WEIGHT := 3   # 選牌時，攤販專用卡比共用卡多幾倍機會出現
-## 第 n 場（0 起算）的對手：level 電腦的難度；hp／cards／coin 對手攤販多幾點生命、起手多幾張牌、多幾枚銅板。
-## 前十場照表，之後每場再加一點（沒有上限）。數值是用 --simcut 量出來的。
-const CUT_STAGES := [
-	{level = 0, hp = 0, cards = 0, coin = 0},
-	{level = 0, hp = 5, cards = 0, coin = 0},
-	{level = 1, hp = 0, cards = 0, coin = 0},
-	{level = 1, hp = 5, cards = 0, coin = 0},
-	{level = 2, hp = 0, cards = 0, coin = 0},
-	{level = 2, hp = 6, cards = 1, coin = 0},
-	{level = 2, hp = 12, cards = 2, coin = 0},
-	{level = 2, hp = 16, cards = 2, coin = 0},
-	{level = 2, hp = 14, cards = 2, coin = 1},
-	{level = 2, hp = 18, cards = 2, coin = 1},
+const CUT_CLASS_WEIGHT := 3       # 選牌時，攤販專用卡比共用卡多幾倍機會出現
+const CUT_HP := 30                # 攤販一開始的生命上限
+const CUT_WIN_HEAL := 2           # 每打贏一場回幾點生命
+const CUT_START_CHANGE := 60      # 一開始身上的零錢
+const CUT_COLS := 12              # 每段夜市幾個路口（不含頭目）
+const CUT_LANES := 5              # 地圖有幾條直排
+const CUT_PATHS := 6              # 產生地圖時畫幾條路
+const CUT_MIN_DECK := 20          # 刪卡最少要留幾張
+const CUT_PRICE := [30, 45, 65, 95, 140]   # 小吃攤賣卡的價錢（照稀有度）
+const CUT_REMOVE := 40            # 刪一張卡的價錢（每刪一次 +20）
+const CUT_UP := 35                # 升級一張卡的價錢（每升一次 +10）
+const CUT_SHRINE_HEAL := 0.3     # 廟口回生命上限的幾成
+const CUT_SHOP_CARDS := 5         # 小吃攤一次擺幾張卡
+## 路口種類：fight 打架攤、shop 小吃攤、upgrade 備料市集、shrine 廟口、event 神秘攤、boss 頭目攤。
+const CUT_NODES := {
+	fight = {name = "打架攤", img = "map_fight", col = "ff8a7a", tip = "打一場。打贏拿零錢，生命會一路帶著走。"},
+	shop = {name = "小吃攤", img = "map_shop", col = "ffd36b", tip = "花零錢買卡，或付錢刪掉一張卡。牌組最多 30 張。"},
+	upgrade = {name = "備料市集", img = "map_up", col = "9be38a", tip = "花零錢升級一張卡：便宜一點、加量，或多一個特性三選一。"},
+	shrine = {name = "廟口", img = "map_shrine", col = "c9a7ff", tip = "拜拜：回一些生命，或拿一個招牌加持（二選一）。"},
+	event = {name = "神秘攤", img = "map_event", col = "7bd0ff", tip = "不知道會遇到什麼，可能是好事也可能是壞事。"},
+	boss = {name = "頭目攤", img = "", col = "ff5a5a", tip = "這一段夜市的頭目。打倒它就過完這一段。"},
+}
+const CUT_NODE_W := {fight = 42, event = 22, shop = 12, upgrade = 14, shrine = 10}
+const CUT_ACT_NAMES := ["入口小吃區", "廟口大街", "夜市霸主的地盤"]
+## 每一段夜市：fights 是一般打架攤的對手（照路口分成前、中、後三組），boss 是頭目；change 是打贏拿的零錢。
+## level 電腦難度；hp／cards／coin 對手多幾點生命、起手多幾張牌、多幾枚銅板。數值是用 --simcut 量出來的。
+const CUT_ACTS := [
+	{fights = [{level = 0, hp = 0, cards = 0, coin = 0}, {level = 0, hp = 4, cards = 0, coin = 0}, {level = 1, hp = 0, cards = 0, coin = 0}],
+		boss = {level = 2, hp = 10, cards = 1, coin = 0}, change = 18, boss_change = 60},
+	{fights = [{level = 2, hp = 0, cards = 0, coin = 0}, {level = 2, hp = 6, cards = 1, coin = 0}, {level = 2, hp = 10, cards = 1, coin = 0}],
+		boss = {level = 2, hp = 16, cards = 2, coin = 1}, change = 24, boss_change = 80},
+	{fights = [{level = 3, hp = 0, cards = 0, coin = 0}, {level = 3, hp = 8, cards = 1, coin = 0}, {level = 3, hp = 14, cards = 1, coin = 1}],
+		boss = {level = 3, hp = 30, cards = 2, coin = 2}, change = 30, boss_change = 0},
 ]
 
+## 第 act 段（0 起算）第 col 個路口的打架攤對手；col == CUT_COLS 是頭目。
+static func cut_foe_stage(act: int, col: int) -> Dictionary:
+	var a: Dictionary = CUT_ACTS[clampi(act, 0, CUT_ACTS.size() - 1)]
+	if col >= CUT_COLS:
+		return a.boss
+	return a.fights[clampi(col * 3 / CUT_COLS, 0, 2)]
 
-static func cut_stage(n: int) -> Dictionary:
-	if n < CUT_STAGES.size():
-		return CUT_STAGES[n]
-	var k := n - CUT_STAGES.size() + 1   # 第十場以後：生命每場 +4，每四場多一張起手牌、每五場多一枚銅板
-	var last: Dictionary = CUT_STAGES[-1]
-	return {level = int(last.level), hp = int(last.hp) + 4 * k, cards = mini(4, int(last.cards) + k / 4), coin = mini(3, int(last.coin) + k / 5)}
+
+## 神秘攤的事件。每個選項的 fx：
+##   cost 先付零錢（不夠就不能選）、change 拿零錢、hp 回／扣生命、max_hp 生命上限、full 回滿生命、
+##   boon 挑一個招牌加持、up 隨機升級一張卡、remove 刪一張卡、gamble [機率, 零錢] 賭一把、
+##   next 下一場打架的條件（foe_hp 對手生命、foe_cards 對手起手牌、my_cards 你的起手牌、bonus 打贏多拿零錢）。
+const CUT_EVENTS := [
+	{id = "fortune", name = "算命仙", img = "fortune", text = "算命仙瞇著眼睛說：「你下一場會走運……不過手會有點慢。」",
+		opts = [{text = "就照你說的", note = "下一場對手少 10 點生命，你起手少一張牌", fx = {next = {foe_hp = -10, my_cards = -1}}},
+			{text = "不信這個", note = "沒事發生", fx = {}}]},
+	{id = "ring", name = "套圈圈", img = "ring", text = "老闆把圈圈遞給你：「套中那瓶彈珠汽水，就給你一大包零錢！」",
+		opts = [{text = "套一次", note = "付 25 零錢，一半機會拿到 70 零錢", fx = {cost = 25, gamble = [0.5, 70]}},
+			{text = "路過就好", note = "沒事發生", fx = {}}]},
+	{id = "taste", name = "試吃攤", img = "sample", text = "新開的攤子在發試吃，老闆還說不吃也可以打包。",
+		opts = [{text = "吃一口", note = "回復 8 點生命", fx = {hp = 8}}, {text = "打包去賣", note = "拿 30 零錢", fx = {change = 30}}]},
+	{id = "eating", name = "大胃王比賽", img = "steak", text = "「十分鐘吃完三斤滷肉飯，獎品隨你挑！」",
+		opts = [{text = "報名參加", note = "扣 6 點生命，挑一個招牌加持", fx = {hp = -6, boon = true}},
+			{text = "在旁邊看", note = "沒事發生", fx = {}}]},
+	{id = "redpack", name = "撿到紅包", img = "coin", text = "人擠人的時候，地上掉了一個紅包，四周都沒人在找。",
+		opts = [{text = "收下", note = "拿 40 零錢", fx = {change = 40}}]},
+	{id = "cat", name = "夜市野貓", img = "cat", text = "一隻野貓一直跟著你，好像想幫你看攤。",
+		opts = [{text = "餵牠吃飯", note = "付 20 零錢，隨機升級牌組裡一張卡", fx = {cost = 20, up = true}},
+			{text = "摸摸頭就走", note = "回復 2 點生命", fx = {hp = 2}}]},
+	{id = "tonic", name = "藥燉排骨", img = "power_bowl", text = "一碗熱騰騰的藥燉排骨，喝完整個人都有精神了。",
+		opts = [{text = "來一碗", note = "付 45 零錢，生命上限 +5 並回復 5 點", fx = {cost = 45, max_hp = 5, hp = 5}},
+			{text = "不用了", note = "沒事發生", fx = {}}]},
+	{id = "parade", name = "廟會遶境", img = "fireworks", text = "神轎經過，大家跟著走一圈，福氣滿滿，可是人也多到不行。",
+		opts = [{text = "跟著走一圈", note = "生命回滿，但下一場對手多 8 點生命", fx = {full = true, next = {foe_hp = 8}}},
+			{text = "繞路", note = "沒事發生", fx = {}}]},
+	{id = "sale", name = "清倉大拍賣", img = "takeout", text = "收攤前的跳樓大拍賣，連你的貨都有人要收。",
+		opts = [{text = "賣掉一張卡", note = "從牌組刪掉一張卡，拿 15 零錢", fx = {remove = true, change = 15}},
+			{text = "不賣", note = "沒事發生", fx = {}}]},
+	{id = "rival", name = "隔壁攤搶生意", img = "champion", text = "隔壁攤老闆下戰帖：「下一場讓你見識我的厲害！」",
+		opts = [{text = "接受挑戰", note = "下一場對手起手多一張牌，打贏多拿 50 零錢", fx = {next = {foe_cards = 1, bonus = 50}}},
+			{text = "不理他", note = "沒事發生", fx = {}}]},
+]
 
 
 # ---- 攤販熟練度：用哪位攤販打就累積哪位的經驗

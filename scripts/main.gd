@@ -256,6 +256,8 @@ var tour_note := ""              # 上一次巡迴怎麼結束的（顯示在巡
 var cut_note := ""               # 上一次黑白切怎麼結束的
 var cut_quit_b: Button
 var cut_quit_ms := 0
+var cut_sim := false             # --simcut 正在跑：黑白切不存檔、不畫畫面、走到打架攤也不自己開打
+var cut_view := ""               # 黑白切畫面上暫時打開的東西（"deck"＝看牌組）
 var mode_lbl: Label               # 對戰畫面左上：這一局的特別規則／巡迴加持
 var coach_lbl: Label              # 對戰畫面左下：新手提示（每一種動作做過一次就不再出現）
 var deck_tip: Control             # 滑鼠移到自己的牌庫上：列出牌庫裡還剩哪些牌
@@ -539,6 +541,7 @@ func style_button(b: Button, base: Color) -> void:
 
 
 func art_tex(img: String) -> Texture2D:
+	img = DB.base_of(img)   # 黑白切升級過的卡用原本那張的圖
 	if not tex_cache.has(img):
 		var path := "res://art/%s.png" % img
 		tex_cache[img] = load(path) if ResourceLoader.exists(path) else null
@@ -547,6 +550,7 @@ func art_tex(img: String) -> Texture2D:
 
 ## 動態卡面用的動畫圖（res://art/anim/<img>.png，8 欄 x 4 列、每格 32x32）。同一張圖共用一個 AtlasTexture，_process 每 1/8 秒換一格。
 func anim_tex(img: String) -> AtlasTexture:
+	img = DB.base_of(img)
 	if not anim_cache.has(img):
 		var path := "res://art/anim/%s.png" % img
 		var at: AtlasTexture = null
@@ -825,10 +829,10 @@ func new_profile() -> Dictionary:
 		login = {day = "", n = 0}, quests = {day = "", list = [], rerolled = false}, first_win = "", streak = 0,
 		special_day = "", tips = {}, tutor = false,   # 今天的特別場贏過了沒；看過的新手提示；新手教學看過了沒
 		tour = {on = false, hero = "", stage = 0, ask = false, boons = {}, foes = [], pick = []},   # 夜市巡迴的進度
-		cut = {on = false, hero = "", deck = [], offer = [], boons = {}, pick = [], wins = 0, foe = ""},   # 夜市黑白切的進度
+		cut = {on = false},   # 夜市黑白切的進度（開始時用 cut_blank() 填滿）
 		stats = {games = 0, wins = 0, losses = 0, hard_wins = 0, boss_wins = 0, online_games = 0, packs = 0, legends = 0,
 			quests_done = 0, best_streak = 0, logins = 0, special_wins = 0, tour_best = 0, tour_clears = 0,
-			cut_best = 0, cut_runs = 0},
+			cut_best = 0, cut_runs = 0, cut_clears = 0},
 		hero_xp = {}, hero_wins = {}, hero_games = {}, ach = {}}
 
 
@@ -961,34 +965,78 @@ func load_tour(tour) -> void:
 		boons = boons, foes = foes.slice(0, META.TOUR_STAGES.size()), pick = pick}
 
 
-## 讀回夜市黑白切的進度：卡片、攤販、加持都要還在，數量也要對得上，不然就當作沒在玩。
+## 讀回夜市黑白切的進度：卡片、攤販、加持、地圖都要對得上，不然就當作沒在玩。舊版（還沒有地圖）的進度會接著走地圖。
 func load_cut(cut) -> void:
 	if not (cut is Dictionary) or cut.get("on", false) != true or not DB.HEROES.has(str(cut.get("hero", ""))):
 		return
 	var hid := str(cut.hero)
-	var deck: Array = []
+	var c := cut_blank(hid)
 	if cut.get("deck") is Array:
 		for id in cut.deck:
-			if DB.usable(str(id), hid) and deck.size() < DB.DECK_SIZE:
-				deck.append(str(id))
-	var boons := {}
+			var sid := str(id)
+			if DB.is_up(sid):
+				sid = DB.upgrade(DB.base_of(sid), sid.get_slice("~", 1))   # 升級過的卡：重新做出來
+			if sid != "" and DB.usable(DB.base_of(sid), hid) and c.deck.size() < DB.DECK_SIZE:
+				c.deck.append(sid)
 	if cut.get("boons") is Dictionary:
 		for b in cut.boons:
 			if META.boon_for(str(b), hid) and _num(cut.boons[b]) > 0:
-				boons[str(b)] = mini(_num(cut.boons[b]), int(META.BOONS[str(b)].max))
-	var c := {on = true, hero = hid, deck = deck, offer = [], boons = boons, pick = [], wins = _num(cut.get("wins")), foe = ""}
-	if cut.get("offer") is Array:
-		for id in cut.offer:
-			if DB.usable(str(id), hid):
-				c.offer.append(str(id))
-	if cut.get("pick") is Array:
-		for b in cut.pick:
-			if META.boon_for(str(b), hid) and c.pick.size() < 2:
-				c.pick.append(str(b))
-	if DB.HEROES.has(str(cut.get("foe", ""))) and str(cut.foe) != hid:
-		c.foe = str(cut.foe)
+				c.boons[str(b)] = mini(_num(cut.boons[b]), int(META.BOONS[str(b)].max))
+	for k in ["offer", "pick"]:
+		if cut.get(k) is Array:
+			for x in cut[k]:
+				if (k == "offer" and DB.usable(str(x), hid)) or (k == "pick" and META.boon_for(str(x), hid) and c.pick.size() < 2):
+					c[k].append(str(x))
+	c.why = str(cut.get("why", "start"))
+	var ph := str(cut.get("phase", ""))
+	c.phase = ph if ph in ["draft", "boons", "map"] else ("draft" if c.deck.size() < DB.DECK_SIZE else ("boons" if cut_boon_n_of(c.boons) < META.CUT_BOONS else "map"))
+	for k in ["act", "floor", "ups", "rms", "wins", "change"]:
+		if cut.has(k):
+			c[k] = _num(cut[k])
+	c.act = clampi(int(c.act), 0, META.CUT_ACTS.size() - 1)
+	c.max_hp = clampi(_num(cut.get("max_hp", META.CUT_HP)), 1, 200)
+	c.hp = clampi(_num(cut.get("hp", c.max_hp)), 1, int(c.max_hp))
+	if cut.get("map") is Array and cut_map_ok(cut.map):
+		c.map = cut.map.duplicate(true)
+		c.at = clampi(_num(cut.get("at", -1)) if int(cut.get("at", -1)) >= 0 else -1, -1, c.map.size() - 1)
+		if cut.get("path") is Array:
+			for i in cut.path:
+				if int(i) >= 0 and int(i) < c.map.size():
+					c.path.append(int(i))
+		c.boss = str(cut.get("boss", ""))
+		if not DB.HEROES.has(c.boss) or c.boss == hid:
+			c.boss = str(other_heroes(hid).pick_random())
+		c.fight = cut.get("fight", false) == true and c.at >= 0 and str(c.map[c.at].t) in ["fight", "boss"]
+		c.foe = str(cut.get("foe", ""))
+		if cut.get("node") is Dictionary and str(cut.node.get("t", "")) in ["shop", "upgrade", "shrine", "event"]:
+			c.node = cut.node.duplicate(true)
+	if cut.get("next") is Dictionary:
+		for k in cut.next:
+			c.next[str(k)] = _num(cut.next[k]) if int(cut.next[k]) >= 0 else int(cut.next[k])
+	if cut.get("seen") is Array:
+		c.seen = cut.seen.duplicate()
 	prof.cut = c
 	cut_fix()
+
+
+func cut_boon_n_of(boons: Dictionary) -> int:
+	var n := 0
+	for id in boons:
+		n += int(boons[id])
+	return n
+
+
+## 存檔裡的地圖看起來對不對（每個路口都要有欄、排、種類，往下走的路口要存在）。
+func cut_map_ok(m: Array) -> bool:
+	if m.is_empty():
+		return false
+	for n in m:
+		if not (n is Dictionary) or not META.CUT_NODES.has(str(n.get("t", ""))) or not (n.get("nx") is Array):
+			return false
+		for j in n.nx:
+			if int(j) < 0 or int(j) >= m.size():
+				return false
+	return true
 
 
 func _num(v) -> int:
@@ -1005,7 +1053,7 @@ func owned(id: String) -> int:
 
 ## 這張卡／這位攤販現在要不要用「動態」的畫法（兌換過，而且設定裡沒關掉）。
 func card_fancy(id: String) -> bool:
-	return prof.opt.anim and prof.fancy.cards.has(id)
+	return prof.opt.anim and prof.fancy.cards.has(DB.base_of(id))
 
 
 func hero_fancy(hid: String) -> bool:
@@ -1446,7 +1494,7 @@ func render_menu() -> void:
 	if tour.on:
 		special_mode_sub = "夜市巡迴進行中"
 	elif prof.cut.on:
-		special_mode_sub = "夜市黑白切進行中：已經連贏 %d 場" % int(prof.cut.wins)
+		special_mode_sub = "夜市黑白切進行中：第 %d 段，生命 %d／%d" % [int(prof.cut.act) + 1, int(prof.cut.hp), int(prof.cut.max_hp)]
 	var items := [
 		["一般對戰", "電腦對戰（四種難度＋今日特別場）、連線對戰", COIN, render_normal],
 		["特殊模式對戰", special_mode_sub, TOUR_C, render_special],
@@ -1905,35 +1953,58 @@ func render_special() -> void:
 	var c: Dictionary = prof.cut
 	var cut_foot := "入場費 %d 金幣" % META.CUT_FEE
 	if c.on:
-		cut_foot = "挑戰中：已經連贏 %d 場" % int(c.wins)
+		cut_foot = "挑戰中：第 %d 段，生命 %d／%d" % [int(c.act) + 1, int(c.hp), int(c.max_hp)]
 	mode_tile(Rect2(455, 132, 370, 430), "夜市黑白切", "sausage",
-		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，一場接一場打下去。每贏一場 +%d 金幣。" % META.CUT_WIN, cut_foot, CUT_C, render_cut)
+		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。每打倒一個頭目 +%d 金幣。" % META.CUT_ACT_PRIZE, cut_foot, CUT_C, render_cut)
 	mode_tile(Rect2(850, 132, 370, 430), "更多模式", "", "新的玩法還在準備中，敬請期待！", "", Color("c9c2dd"), Callable())
 
 
 # ---- 夜市黑白切
+
+## 黑白切的進度變了：存檔、重畫畫面（--simcut 模擬的時候都不用）。
+func cut_refresh() -> void:
+	if cut_sim:
+		return
+	save_profile()
+	render_cut()
+
 
 func render_cut() -> void:
 	var c: Dictionary = prof.cut
 	screen_begin("cut", "夜市黑白切", render_special)
 	if not c.on:
 		draw_cut_intro()
-	elif c.deck.size() < DB.DECK_SIZE:
+	elif str(c.phase) == "draft":
 		draw_cut_draft()
 	elif not c.pick.is_empty():
 		draw_cut_boons()
+	elif cut_view == "deck":
+		draw_cut_grid("你的牌組", "金色外框的是升級過的卡。", Callable(), Callable())
+		var back := mk_button(start_layer, Rect2(W / 2 - 120, 530, 240, 56), "回去", 20, cut_show_deck.bind(false))
+		style_button(back, Color("c9c2dd"))
+		draw_cut_bar()
+	elif not c.node.is_empty():
+		match str(c.node.t):
+			"shop":
+				draw_cut_shop()
+			"upgrade":
+				draw_cut_upgrade()
+			"shrine":
+				draw_cut_shrine()
+			_:
+				draw_cut_event()
 	else:
-		draw_cut_fight()
+		draw_cut_map()
 
 
 func draw_cut_intro() -> void:
-	label(start_layer, Rect2(0, 80, W, 28), cut_note if cut_note != "" else "付 %d 金幣入場，系統隨機派一位攤販，現場挑一副牌組上擂台。" % META.CUT_FEE, 19,
+	label(start_layer, Rect2(0, 80, W, 28), cut_note if cut_note != "" else "付 %d 金幣入場，系統隨機派一位攤販，現場挑一副牌組，走過三段夜市。" % META.CUT_FEE, 19,
 		MONEY if cut_note != "" else CREAM, true)
 	var steps := [
 		["隨機攤販", "hero_" + str(DB.HEROES.keys()[0]), "系統從六位攤販裡隨機派一位給你，不用自己有收藏。"],
 		["兩張挑一張", "takeout", "每次出現兩張卡，挑一張放進牌組，連挑 %d 次。所有卡都可能出現，越稀有越少見。" % DB.DECK_SIZE],
 		["挑三個加持", "bigger", "每次兩個招牌加持挑一個，共挑 %d 個。這位攤販的專屬加持也可能出現。" % META.CUT_BOONS],
-		["一直打下去", "sausage", "一場接一場打電腦，對手越來越強。每贏一場馬上 +%d 金幣，輸一場就結束。" % META.CUT_WIN],
+		["走夜市地圖", "map_event", "三段夜市，每段最後是頭目攤。每個路口自己選路：打架、買卡、升級、拜拜、碰運氣。生命會一路帶著走。"],
 	]
 	for i in steps.size():
 		var tile := plain(start_layer, Rect2(64.0 + i * 292.0, 124, 276, 316))
@@ -1943,8 +2014,10 @@ func draw_cut_intro() -> void:
 		panel(tile, Rect2(90, 66, 96, 96), sb(CUT_C, INK, 3, 14))
 		art_node(tile, Rect2(98, 74, 80, 80), steps[i][1], "", 36, "plain")
 		wrap_label(tile, Rect2(18, 176, 240, 120), steps[i][2], 16, INK)
-	label(start_layer, Rect2(0, 456, W, 24), "第 %d 場打贏就把入場費賺回來了。" % (META.CUT_FEE / META.CUT_WIN), 16, MONEY, true)
-	label(start_layer, Rect2(0, 486, W, 24), "最佳紀錄：連贏 %d 場　　挑戰過 %d 次" % [int(prof.stats.cut_best), int(prof.stats.cut_runs)], 15, Color("d8cfee"))
+	label(start_layer, Rect2(0, 456, W, 24), "每打倒一個頭目（過完一段）+%d 金幣，過完第一段就把入場費賺回來了；三段全破再加 %d 屑屑。" % [META.CUT_ACT_PRIZE,
+		META.CUT_CLEAR_CRUMBS], 16, MONEY, true)
+	label(start_layer, Rect2(0, 486, W, 24), "最遠走到第 %d 個路口　　三段全破 %d 次　　挑戰過 %d 次" % [int(prof.stats.cut_best), int(prof.stats.cut_clears),
+		int(prof.stats.cut_runs)], 15, Color("d8cfee"))
 	var enough: bool = prof.coins >= META.CUT_FEE
 	var b := mk_button(start_layer, Rect2(W / 2 - 290, 552, 580, 70),
 		("付 %d 金幣開始挑戰" % META.CUT_FEE) if enough else "金幣不夠：入場費要 %d 金幣" % META.CUT_FEE, 25, cut_begin)
@@ -1952,7 +2025,7 @@ func draw_cut_intro() -> void:
 	b.disabled = not enough
 
 
-## 左邊的攤販資訊（選牌、挑加持、開打前都會顯示）。
+## 左邊的攤販資訊（選牌、挑加持時顯示）。
 func draw_cut_hero(rect: Rect2) -> void:
 	var c: Dictionary = prof.cut
 	var hid: String = c.hero
@@ -1965,16 +2038,21 @@ func draw_cut_hero(rect: Rect2) -> void:
 	label(box, Rect2(0, 142, rect.size.x, 32), h.name, 24, Color.WHITE, true)
 	wrap_label(box, Rect2(14, 176, rect.size.x - 28, 44), h.style, 13, Color("d8cfee"))
 	wrap_label(box, Rect2(14, 222, rect.size.x - 28, 40), "攤販能力「%s」：%s" % [h.power.name, h.power.text], 13, PICK)
+	var y := 270.0
+	if str(c.phase) == "map":
+		label(box, Rect2(0, 262, rect.size.x, 22), "生命 %d／%d　　零錢 %d" % [int(c.hp), int(c.max_hp), int(c.change)], 15, MONEY, true)
+		y = 292.0
 	if not c.boons.is_empty():
-		label(box, Rect2(0, 268, rect.size.x, 22), "招牌加持", 14, CREAM, true)
-		var y := 292.0
+		label(box, Rect2(0, y - 2, rect.size.x, 22), "招牌加持", 14, CREAM, true)
+		y += 22.0
+		var step := minf(44.0, (rect.size.y - y - 6) / maxf(1.0, c.boons.size()))
 		for id in c.boons:
 			var bd: Dictionary = META.BOONS[id]
-			var cell := plain(box, Rect2(14, y, rect.size.x - 28, 40), Control.MOUSE_FILTER_STOP)
+			var cell := plain(box, Rect2(14, y, rect.size.x - 28, minf(40.0, step)), Control.MOUSE_FILTER_STOP)
 			cell.tooltip_text = bd.text
 			art_node(cell, Rect2(0, 2, 36, 36), bd.img, "", 16)
 			label(cell, Rect2(42, 0, rect.size.x - 70, 40), bd.name + ("　x%d" % int(c.boons[id]) if int(c.boons[id]) > 1 else ""), 15, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
-			y += 44.0
+			y += step
 
 
 ## 右邊：已經挑進牌組的卡（費用曲線＋清單）。
@@ -1996,10 +2074,7 @@ func draw_cut_deck(rect: Rect2) -> void:
 	for id in deck:
 		if not ids.has(id):
 			ids.append(id)
-	ids.sort_custom(func(a: String, b: String) -> bool:
-		var ca := int(DB.CARDS[a].cost)
-		var cb := int(DB.CARDS[b].cost)
-		return ca < cb if ca != cb else a < b)
+	ids.sort_custom(cut_card_order)
 	var rows := int((rect.size.y - 130) / 16)
 	for i in ids.size():
 		var col := i / rows
@@ -2008,6 +2083,12 @@ func draw_cut_deck(rect: Rect2) -> void:
 		var n: int = deck.count(ids[i])
 		var line := "%d　%s%s" % [int(DB.CARDS[ids[i]].cost), DB.CARDS[ids[i]].name, (" x%d" % n) if n > 1 else ""]
 		label(box, Rect2(12 + col * cw, 122 + row * 16.0, cw, 16), line, 12, Color(DB.RARITY[DB.rar_of(ids[i])].color), false, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func cut_card_order(a: String, b: String) -> bool:
+	var ca := int(DB.CARDS[a].cost)
+	var cb := int(DB.CARDS[b].cost)
+	return ca < cb if ca != cb else a < b
 
 
 func draw_cut_draft() -> void:
@@ -2026,13 +2107,15 @@ func draw_cut_draft() -> void:
 		if have > 0:
 			label(b, Rect2(0, 340, 268, 22), "牌組裡已經有 %d 張" % have, 13, INK, true)
 	draw_cut_deck(Rect2(940, 122, 310, 470))
-	cut_quit_btn(Rect2(30, 610, 170, 46))
+	cut_quit_btn(start_layer, Rect2(30, 610, 170, 46))
 	label(start_layer, Rect2(220, 618, 700, 30), "所有卡都可能出現，越稀有越少見；同一張卡照牌組上限（傳說和頂級 1 張，其他 2 張）。", 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
 
 
 func draw_cut_boons() -> void:
 	var c: Dictionary = prof.cut
-	var hd := label(start_layer, Rect2(0, 78, W, 36), "牌組完成！挑一個招牌加持（第 %d／%d 個），整場挑戰都有效" % [cut_boon_n() + 1, META.CUT_BOONS], 23, GOLD, true)
+	var why := {start = "牌組完成！挑一個招牌加持（第 %d／%d 個），整場挑戰都有效" % [cut_boon_n() + 1, META.CUT_BOONS],
+		shrine = "廟口的神明保佑：挑一個招牌加持", event = "比賽的獎品：挑一個招牌加持", boss = "打倒頭目！挑一個招牌加持帶去下一段"}
+	var hd := label(start_layer, Rect2(0, 78, W, 36), str(why.get(str(c.why), why.start)), 23, GOLD, true)
 	hd.add_theme_constant_override("outline_size", 6)
 	hd.add_theme_color_override("font_outline_color", INK)
 	draw_cut_hero(Rect2(30, 122, 270, 470))
@@ -2051,40 +2134,337 @@ func draw_cut_boons() -> void:
 		if have > 0:
 			label(btn, Rect2(0, 344, 280, 22), "已經有 %d 個（最多 %d 個）" % [have, int(bd.max)], 13, Color(INK, 0.7))
 	draw_cut_deck(Rect2(940, 122, 310, 470))
-	cut_quit_btn(Rect2(30, 610, 170, 46))
+	cut_quit_btn(start_layer, Rect2(30, 610, 170, 46))
 
 
-func draw_cut_fight() -> void:
+## 地圖、小吃攤、備料市集……底下那一條：攤販、生命、零錢、加持、看牌組、放棄。
+func draw_cut_bar() -> void:
 	var c: Dictionary = prof.cut
-	var wins := int(c.wins)
-	label(start_layer, Rect2(0, 78, W, 30), "已經連贏 %d 場，拿到 %s 金幣　　輸一場就結束" % [wins, money(wins * META.CUT_WIN)], 20, MONEY if wins > 0 else CREAM, true)
-	draw_cut_hero(Rect2(30, 122, 270, 470))
-	var stg: Dictionary = META.cut_stage(wins)
-	var foe: String = c.foe
-	var rp := plain(start_layer, Rect2(340, 122, 560, 400))
-	panel(rp, Rect2(0, 0, 560, 400), sb(Color("ffe3d6") if int(stg.level) >= LV_HARD else PAPER, INK, 4, 18, Color(0, 0, 0, 0.5), 8))
-	label(rp, Rect2(0, 18, 560, 34), "第 %d 場" % (wins + 1), 28, INK, true)
-	panel(rp, Rect2(50, 70, 140, 140), sb(Color(DB.CLS_COLOR[foe]), INK, 4, 18))
-	art_node(rp, Rect2(56, 76, 128, 128), "hero_" + foe, DB.HEROES[foe].art, 70)
-	label(rp, Rect2(214, 78, 320, 36), DB.HEROES[foe].name, 29, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-	label(rp, Rect2(214, 120, 320, 28), "電腦：%s" % LEVELS[int(stg.level)].name, 20, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
-	var edge: Array = tour_edge_text(stg)
-	label(rp, Rect2(214, 154, 320, 26), "對手沒有額外優勢" if edge.is_empty() else "對手　" + "　".join(edge), 16, Color(INK, 0.85), false, HORIZONTAL_ALIGNMENT_LEFT)
-	panel(rp, Rect2(110, 240, 340, 50), sb(Color(INK, 0.88), NO_COLOR, 0, 12))
-	label(rp, Rect2(110, 240, 340, 50), "打贏 +%d 金幣" % META.CUT_WIN, 24, MONEY, true)
-	var nxt: Dictionary = META.cut_stage(wins + 1)
-	var nedge: Array = tour_edge_text(nxt)
-	wrap_label(rp, Rect2(30, 304, 500, 80), "下一場：電腦「%s」%s" % [LEVELS[int(nxt.level)].name, ("，對手" + "、".join(nedge)) if not nedge.is_empty() else ""] +
-		"\n對手一場比一場強，打到被打敗為止。", 15, Color(INK, 0.8))
-	draw_cut_deck(Rect2(940, 122, 310, 470))
-	var fb := mk_button(start_layer, Rect2(390, 540, 460, 70), "挑戰第 %d 場：%s" % [wins + 1, DB.HEROES[foe].name], 26, cut_fight)
-	style_button(fb, CUT_C)
-	cut_quit_btn(Rect2(30, 610, 170, 46))
+	var hid: String = c.hero
+	var bar := plain(start_layer, Rect2(30, 604, 1220, 104))
+	panel(bar, Rect2(0, 0, 1220, 104), sb(Color(0, 0, 0, 0.5), Color(GOLD, 0.45), 2, 16))
+	panel(bar, Rect2(14, 14, 76, 76), sb(Color(DB.CLS_COLOR[hid]), INK, 3, 14))
+	art_node(bar, Rect2(18, 18, 68, 68), "hero_" + hid, DB.HEROES[hid].art, 40)
+	label(bar, Rect2(102, 8, 260, 30), DB.HEROES[hid].name, 20, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var f := clampf(float(c.hp) / maxf(1.0, float(c.max_hp)), 0.0, 1.0)
+	panel(bar, Rect2(102, 42, 250, 28), sb(Color("3a2030"), INK, 2, 8))
+	if f > 0.0:
+		panel(bar, Rect2(105, 45, 244 * f, 22), sb(HP_C if f > 0.35 else Color("ff5a5a"), NO_COLOR, 0, 6))
+	var hl := label(bar, Rect2(102, 42, 250, 28), "生命 %d／%d" % [int(c.hp), int(c.max_hp)], 16, Color.WHITE, true)
+	hl.add_theme_constant_override("outline_size", 4)
+	hl.add_theme_color_override("font_outline_color", INK)
+	var ups: int = c.deck.filter(func(id: String) -> bool: return DB.is_up(id)).size()
+	label(bar, Rect2(102, 74, 300, 22), "牌組 %d 張%s" % [c.deck.size(), ("　升級過 %d 張" % ups) if ups > 0 else ""], 13, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(bar, Rect2(384, 6, 300, 32), "零錢 %d" % int(c.change), 24, MONEY, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var ids: Array = c.boons.keys()
+	var step := minf(44.0, 480.0 / maxf(1.0, ids.size()))
+	for i in ids.size():
+		var bd: Dictionary = META.BOONS[ids[i]]
+		var cell := plain(bar, Rect2(384 + i * step, 44, 40, 40), Control.MOUSE_FILTER_STOP)
+		cell.tooltip_text = "%s%s：%s" % [bd.name, ("（x%d）" % int(c.boons[ids[i]])) if int(c.boons[ids[i]]) > 1 else "", bd.text]
+		panel(cell, Rect2(0, 0, 40, 40), sb(Color(PAPER, 0.9), INK, 2, 8))
+		art_node(cell, Rect2(4, 4, 32, 32), bd.img, "", 16)
+	var nt: String = cut_next_text()
+	if nt != "":
+		label(bar, Rect2(384, 86, 500, 16), "下一場：" + nt, 12, GREEN, false, HORIZONTAL_ALIGNMENT_LEFT)
+	var db := mk_button(bar, Rect2(894, 22, 150, 60), "看牌組", 18, cut_show_deck.bind(true))
+	style_button(db, Color("ffd36b"))
+	cut_quit_btn(bar, Rect2(1056, 22, 150, 60))
+
+
+func cut_show_deck(on: bool) -> void:
+	cut_view = "deck" if on else ""
+	render_cut()
+
+
+## 下一場打架攤的特別條件（神秘攤的事件給的）。
+func cut_next_text() -> String:
+	var nx: Dictionary = prof.cut.get("next", {})
+	var out: Array = []
+	if int(nx.get("foe_hp", 0)) != 0:
+		out.append("對手生命 %+d" % int(nx.foe_hp))
+	if int(nx.get("foe_cards", 0)) != 0:
+		out.append("對手起手 %+d 張" % int(nx.foe_cards))
+	if int(nx.get("my_cards", 0)) != 0:
+		out.append("你的起手 %+d 張" % int(nx.my_cards))
+	if int(nx.get("bonus", 0)) != 0:
+		out.append("打贏多拿 %d 零錢" % int(nx.bonus))
+	return "、".join(out)
+
+
+func cut_node_pos(i: int) -> Vector2:
+	var n: Dictionary = prof.cut.map[i]
+	if str(n.t) == "boss":
+		return Vector2(84 + META.CUT_COLS * 90, 172 + 2 * 80)
+	var h := absi(hash(i * 31 + int(prof.cut.act) * 977))
+	return Vector2(84 + int(n.c) * 90 + (h % 17) - 8, 172 + int(n.l) * 80 + ((h / 17) % 17) - 8)
+
+
+func draw_cut_map() -> void:
+	var c: Dictionary = prof.cut
+	var act := int(c.act)
+	label(start_layer, Rect2(0, 72, W, 32), "第 %d 段：%s　　頭目：%s" % [act + 1, META.CUT_ACT_NAMES[act], DB.HEROES[c.boss].name], 23, GOLD, true)
+	var types := ["fight", "event", "shop", "upgrade", "shrine", "boss"]
+	var lx := W / 2 - types.size() * 128 / 2.0
+	for i in types.size():
+		var info: Dictionary = META.CUT_NODES[types[i]]
+		var cell := plain(start_layer, Rect2(lx + i * 128, 106, 124, 26), Control.MOUSE_FILTER_STOP)
+		cell.tooltip_text = info.tip
+		panel(cell, Rect2(0, 0, 26, 26), sb(Color(info.col), INK, 2, 13))
+		art_node(cell, Rect2(3, 3, 20, 20), info.img if info.img != "" else "hero_" + str(c.boss), "", 12)
+		label(cell, Rect2(30, 0, 94, 26), info.name, 14, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
+	var nx: Array = cut_next_nodes()
+	var path: Array = c.path
+	for i in c.map.size():
+		for j in c.map[i].nx:
+			var on_path := false
+			for k in path.size() - 1:
+				if int(path[k]) == i and int(path[k + 1]) == int(j):
+					on_path = true
+			var ln := Line2D.new()
+			ln.points = PackedVector2Array([cut_node_pos(i), cut_node_pos(j)])
+			ln.width = 5.0 if on_path else 3.0
+			ln.default_color = GOLD if on_path else Color(CREAM, 0.22)
+			start_layer.add_child(ln)
+	for i in c.map.size():
+		var n: Dictionary = c.map[i]
+		var boss: bool = str(n.t) == "boss"
+		var info: Dictionary = META.CUT_NODES[n.t]
+		var sz := 84.0 if boss else 58.0
+		var p := cut_node_pos(i)
+		var can: bool = nx.has(i)
+		var done: bool = path.has(i)
+		var col := Color(info.col)
+		if not can and not done:
+			col = col.darkened(0.55)
+		var b := mk_button(start_layer, Rect2(p - Vector2(sz, sz) / 2, Vector2(sz, sz)), "", 14, cut_go.bind(i))
+		var ring := GOLD if (can or int(c.at) == i) else INK
+		for st in ["normal", "disabled", "focus"]:
+			b.add_theme_stylebox_override(st, sb(col, ring, 4 if can else 3, int(sz / 2)))
+		b.add_theme_stylebox_override("hover", sb(col.lightened(0.25), ring, 4, int(sz / 2)))
+		b.add_theme_stylebox_override("pressed", sb(col.darkened(0.15), ring, 4, int(sz / 2)))
+		b.disabled = not can
+		b.tooltip_text = "%s：%s" % [info.name, info.tip]
+		if boss:
+			var stg: Dictionary = META.cut_foe_stage(act, META.CUT_COLS)
+			b.tooltip_text = "頭目攤：%s（電腦：%s）\n打倒它就過完這一段，+%d 金幣" % [DB.HEROES[c.boss].name, LEVELS[int(stg.level)].name, META.CUT_ACT_PRIZE]
+		art_node(b, Rect2(7, 7, sz - 14, sz - 14), "hero_" + str(c.boss) if boss else str(info.img), "", 20)
+		if done and int(c.at) != i:
+			b.modulate = Color(1, 1, 1, 0.6)
+		if can:
+			b.pivot_offset = Vector2(sz, sz) / 2
+			var tw := b.create_tween().set_loops()
+			tw.tween_property(b, "scale", Vector2(1.12, 1.12), 0.5).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(b, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_SINE)
+	if int(c.at) >= 0:
+		var mp := cut_node_pos(int(c.at)) + Vector2(0, -44)
+		panel(start_layer, Rect2(mp - Vector2(17, 17), Vector2(34, 34)), sb(Color(DB.CLS_COLOR[c.hero]), GOLD, 2, 17))
+		art_node(start_layer, Rect2(mp - Vector2(14, 14), Vector2(28, 28)), "hero_" + str(c.hero), "", 14)
+	if c.fight:
+		var fb := mk_button(start_layer, Rect2(W / 2 - 200, 534, 400, 58), "繼續打這一場：%s" % DB.HEROES[c.foe].name, 21, cut_fight)
+		style_button(fb, CUT_C)
+	elif not nx.is_empty():
+		label(start_layer, Rect2(0, 548, W, 26), "點一個會跳動的路口往前走。滑鼠移到路口上可以看說明。", 15, CREAM)
+	draw_cut_bar()
+
+
+## 現在可以走到哪些路口（還在打架、還有事沒處理完時一個都不行）。
+func cut_next_nodes() -> Array:
+	var c: Dictionary = prof.cut
+	if not c.on or str(c.phase) != "map" or c.fight or not c.node.is_empty() or not c.pick.is_empty():
+		return []
+	var out: Array = []
+	if int(c.at) < 0:
+		for i in c.map.size():
+			if int(c.map[i].c) == 0:
+				out.append(i)
+		return out
+	return c.map[int(c.at)].nx.duplicate()
+
+
+## 牌組的格子（小吃攤換卡、刪卡、備料市集、看牌組都用這個）。cb 給了就是可以點的；can 決定哪幾張能點。
+func draw_cut_grid(title: String, sub: String, cb: Callable, can: Callable) -> void:
+	var c: Dictionary = prof.cut
+	label(start_layer, Rect2(0, 72, W, 32), title, 23, GOLD, true)
+	if sub != "":
+		label(start_layer, Rect2(0, 102, W, 24), sub, 15, CREAM)
+	var ids: Array = c.deck.duplicate()
+	ids.sort_custom(cut_card_order)
+	var k := 0.6
+	var cw := CARD_SIZE.x * k + 6
+	var chh := CARD_SIZE.y * k + 6
+	var per := 12
+	var x0 := (W - per * cw) / 2.0
+	for i in ids.size():
+		var id: String = ids[i]
+		var pos := Vector2(x0 + (i % per) * cw, 134 + (i / per) * chh)
+		var card := make_card(id, k)
+		var ok: bool = cb.is_valid() and (not can.is_valid() or bool(can.call(id)))
+		if cb.is_valid():
+			var b := mk_button(start_layer, Rect2(pos - Vector2(2, 2), CARD_SIZE * k + Vector2(4, 4)), "", 12, cb.bind(id))
+			for st in ["normal", "disabled", "focus"]:
+				b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+			b.add_theme_stylebox_override("hover", sb(Color(GOLD, 0.35), GOLD, 2, 8))
+			b.add_theme_stylebox_override("pressed", sb(Color(GOLD, 0.5), GOLD, 2, 8))
+			b.disabled = not ok
+			b.add_child(card)
+			card.position = Vector2(2, 2)
+			if not ok:
+				card.modulate = Color(1, 1, 1, 0.4)
+		else:
+			start_layer.add_child(card)
+			card.position = pos
+
+
+func draw_cut_shop() -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.mode) == "swap":
+		var it: Dictionary = nd.items[int(nd.buy)]
+		draw_cut_grid("牌組已經 %d 張：選一張換成「%s」" % [DB.DECK_SIZE, DB.CARDS[it.id].name], "被換掉的卡會丟掉。", cut_swap, Callable())
+		cut_cancel_btn()
+		draw_cut_bar()
+		return
+	if str(nd.mode) == "remove":
+		draw_cut_grid("選一張要刪掉的卡（%d 零錢）" % cut_rm_price(), "牌組最少要留 %d 張。" % META.CUT_MIN_DECK, cut_remove, Callable())
+		cut_cancel_btn()
+		draw_cut_bar()
+		return
+	label(start_layer, Rect2(0, 72, W, 32), "小吃攤：花零錢買卡（牌組最多 %d 張）" % DB.DECK_SIZE, 23, GOLD, true)
+	var items: Array = nd.items
+	var k := 1.15
+	var x0 := (W - items.size() * 176) / 2.0
+	for i in items.size():
+		var it: Dictionary = items[i]
+		var r := Rect2(x0 + i * 176, 118, 166, 300)
+		var full: bool = cut_count(c.deck, it.id) >= DB.limit_of(it.id)
+		var ok: bool = not it.sold and not full and int(c.change) >= int(it.price)
+		var b := mk_button(start_layer, r, "", 14, cut_buy.bind(i))
+		style_button(b, Color(DB.RARITY[DB.rar_of(it.id)].color))
+		b.disabled = not ok
+		var card := make_card(it.id, k)
+		card.position = Vector2((166 - CARD_SIZE.x * k) / 2, 8)
+		b.add_child(card)
+		if it.sold:
+			card.modulate = Color(1, 1, 1, 0.3)
+		var tag := "已經買了" if it.sold else ("牌組放滿這張了" if full else "%d 零錢" % int(it.price))
+		panel(b, Rect2(14, 222, 138, 34), sb(Color(INK, 0.88), NO_COLOR, 0, 10))
+		label(b, Rect2(14, 222, 138, 34), tag, 17, MONEY, true)
+		label(b, Rect2(0, 262, 166, 26), DB.RARITY[DB.rar_of(it.id)].name, 14, INK, true)
+	var rp := cut_rm_price()
+	var can_rm: bool = not nd.rm and int(c.change) >= rp and c.deck.size() > META.CUT_MIN_DECK
+	var rb := mk_button(start_layer, Rect2(W / 2 - 330, 440, 320, 60), ("刪一張卡：%d 零錢" % rp) if not nd.rm else "這攤已經刪過卡了", 19, cut_remove_start)
+	style_button(rb, Color("ffb3d1"))
+	rb.disabled = not can_rm
+	var lb := mk_button(start_layer, Rect2(W / 2 + 10, 440, 320, 60), "離開小吃攤", 20, cut_leave)
+	style_button(lb, Color("c9c2dd"))
+	label(start_layer, Rect2(0, 512, W, 24), "牌組放滿 %d 張時再買，要選一張換掉。刪卡每攤一次，每刪一次價錢多 20。" % DB.DECK_SIZE, 14, Color("d8cfee"))
+	draw_cut_bar()
+
+
+func cut_cancel_btn() -> void:
+	var b := mk_button(start_layer, Rect2(W / 2 - 120, 530, 240, 56), "取消", 20, cut_cancel)
+	style_button(b, Color("c9c2dd"))
+
+
+func draw_cut_upgrade() -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	var price := cut_up_price()
+	if str(nd.sel) == "":
+		var sub := "每升級一張卡價錢多 10。金色外框的已經升級過，不能再升。"
+		if int(c.change) < price:
+			sub = "零錢不夠（要 %d），可以先離開。" % price
+		draw_cut_grid("備料市集：挑一張卡升級（%d 零錢）" % price, sub, cut_up_pick,
+			func(id: String) -> bool: return not DB.is_up(id) and int(c.change) >= price)
+		var lb := mk_button(start_layer, Rect2(W / 2 - 160, 530, 320, 56), "離開備料市集", 20, cut_leave)
+		style_button(lb, Color("c9c2dd"))
+		draw_cut_bar()
+		return
+	var id: String = nd.sel
+	label(start_layer, Rect2(0, 72, W, 32), "怎麼升級「%s」？（%d 零錢）" % [DB.CARDS[id].name, price], 23, GOLD, true)
+	var k := 1.45
+	var base := make_card(id, k)
+	start_layer.add_child(base)
+	base.position = Vector2(70, 150)
+	label(start_layer, Rect2(70, 412, CARD_SIZE.x * k, 24), "現在", 16, CREAM, true)
+	label(start_layer, Rect2(270, 250, 60, 50), "→", 40, GOLD, true)
+	var kinds: Array = DB.up_kinds(id, str(nd.kw))
+	for i in kinds.size():
+		var uid := DB.upgrade(id, kinds[i])
+		var r := Rect2(340 + i * 300, 124, 270, 390)
+		var b := mk_button(start_layer, r, "", 14, cut_upgrade.bind(id, kinds[i]))
+		style_button(b, Color("9be38a"))
+		b.disabled = int(c.change) < price
+		var card := make_card(uid, k)
+		card.position = Vector2((270 - CARD_SIZE.x * k) / 2, 12)
+		b.add_child(card)
+		wrap_label(b, Rect2(10, 284, 250, 90), DB.up_note(kinds[i]), 18, INK)
+	var back := mk_button(start_layer, Rect2(70, 450, 180, 56), "換一張", 18, cut_up_pick.bind(""))
+	style_button(back, Color("c9c2dd"))
+	draw_cut_bar()
+
+
+func draw_cut_shrine() -> void:
+	var c: Dictionary = prof.cut
+	label(start_layer, Rect2(0, 72, W, 32), "廟口：拜拜求什麼？（二選一）", 23, GOLD, true)
+	var heal := cut_shrine_amount()
+	var full: bool = int(c.hp) >= int(c.max_hp)
+	mode_tile(Rect2(190, 120, 420, 420), "求平安", "map_shrine", "回復 %d 點生命（生命上限的 %d 成）。現在 %d／%d。" % [heal,
+		roundi(META.CUT_SHRINE_HEAL * 10), int(c.hp), int(c.max_hp)], "生命已經是滿的" if full else "回復 %d 點生命" % heal, Color("c9a7ff"),
+		Callable() if full else cut_shrine_heal)
+	var can_boon: bool = not META.roll_boons(c.boons, c.hero, 2).is_empty()
+	mode_tile(Rect2(670, 120, 420, 420), "求生意興隆", "bigger", "從兩個招牌加持裡挑一個，接下來每一場都有效。", "挑一個招牌加持" if can_boon else "加持都拿滿了",
+		Color("ffd36b"), cut_shrine_boon if can_boon else Callable())
+	draw_cut_bar()
+
+
+func draw_cut_event() -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.mode) == "remove":
+		draw_cut_grid("選一張要賣掉的卡", "牌組最少要留 %d 張。" % META.CUT_MIN_DECK, cut_remove, Callable())
+		draw_cut_bar()
+		return
+	var ev: Dictionary = cut_event_def(str(nd.ev))
+	var box := plain(start_layer, Rect2(190, 92, 900, 498))
+	panel(box, Rect2(0, 0, 900, 498), sb(PAPER, INK, 4, 18, Color(0, 0, 0, 0.5), 8))
+	panel(box, Rect2(36, 40, 150, 150), sb(Color("7bd0ff"), INK, 4, 20))
+	art_node(box, Rect2(47, 51, 128, 128), ev.img, "", 50, "plain")
+	label(box, Rect2(220, 30, 640, 44), "神秘攤：" + str(ev.name), 30, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(box, Rect2(220, 80, 640, 100), ev.text, 19, INK, HORIZONTAL_ALIGNMENT_LEFT)
+	if nd.done:
+		panel(box, Rect2(220, 210, 640, 150), sb(Color(INK, 0.08), Color(INK, 0.3), 2, 12))
+		wrap_label(box, Rect2(240, 220, 600, 130), str(nd.res), 19, INK, HORIZONTAL_ALIGNMENT_LEFT)
+		var go := mk_button(box, Rect2(340, 396, 220, 60), "繼續往前走", 20, cut_leave)
+		style_button(go, CUT_C)
+	else:
+		var opts: Array = ev.opts
+		for i in opts.size():
+			var o: Dictionary = opts[i]
+			var b := mk_button(box, Rect2(220, 210 + i * 96, 640, 82), "", 14, cut_event.bind(i))
+			style_button(b, Color("ffe08a") if i == 0 else Color("e6e0f2"))
+			label(b, Rect2(20, 8, 600, 34), str(o.text), 23, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+			var cost := int(o.fx.get("cost", 0))
+			var bad: bool = cost > int(c.change) or (o.fx.has("remove") and c.deck.size() <= META.CUT_MIN_DECK)
+			var note := str(o.note)
+			if bad:
+				b.disabled = true
+				note += "　（零錢不夠）" if cost > int(c.change) else "　（牌組太少了）"
+			label(b, Rect2(20, 44, 600, 28), note, 16, Color("b3261e") if bad else Color(INK, 0.8), false, HORIZONTAL_ALIGNMENT_LEFT)
+	draw_cut_bar()
+
+
+func cut_event_def(id: String) -> Dictionary:
+	for e in META.CUT_EVENTS:
+		if e.id == id:
+			return e
+	return META.CUT_EVENTS[0]
 
 
 ## 放棄挑戰（要按兩下，避免誤觸）。已經拿到的獎金不會收回，入場費不退。
-func cut_quit_btn(rect: Rect2) -> void:
-	cut_quit_b = mk_button(start_layer, rect, "放棄挑戰", 16, cut_quit)
+func cut_quit_btn(parent: Node, rect: Rect2) -> void:
+	cut_quit_b = mk_button(parent, rect, "放棄挑戰", 16, cut_quit)
 	style_button(cut_quit_b, Color("c9c2dd"))
 	cut_quit_ms = 0
 
@@ -2096,18 +2476,22 @@ func cut_quit() -> void:
 		if cut_quit_b != null and is_instance_valid(cut_quit_b):
 			cut_quit_b.text = "真的放棄？"
 		return
-	cut_end("上次黑白切中途放棄，連贏 %d 場。" % int(prof.cut.wins))
+	cut_end("上次黑白切中途放棄，走過 %d 個路口。" % int(prof.cut.floor))
 	render_cut()
 
 
-## 這次挑戰結束（輸了或放棄）：記錄最佳成績。
+## 這次挑戰結束（輸了、放棄或全破）：記錄最遠走到哪裡。
 func cut_end(note: String) -> void:
-	prof.stats.cut_best = maxi(int(prof.stats.cut_best), int(prof.cut.wins))
+	prof.stats.cut_best = maxi(int(prof.stats.cut_best), int(prof.cut.floor))
 	prof.cut.on = false
 	prof.cut.offer = []
 	prof.cut.pick = []
+	prof.cut.node = {}
+	prof.cut.fight = false
 	cut_note = note
-	save_profile()
+	cut_view = ""
+	if not cut_sim:
+		save_profile()
 
 
 func cut_boon_n() -> int:
@@ -2117,37 +2501,64 @@ func cut_boon_n() -> int:
 	return n
 
 
-## 進度缺了什麼就補上：該選牌卻沒有兩張可選、該挑加持卻沒有選項、該開打卻沒有對手。
+func cut_blank(hid: String) -> Dictionary:
+	return {on = true, hero = hid, phase = "draft", deck = [], offer = [], boons = {}, pick = [], why = "",
+		hp = META.CUT_HP, max_hp = META.CUT_HP, change = META.CUT_START_CHANGE, act = 0, map = [], at = -1, path = [],
+		fight = false, foe = "", boss = "", node = {}, next = {}, floor = 0, ups = 0, rms = 0, wins = 0, seen = []}
+
+
+## 進度缺了什麼就補上：該選牌卻沒有兩張可選、該挑加持卻沒有選項、該走地圖卻沒有地圖。
 func cut_fix() -> void:
 	var c: Dictionary = prof.cut
 	if not c.on:
 		return
-	if c.deck.size() < DB.DECK_SIZE:
-		if c.offer.size() < 2:
-			c.offer = cut_offer(c.hero, c.deck)
-		return
-	c.offer = []
-	if cut_boon_n() < META.CUT_BOONS:
-		if c.pick.size() < 2:
-			c.pick = META.roll_boons(c.boons, c.hero, 2)
-		if not c.pick.is_empty():
-			return
-	c.pick = []
-	if not DB.HEROES.has(str(c.foe)) or str(c.foe) == str(c.hero):
+	if str(c.phase) == "draft":
+		if c.deck.size() < DB.DECK_SIZE:
+			if c.offer.size() < 2:
+				c.offer = cut_offer(c.hero, c.deck)
+			if c.offer.size() >= 2:
+				return
+		c.offer = []
+		c.phase = "boons"
+	if str(c.phase) == "boons":
+		if cut_boon_n() < META.CUT_BOONS:
+			if c.pick.is_empty():
+				c.pick = META.roll_boons(c.boons, c.hero, 2)
+				c.why = "start"
+			if not c.pick.is_empty():
+				return
+		c.pick = []
+		c.phase = "map"
+	if c.map.is_empty():
+		cut_new_act()
+	if c.fight and not DB.HEROES.has(str(c.foe)):
 		c.foe = cut_next_foe()
 
 
-## 選牌時的兩張卡：先照抽卡包的機率抽稀有度，再從那個稀有度裡挑一張（專用卡機會比較大）。放滿上限的卡不會再出現。
-func cut_offer(hid: String, deck: Array) -> Array:
+func cut_new_act() -> void:
+	var c: Dictionary = prof.cut
+	c.map = cut_make_map()
+	c.at = -1
+	c.path = []
+	c.boss = str(other_heroes(str(c.hero)).pick_random())
+
+
+## 這副牌組裡有幾張「這張卡」（升級過的也算同一張）。
+func cut_count(deck: Array, id: String) -> int:
+	return deck.filter(func(x: String) -> bool: return DB.base_of(x) == id).size()
+
+
+## 隨機幾張卡：先照抽卡包的機率抽稀有度，再從那個稀有度裡挑一張（專用卡機會比較大）。放滿上限的卡不會再出現，也不會重複。
+func cut_roll_cards(hid: String, deck: Array, count: int) -> Array:
 	var by_rar: Array = []
 	for r in DB.RARITY.size():
 		by_rar.append([])
 	for id in DB.pool():
-		if DB.usable(id, hid) and deck.count(id) < DB.limit_of(id):
+		if DB.usable(id, hid) and cut_count(deck, id) < DB.limit_of(id):
 			by_rar[DB.rar_of(id)].append(id)
 	var out: Array = []
-	for guard in 60:
-		if out.size() >= 2:
+	for guard in 30 * count:
+		if out.size() >= count:
 			break
 		var roll := randf() * 100.0
 		var r := DB.RARITY.size() - 1
@@ -2172,13 +2583,104 @@ func cut_offer(hid: String, deck: Array) -> Array:
 	return out
 
 
-## 下一場的對手：其他攤販隨機挑，不會連續兩場遇到同一位。
+func cut_offer(hid: String, deck: Array) -> Array:
+	return cut_roll_cards(hid, deck, 2)
+
+
+## 打架攤的對手：其他攤販隨機挑，不會連續兩場遇到同一位，也不會是這一段的頭目。
 func cut_next_foe() -> String:
 	var c: Dictionary = prof.cut
-	var pool: Array = other_heroes(str(c.hero)).filter(func(h: String) -> bool: return h != str(c.get("foe", "")))
+	var pool: Array = other_heroes(str(c.hero)).filter(func(h: String) -> bool: return h != str(c.get("foe", "")) and h != str(c.get("boss", "")))
 	if pool.is_empty():
 		pool = other_heroes(str(c.hero))
 	return str(pool.pick_random())
+
+
+## 產生一段夜市的地圖：CUT_PATHS 條路從左走到右，每一步往上、平走或往下一格（不會和別條路交叉），最後都通到頭目攤。
+func cut_make_map() -> Array:
+	var key := {}
+	var nodes: Array = []
+	var first := -1
+	for p in META.CUT_PATHS:
+		var l := randi() % META.CUT_LANES
+		if p == 1:
+			while l == first:
+				l = randi() % META.CUT_LANES
+		if p == 0:
+			first = l
+		var prev := cut_map_node(nodes, key, 0, l)
+		for col in range(1, META.CUT_COLS):
+			var opts: Array = [l - 1, l, l + 1].filter(func(x: int) -> bool: return x >= 0 and x < META.CUT_LANES)
+			opts.shuffle()
+			var nl: int = l
+			for cand in opts:
+				var ak := "%d:%d" % [col - 1, cand]
+				var bk := "%d:%d" % [col, l]
+				if cand != l and key.has(ak) and key.has(bk) and nodes[key[ak]].nx.has(key[bk]):
+					continue   # 會和別條路交叉
+				nl = cand
+				break
+			var cur := cut_map_node(nodes, key, col, nl)
+			if not nodes[prev].nx.has(cur):
+				nodes[prev].nx.append(cur)
+			prev = cur
+			l = nl
+	var boss := nodes.size()
+	nodes.append({c = META.CUT_COLS, l = META.CUT_LANES / 2, t = "boss", nx = []})
+	var parents := {}
+	for i in nodes.size():
+		if int(nodes[i].c) == META.CUT_COLS - 1:
+			nodes[i].nx.append(boss)
+		for j in nodes[i].nx:
+			if not parents.has(j):
+				parents[j] = []
+			parents[j].append(i)
+	for col in META.CUT_COLS:
+		for i in nodes.size():
+			if int(nodes[i].c) != col:
+				continue
+			var pt: Array = []
+			for q in parents.get(i, []):
+				pt.append(str(nodes[q].t))
+			nodes[i].t = cut_node_type(col, pt)
+	return nodes
+
+
+func cut_map_node(nodes: Array, key: Dictionary, col: int, lane: int) -> int:
+	var k := "%d:%d" % [col, lane]
+	if not key.has(k):
+		key[k] = nodes.size()
+		nodes.append({c = col, l = lane, t = "fight", nx = []})
+	return int(key[k])
+
+
+## 路口的種類：第一排都是打架攤、中間一排是小吃攤或備料市集、頭目前一排都是廟口；前三排沒有商店和廟口；同一種店不會連著出現。
+func cut_node_type(col: int, parent_types: Array) -> String:
+	if col == 0:
+		return "fight"
+	if col == META.CUT_COLS - 1:
+		return "shrine"
+	if col == META.CUT_COLS / 2:   # 中間那一排一定是小吃攤或備料市集
+		return "upgrade" if parent_types.has("shop") or (not parent_types.has("upgrade") and randi() % 2 == 0) else "shop"
+	var w: Dictionary = META.CUT_NODE_W.duplicate()
+	if col <= 2:
+		w.shop = 0
+		w.upgrade = 0
+		w.shrine = 0
+	if col >= META.CUT_COLS - 3:
+		w.shrine = 0
+	for t in parent_types:
+		if t in ["shop", "upgrade", "shrine"]:
+			w[t] = 0
+	var total := 0
+	for t in w:
+		total += int(w[t])
+	var k := randi() % maxi(1, total)
+	for t in w:
+		k -= int(w[t])
+		if k < 0:
+			return str(t)
+	return "fight"
 
 
 func cut_begin() -> void:
@@ -2187,25 +2689,24 @@ func cut_begin() -> void:
 		return
 	prof.coins -= META.CUT_FEE   # 入場費：不管打到哪裡都不退
 	cut_note = ""
-	var hid: String = str(DB.HEROES.keys().pick_random())
-	prof.cut = {on = true, hero = hid, deck = [], offer = [], boons = {}, pick = [], wins = 0, foe = ""}
+	cut_view = ""
+	prof.cut = cut_blank(str(DB.HEROES.keys().pick_random()))
 	prof.stats.cut_runs = int(prof.stats.cut_runs) + 1
 	cut_fix()
-	save_profile()
 	snd("buy")
-	render_cut()
+	cut_refresh()
 
 
 func cut_take(id: String) -> void:
 	var c: Dictionary = prof.cut
-	if not c.on or not c.offer.has(id) or c.deck.size() >= DB.DECK_SIZE:
+	if not c.on or str(c.phase) != "draft" or not c.offer.has(id) or c.deck.size() >= DB.DECK_SIZE:
 		return
 	c.deck.append(id)
 	c.offer = []
 	cut_fix()
-	save_profile()
-	snd("card_pick")
-	render_cut()
+	if not cut_sim:
+		snd("card_pick")
+	cut_refresh()
 
 
 func cut_boon(id: String) -> void:
@@ -2213,48 +2714,345 @@ func cut_boon(id: String) -> void:
 	if not c.on or not c.pick.has(id):
 		return
 	c.boons[id] = int(c.boons.get(id, 0)) + 1
+	if id == "hp":   # 多一碗：生命上限和現在的生命都 +6
+		c.max_hp = int(c.max_hp) + 6
+		c.hp = int(c.hp) + 6
 	c.pick = []
+	c.why = ""
 	cut_fix()
-	save_profile()
-	snd("buff")
-	render_cut()
+	if not cut_sim:
+		snd("buff")
+	cut_refresh()
+
+
+## 走到第 i 個路口。
+func cut_go(i: int) -> void:
+	var c: Dictionary = prof.cut
+	if not cut_next_nodes().has(i):
+		return
+	c.at = i
+	c.path.append(i)
+	c.floor = int(c.floor) + 1
+	cut_view = ""
+	match str(c.map[i].t):
+		"fight", "boss":
+			c.fight = true
+			c.foe = str(c.boss) if str(c.map[i].t) == "boss" else cut_next_foe()
+			if not cut_sim:
+				save_profile()
+				cut_fight()
+			return
+		"shop":
+			var items: Array = []
+			for id in cut_roll_cards(c.hero, [], META.CUT_SHOP_CARDS):
+				items.append({id = id, price = int(META.CUT_PRICE[DB.rar_of(id)]), sold = false})
+			c.node = {t = "shop", items = items, rm = false, mode = "", buy = -1}
+		"upgrade":
+			c.node = {t = "upgrade", sel = "", kw = ""}
+		"shrine":
+			c.node = {t = "shrine"}
+		_:
+			c.node = {t = "event", ev = cut_pick_event(), done = false, res = "", mode = ""}
+	if not cut_sim:
+		snd("ui_click")
+	cut_refresh()
+
+
+## 這一場打架攤／頭目攤的設定（玩家的生命、對手的優勢、神秘攤給的條件）。
+func cut_fight_opts() -> Dictionary:
+	var c: Dictionary = prof.cut
+	var col := int(c.map[int(c.at)].c) if int(c.at) >= 0 and int(c.at) < c.map.size() else 0
+	var stg: Dictionary = META.cut_foe_stage(int(c.act), col)
+	var nx: Dictionary = c.next
+	return {mode = "cut", boons = c.boons, level = int(stg.level),
+		foe_hp = int(stg.hp) + int(nx.get("foe_hp", 0)), foe_cards = int(stg.cards) + int(nx.get("foe_cards", 0)),
+		foe_coin = int(stg.coin), hero_hp = int(c.hp), hero_max = int(c.max_hp), my_cards = int(nx.get("my_cards", 0))}
 
 
 func cut_fight() -> void:
 	var c: Dictionary = prof.cut
-	if not c.on or c.deck.size() < DB.DECK_SIZE or not c.pick.is_empty():
+	if not c.on or not c.fight:
 		render_cut()
 		return
 	cut_fix()
-	var stg: Dictionary = META.cut_stage(int(c.wins))
-	var foe: String = c.foe
+	var o := cut_fight_opts()
 	leave_room()
-	new_game(str(c.hero), foe, c.deck, ai_deck(foe, c.deck, int(stg.level)), 0, 0, int(stg.level),
-		{mode = "cut", boons = c.boons, foe_hp = int(stg.get("hp", 0)), foe_cards = int(stg.get("cards", 0)), foe_coin = int(stg.get("coin", 0))})
+	new_game(str(c.hero), str(c.foe), c.deck, ai_deck(str(c.foe), c.deck, int(o.level)), 0, 0, int(o.level), o)
 
 
-## 黑白切的一場打完：贏了馬上發獎金、換下一位對手；輸了挑戰結束；平手再打一次。回傳這一場發的金幣。
-func cut_settle(lines: Array) -> int:
+## 黑白切的一場打完了。贏了：生命帶著走、拿零錢；打倒頭目再拿金幣、進下一段。輸了：挑戰結束。平手：這一場再打一次。
+## 回傳這一場發的金幣。
+func cut_after_fight(result: String, hp: int, lines: Array) -> int:
 	var c: Dictionary = prof.cut
-	if G.over == "win":
-		c.wins = int(c.wins) + 1
-		prof.stats.cut_best = maxi(int(prof.stats.cut_best), int(c.wins))
-		c.foe = cut_next_foe()
-		result_note = "連贏 %d 場！+%d 金幣" % [int(c.wins), META.CUT_WIN]
-		lines.append(["下一場對手會更強", GREEN])
-		return META.CUT_WIN
-	if G.over == "lose":
-		var w := int(c.wins)
-		result_note = "黑白切結束：連贏 %d 場" % w
-		cut_end("上次黑白切連贏 %d 場，一共拿到 %s 金幣。" % [w, money(w * META.CUT_WIN)])
+	if not c.on:
 		return 0
-	result_note = "平手，這一場再打一次"
-	return 0
+	if result == "draw":
+		result_note = "平手：這一場再打一次（生命照打之前）"
+		return 0
+	c.fight = false
+	if result != "win":
+		result_note = "黑白切結束：走到第 %d 段" % (int(c.act) + 1)
+		cut_end("上次黑白切走到第 %d 段，一共過了 %d 個路口。" % [int(c.act) + 1, int(c.floor)])
+		return 0
+	c.wins = int(c.wins) + 1
+	var a: Dictionary = META.CUT_ACTS[int(c.act)]
+	var boss: bool = str(c.map[int(c.at)].t) == "boss"
+	c.hp = clampi(hp + META.CUT_WIN_HEAL, 1, int(c.max_hp))
+	var ch := int(a.boss_change if boss else a.change) + int(c.next.get("bonus", 0))
+	c.next = {}
+	c.change = int(c.change) + ch
+	if not boss:
+		result_note = "打贏了！+%d 零錢" % ch
+		lines.append(["生命 %d／%d（打贏回 %d 點）" % [int(c.hp), int(c.max_hp), META.CUT_WIN_HEAL], GREEN])
+		return 0
+	c.act = int(c.act) + 1
+	prof.stats.cut_best = maxi(int(prof.stats.cut_best), int(c.floor))
+	if int(c.act) >= META.CUT_ACTS.size():
+		prof.stats.cut_clears = int(prof.stats.cut_clears) + 1
+		prof.crumbs = int(prof.crumbs) + META.CUT_CLEAR_CRUMBS
+		result_note = "三段夜市全破！+%d 金幣" % META.CUT_ACT_PRIZE
+		lines.append(["黑白切完成！　再加 %d 食物屑屑" % META.CUT_CLEAR_CRUMBS, PICK])
+		cut_end("上次黑白切三段全破！")
+		return META.CUT_ACT_PRIZE
+	c.hp = int(c.max_hp)
+	cut_new_act()
+	c.pick = META.roll_boons(c.boons, c.hero, 2)
+	c.why = "boss"
+	result_note = "打倒頭目！+%d 金幣" % META.CUT_ACT_PRIZE
+	lines.append(["生命回滿，下一段：%s" % META.CUT_ACT_NAMES[int(c.act)], GREEN])
+	return META.CUT_ACT_PRIZE
+
+
+func cut_settle(lines: Array) -> int:
+	return cut_after_fight(str(G.over), int(P(0).hero.hp), lines)
 
 
 func back_to_cut() -> void:
 	show_start()
+	clear(fx)   # 上一場的喊話泡泡、飄字別留在地圖上
 	render_cut()
+
+
+## 離開小吃攤、備料市集、神秘攤，回到地圖。
+func cut_leave() -> void:
+	prof.cut.node = {}
+	cut_refresh()
+
+
+func cut_cancel() -> void:
+	if not prof.cut.node.is_empty():
+		prof.cut.node.mode = ""
+	cut_refresh()
+
+
+func cut_buy(i: int) -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.get("t", "")) != "shop" or i < 0 or i >= nd.items.size():
+		return
+	var it: Dictionary = nd.items[i]
+	if it.sold or int(c.change) < int(it.price) or cut_count(c.deck, it.id) >= DB.limit_of(it.id):
+		return
+	if c.deck.size() >= DB.DECK_SIZE:
+		nd.mode = "swap"
+		nd.buy = i
+		cut_refresh()
+		return
+	c.deck.append(it.id)
+	c.change = int(c.change) - int(it.price)
+	it.sold = true
+	if not cut_sim:
+		snd("buy")
+	cut_refresh()
+
+
+## 牌組滿了：用剛買的卡換掉 out 這張。
+func cut_swap(out: String) -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.get("mode", "")) != "swap" or not c.deck.has(out):
+		return
+	var it: Dictionary = nd.items[int(nd.buy)]
+	if it.sold or int(c.change) < int(it.price):
+		return
+	c.deck.erase(out)
+	c.deck.append(it.id)
+	c.change = int(c.change) - int(it.price)
+	it.sold = true
+	nd.mode = ""
+	if not cut_sim:
+		snd("buy")
+	cut_refresh()
+
+
+func cut_rm_price() -> int:
+	return META.CUT_REMOVE + 20 * int(prof.cut.rms)
+
+
+func cut_remove_start() -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.get("t", "")) != "shop" or nd.rm or int(c.change) < cut_rm_price() or c.deck.size() <= META.CUT_MIN_DECK:
+		return
+	nd.mode = "remove"
+	cut_refresh()
+
+
+## 刪一張卡：小吃攤要付錢，神秘攤「清倉大拍賣」不用。
+func cut_remove(id: String) -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.get("mode", "")) != "remove" or not c.deck.has(id) or c.deck.size() <= META.CUT_MIN_DECK:
+		return
+	if str(nd.t) == "shop":
+		if int(c.change) < cut_rm_price():
+			return
+		c.change = int(c.change) - cut_rm_price()
+		c.rms = int(c.rms) + 1
+		nd.rm = true
+	else:
+		nd.res = str(nd.res) + "\n賣掉了「%s」。" % DB.CARDS[id].name
+	c.deck.erase(id)
+	nd.mode = ""
+	cut_refresh()
+
+
+func cut_up_price() -> int:
+	return META.CUT_UP + 10 * int(prof.cut.ups)
+
+
+## 備料市集：選好要升級哪一張（空字串＝回去重選）。手下的「多一個特性」這時候就先抽好。
+func cut_up_pick(id: String) -> void:
+	var nd: Dictionary = prof.cut.node
+	if str(nd.get("t", "")) != "upgrade":
+		return
+	nd.sel = id
+	var free: Array = DB.free_kw(id) if id != "" else []
+	nd.kw = str(free.pick_random()) if not free.is_empty() else ""
+	cut_refresh()
+
+
+func cut_upgrade(id: String, kind: String) -> void:
+	var c: Dictionary = prof.cut
+	var price := cut_up_price()
+	if int(c.change) < price or not c.deck.has(id) or DB.is_up(id):
+		return
+	var uid := DB.upgrade(id, kind)
+	if uid == "":
+		return
+	c.deck[c.deck.find(id)] = uid
+	c.change = int(c.change) - price
+	c.ups = int(c.ups) + 1
+	if str(c.node.get("t", "")) == "upgrade":
+		c.node.sel = ""
+	if not cut_sim:
+		snd("buff")
+	cut_refresh()
+
+
+func cut_shrine_amount() -> int:
+	return ceili(int(prof.cut.max_hp) * META.CUT_SHRINE_HEAL)
+
+
+func cut_shrine_heal() -> void:
+	var c: Dictionary = prof.cut
+	c.hp = mini(int(c.max_hp), int(c.hp) + cut_shrine_amount())
+	c.node = {}
+	if not cut_sim:
+		snd("buff")
+	cut_refresh()
+
+
+func cut_shrine_boon() -> void:
+	var c: Dictionary = prof.cut
+	var pk: Array = META.roll_boons(c.boons, c.hero, 2)
+	if pk.is_empty():
+		return
+	c.pick = pk
+	c.why = "shrine"
+	c.node = {}
+	cut_refresh()
+
+
+## 神秘攤要出哪個事件：這一趟還沒遇過的先出。
+func cut_pick_event() -> String:
+	var c: Dictionary = prof.cut
+	var ids: Array = []
+	for e in META.CUT_EVENTS:
+		if not c.seen.has(e.id):
+			ids.append(e.id)
+	if ids.is_empty():
+		c.seen = []
+		for e in META.CUT_EVENTS:
+			ids.append(e.id)
+	var id: String = str(ids.pick_random())
+	c.seen.append(id)
+	return id
+
+
+## 神秘攤選了第 k 個選項。
+func cut_event(k: int) -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	if str(nd.get("t", "")) != "event" or nd.done:
+		return
+	var ev: Dictionary = cut_event_def(str(nd.ev))
+	if k < 0 or k >= ev.opts.size():
+		return
+	var fx: Dictionary = ev.opts[k].fx
+	if int(fx.get("cost", 0)) > int(c.change) or (fx.has("remove") and c.deck.size() <= META.CUT_MIN_DECK):
+		return
+	var res: Array = []
+	c.change = int(c.change) - int(fx.get("cost", 0))
+	if fx.has("gamble"):
+		if randf() < float(fx.gamble[0]):
+			c.change = int(c.change) + int(fx.gamble[1])
+			res.append("成功了！拿到 %d 零錢。" % int(fx.gamble[1]))
+		else:
+			res.append("可惜，什麼都沒有……")
+	if int(fx.get("change", 0)) > 0:
+		c.change = int(c.change) + int(fx.change)
+		res.append("拿到 %d 零錢。" % int(fx.change))
+	if int(fx.get("max_hp", 0)) > 0:
+		c.max_hp = int(c.max_hp) + int(fx.max_hp)
+		res.append("生命上限 +%d。" % int(fx.max_hp))
+	if int(fx.get("hp", 0)) > 0:
+		var before := int(c.hp)
+		c.hp = mini(int(c.max_hp), int(c.hp) + int(fx.hp))
+		res.append("回復 %d 點生命。" % (int(c.hp) - before))
+	elif int(fx.get("hp", 0)) < 0:
+		c.hp = maxi(1, int(c.hp) + int(fx.hp))
+		res.append("扣了 %d 點生命。" % -int(fx.hp))
+	if fx.get("full", false):
+		c.hp = int(c.max_hp)
+		res.append("生命回滿了。")
+	if fx.has("next"):
+		for key in fx.next:
+			c.next[key] = int(c.next.get(key, 0)) + int(fx.next[key])
+		res.append("下一場：" + cut_next_text() + "。")
+	if fx.get("up", false):
+		var cands: Array = c.deck.filter(func(id: String) -> bool: return not DB.is_up(id))
+		if not cands.is_empty():
+			var id: String = cands.pick_random()
+			var free: Array = DB.free_kw(id)
+			var kinds: Array = DB.up_kinds(id, str(free.pick_random()) if not free.is_empty() else "")
+			if not kinds.is_empty():
+				var kind: String = kinds.pick_random()
+				c.deck[c.deck.find(id)] = DB.upgrade(id, kind)
+				res.append("「%s」升級了（%s）。" % [DB.CARDS[id].name, DB.up_note(kind)])
+	nd.done = true
+	nd.res = "\n".join(res) if not res.is_empty() else "什麼事都沒發生，你繼續往前走。"
+	if fx.get("remove", false):
+		nd.mode = "remove"
+	if fx.get("boon", false):
+		var pk: Array = META.roll_boons(c.boons, c.hero, 2)
+		if not pk.is_empty():
+			c.pick = pk
+			c.why = "event"
+			c.node = {}
+	if not cut_sim:
+		snd("ui_click")
+	cut_refresh()
 
 
 ## level：0～3；不給就用上次選的。special：套用今天的特別規則（今日特別場）。
@@ -3514,7 +4312,7 @@ func show_start() -> void:
 	if not G.is_empty() and G.over == "" and net_mode == "" and str(G.get("mode", "")) == "cut" and G.phase == "play" and prof.cut.on:
 		# 黑白切打到一半離開：算輸，挑戰結束（已經拿到的獎金不會收回）
 		menu_note = "黑白切中途離開算輸，這次挑戰結束。"
-		cut_end("上次黑白切中途離開，連贏 %d 場。" % int(prof.cut.wins))
+		cut_end("上次黑白切中途離開，走過 %d 個路口。" % int(prof.cut.floor))
 	leave_room()
 	game_id += 1
 	G = {}
@@ -4802,12 +5600,17 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 		P(pi).hero.max_hp = P(pi).hero.hp
 		if rule("rich"):
 			P(pi).max_coins += 2
+	if net_mode == "" and opts.has("hero_max"):   # 黑白切：攤販的生命是一路帶過來的
+		P(0).hero.max_hp = maxi(1, int(opts.hero_max))
+		P(0).hero.hp = clampi(int(opts.get("hero_hp", opts.hero_max)), 1, P(0).hero.max_hp)
 	for pi in 2:
 		var n := 3 if pi == G.first else 4
 		if boss and pi == 1:
 			n += BOSS_CARDS
 		if pi == 1 and net_mode == "":
 			n += int(opts.get("foe_cards", 0))
+		if pi == 0 and net_mode == "":
+			n = maxi(1, n + int(opts.get("my_cards", 0)))
 		n += boon(pi, "card")
 		for i in mini(n, P(pi).deck.size()):
 			P(pi).hand.append(P(pi).deck.pop_back())
@@ -4847,12 +5650,18 @@ func show_mulligan() -> void:
 		var note := "難度：%s　打贏可得 %d 金幣" % [LEVELS[li].name, LEVELS[li].win]
 		if li == LV_BOSS:
 			note += "　（電腦 %d 點生命、多 %d 張起手牌、多一枚銅板）" % [BOSS_HP, BOSS_CARDS]
-		if str(G.get("mode", "")) == "cut":
-			var cstg: Dictionary = META.cut_stage(int(prof.cut.wins))
-			note = "夜市黑白切 第 %d 場　電腦：%s　打贏 +%d 金幣" % [int(prof.cut.wins) + 1, LEVELS[li].name, META.CUT_WIN]
+		if str(G.get("mode", "")) == "cut" and prof.cut.on and int(prof.cut.at) >= 0:
+			var cc: Dictionary = prof.cut
+			var ccol := int(cc.map[int(cc.at)].c)
+			note = "夜市黑白切 第 %d 段 %s　電腦：%s　你的生命 %d／%d" % [int(cc.act) + 1, "頭目攤" if ccol >= META.CUT_COLS else "第 %d 個路口" % (ccol + 1),
+				LEVELS[li].name, P(0).hero.hp, P(0).hero.max_hp]
+			var cstg: Dictionary = META.cut_foe_stage(int(cc.act), ccol)
 			var cedge: Array = tour_edge_text(cstg)
+			var cnt: String = cut_next_text()
 			if not cedge.is_empty():
 				note += "　（對手 %s）" % "、".join(cedge)
+			if cnt != "":
+				note += "　" + cnt
 		if str(G.get("mode", "")) == "tour":
 			var stg: Dictionary = META.TOUR_STAGES[clampi(int(prof.tour.stage), 0, META.TOUR_STAGES.size() - 1)]
 			note = "夜市巡迴 %s　電腦：%s　過關累積 %s 金幣" % [stg.name, LEVELS[li].name, money(int(stg.pot))]
@@ -5031,6 +5840,8 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	var body_style := sb(PAPER, INK, roundi(3 * k), roundi(12 * k), Color(0, 0, 0, 0.45), 6)
 	if glow.a > 0.0:
 		body_style = sb(PAPER, INK, roundi(3 * k), roundi(12 * k), glow, 14)
+	elif d.has("up"):   # 黑白切升級過的卡：金色外框
+		body_style = sb(Color("fff6d8"), Color("d9a520"), roundi(4 * k), roundi(12 * k), Color(GOLD, 0.55), 10)
 	panel(c, Rect2(Vector2.ZERO, CARD_SIZE * k), body_style)
 	var cls_col := Color(DB.CLS_COLOR[d.get("cls", "neutral")])
 	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col.lerp(Color("fff1b8"), 0.45) if fancy else cls_col,
@@ -7462,7 +8273,7 @@ func show_game_over() -> void:
 		mk_button(over_layer, Rect2(W / 2 - 250, by, 240, 64), next, 24, back_to_tour)
 		style_button(mk_button(over_layer, Rect2(W / 2 + 10, by, 240, 64), "回主選單", 24, show_start), Color("c9c2dd"))
 	elif net_mode == "" and str(G.get("mode", "")) == "cut":
-		mk_button(over_layer, Rect2(W / 2 - 250, by, 240, 64), "下一場" if prof.cut.on else "看黑白切成績", 24, back_to_cut)
+		mk_button(over_layer, Rect2(W / 2 - 250, by, 240, 64), "回到地圖" if prof.cut.on else "看黑白切成績", 24, back_to_cut)
 		style_button(mk_button(over_layer, Rect2(W / 2 + 10, by, 240, 64), "回主選單", 24, show_start), Color("c9c2dd"))
 	elif net_mode == "":
 		mk_button(over_layer, Rect2(W / 2 - 250, by, 240, 64), "再來一局", 24, start_solo.bind(-1, str(G.get("mode", "")) == "special"))
@@ -8112,9 +8923,9 @@ func dev_mode() -> void:
 			await dev_simtour(int(tp[0]), int(tp[1]) if tp.size() > 1 else 2, tp[2] if tp.size() > 2 else "")
 			get_tree().quit()
 			return
-		if a.begins_with("--simcut="):   # 趟數[:玩家那邊的腦袋[:換掉前十場設定的 json 檔]]
-			var cp: PackedStringArray = a.get_slice("=", 1).split(":", true, 2)
-			await dev_simcut(int(cp[0]), int(cp[1]) if cp.size() > 1 else 2, cp[2] if cp.size() > 2 else "")
+		if a.begins_with("--simcut="):   # 趟數[:玩家那邊的腦袋]
+			var cp: PackedStringArray = a.get_slice("=", 1).split(":")
+			await dev_simcut(int(cp[0]), int(cp[1]) if cp.size() > 1 else 2)
 			get_tree().quit()
 			return
 		if a.begins_with("--simhero="):
@@ -8290,89 +9101,186 @@ func dev_simtour(count: int, lv: int = 2, file: String = "") -> void:
 	print("SIMTOUR OK：%d 趟，腦袋 %d，全過 %d 趟＝%.1f%%" % [count, lv, ended[n], 100.0 * ended[n] / maxi(1, count)])
 
 
-## 量夜市黑白切的難度：照規則選牌（稀有度高的優先、費用曲線補一下）、隨機挑加持，一場接一場打到輸為止（最多 30 場）。
-## 印出平均連勝、各場的過關率、回本（贏 5 場以上）的比例。例：--simcut=300:2
-func dev_simcut(count: int, lv: int = 2, file: String = "") -> void:
+## 量夜市黑白切的難度：照規則選牌（稀有度高的優先、低費卡補一下）、挑加持，然後走地圖：
+## 生命少就去廟口、有錢就去買卡升級，一路打到輸或三段全破。印出每一段的過關率、平均走幾個路口。例：--simcut=150:2
+func dev_simcut(count: int, lv: int = 2) -> void:
 	sim = true
 	fast_sim = true
 	speed = 0.0
 	dev_brain = lv
-	var stages: Array = META.CUT_STAGES
-	if file != "":   # 試別的數值：檔案裡是一個陣列，每一場 {level, hp, cards, coin}
-		stages = JSON.parse_string(FileAccess.get_file_as_string(file))
-	var cap := 30
-	var fights: Array = []
-	var wins: Array = []
-	for i in cap:
-		fights.append(0)
-		wins.append(0)
-	var ended: Array = []
-	for i in cap + 1:
-		ended.append(0)
-	var total := 0
-	var top_w := 0
+	cut_sim = true
+	var keep: Dictionary = prof.duplicate(true)
+	var cleared: Array = [0, 0, 0]
+	var floors := 0
+	var wins := 0
+	var boss_hp: Array = [0, 0, 0]
+	var boss_n: Array = [0, 0, 0]
+	var died_in: Array = [0, 0, 0]
 	var ids: Array = DB.HEROES.keys()
 	for run in count:
-		var hid: String = str(ids[run % ids.size()])
-		var deck: Array = []
-		while deck.size() < DB.DECK_SIZE:
-			var offer: Array = cut_offer(hid, deck)
-			var best: String = offer[0]
+		prof.cut = cut_blank(str(ids[run % ids.size()]))
+		cut_fix()
+		while prof.cut.on and str(prof.cut.phase) == "draft":
+			var c0: Dictionary = prof.cut
+			var cheap: int = c0.deck.filter(func(id: String) -> bool: return int(DB.CARDS[id].cost) <= 3).size()
+			var best: String = c0.offer[0]
 			var best_s := -99.0
-			var cheap := deck.filter(func(id: String) -> bool: return int(DB.CARDS[id].cost) <= 3).size()
-			for id in offer:
+			for id in c0.offer:
 				var sc: float = DB.rar_of(id) + randf() * 1.2 + (0.8 if int(DB.CARDS[id].cost) <= 3 and cheap < 14 else 0.0)
 				if sc > best_s:
 					best_s = sc
 					best = id
-			deck.append(best)
-		var boons := {}
-		for k in META.CUT_BOONS:
-			var pk: Array = META.roll_boons(boons, hid, 2)
-			if not pk.is_empty():
-				var b: String = str(pk.pick_random())
-				boons[b] = int(boons.get(b, 0)) + 1
-		var w := 0
-		var last_foe := ""
-		var tries := 0
-		while w < cap and tries < cap * 3:
-			tries += 1
-			var stg: Dictionary = stages[w] if w < stages.size() else META.cut_stage(w)
-			var pool: Array = other_heroes(hid).filter(func(h: String) -> bool: return h != last_foe)
-			var foe: String = str(pool.pick_random())
-			last_foe = foe
-			new_game(hid, foe, deck, ai_deck(foe, deck, int(stg.level)), 0, 0, int(stg.level),
-				{boons = boons, foe_hp = int(stg.get("hp", 0)), foe_cards = int(stg.get("cards", 0)), foe_coin = int(stg.get("coin", 0))})
-			for c in P(0).hand:
-				if DB.CARDS[c.id].cost >= 5:
-					mull_set[c.uid] = true
-			await begin_play()
-			var guard := 0
-			while G.over == "" and guard < 200:
-				guard += 1
-				await dev_auto_round()
-				if guard % 5 == 0:
-					await get_tree().process_frame
-			await get_tree().process_frame
-			if G.over == "draw" or G.over == "":
+			cut_take(best)
+		var guard := 0
+		var acts := 0
+		while prof.cut.on and guard < 400:
+			guard += 1
+			var c: Dictionary = prof.cut
+			if not c.pick.is_empty():
+				cut_boon(str(c.pick.pick_random()))
 				continue
-			fights[w] += 1
-			if G.over != "win":
+			if not c.node.is_empty():
+				acts += 1
+				if acts > 6:
+					c.node = {}
+					continue
+				dev_simcut_node()
+				continue
+			acts = 0
+			if c.fight:
+				var col := int(c.map[int(c.at)].c)
+				if col >= META.CUT_COLS:
+					boss_hp[int(c.act)] += int(c.hp)
+					boss_n[int(c.act)] += 1
+				var o := cut_fight_opts()
+				new_game(str(c.hero), str(c.foe), c.deck, ai_deck(str(c.foe), c.deck, int(o.level)), 0, 0, int(o.level), o)
+				for cc in P(0).hand:
+					if DB.CARDS[cc.id].cost >= 5:
+						mull_set[cc.uid] = true
+				await begin_play()
+				var g := 0
+				while G.over == "" and g < 200:
+					g += 1
+					await dev_auto_round()
+					if g % 5 == 0:
+						await get_tree().process_frame
+				await get_tree().process_frame
+				if G.over == "":   # 打太久了：當作平手，重打
+					continue
+				if G.over == "win":
+					wins += 1
+				continue
+			var nx: Array = cut_next_nodes()
+			if nx.is_empty():
 				break
-			wins[w] += 1
-			w += 1
-		ended[w] += 1
-		total += w
-		top_w = maxi(top_w, w)
-	var reach := count
-	for i in 12:
-		print("第 %d 場：過關 %d/%d＝%.0f%%　打到這一場 %.0f%%" % [i + 1, wins[i], fights[i], 100.0 * wins[i] / maxi(1, fights[i]), 100.0 * reach / maxi(1, count)])
-		reach -= int(ended[i])
-	var paid := 0
-	for i in range(META.CUT_FEE / META.CUT_WIN, cap + 1):
-		paid += int(ended[i])
-	print("SIMCUT OK：%d 趟，腦袋 %d，平均連贏 %.2f 場，回本（贏 %d 場以上）%.0f%%，最多 %d 場" % [count, lv, float(total) / maxi(1, count),
-		META.CUT_FEE / META.CUT_WIN, 100.0 * paid / maxi(1, count), top_w])
+			cut_go(dev_simcut_route(nx))
+		var c1: Dictionary = prof.cut
+		var done := int(c1.act) if c1.on else int(c1.act)
+		for a in mini(done, 3):
+			cleared[a] += 1
+		if done < 3:
+			died_in[done] += 1
+		floors += int(c1.floor)
+	prof = keep
+	cut_sim = false
+	var line := "SIMCUT OK：%d 趟，腦袋 %d　過完第一段 %.0f%%、第二段 %.0f%%、三段全破 %.0f%%　平均走 %.1f 個路口、打贏 %.1f 場" % [count, lv,
+		100.0 * cleared[0] / count, 100.0 * cleared[1] / count, 100.0 * cleared[2] / count, float(floors) / count, float(wins) / count]
+	print(line)
+	for a in 3:
+		print("　第 %d 段：倒在這一段 %.0f%%，走到頭目時平均生命 %.1f（%d 次）" % [a + 1, 100.0 * died_in[a] / count,
+			float(boss_hp[a]) / maxi(1, boss_n[a]), boss_n[a]])
+
+
+## 模擬時怎麼選路：生命少就找廟口，零錢夠就去買卡、升級。
+func dev_simcut_route(nx: Array) -> int:
+	var c: Dictionary = prof.cut
+	var r := float(c.hp) / maxf(1.0, float(c.max_hp))
+	var best: int = nx[0]
+	var best_s := -1.0
+	for i in nx:
+		var t := str(c.map[i].t)
+		var sc := randf()
+		match t:
+			"shrine":
+				sc += 5.0 if r < 0.6 else 1.0
+			"shop":
+				sc += 3.0 if int(c.change) >= 60 else 0.5
+			"upgrade":
+				sc += 3.0 if int(c.change) >= cut_up_price() else 0.5
+			"event":
+				sc += 2.0
+			"fight":
+				sc += 2.0 if r > 0.5 else 1.0
+			_:
+				sc += 10.0
+		if sc > best_s:
+			best_s = sc
+			best = int(i)
+	return best
+
+
+## 模擬時在小吃攤、備料市集、廟口、神秘攤怎麼做。
+func dev_simcut_node() -> void:
+	var c: Dictionary = prof.cut
+	var nd: Dictionary = c.node
+	var worst := func() -> String:
+		var w: String = c.deck[0]
+		for id in c.deck:
+			if DB.rar_of(id) < DB.rar_of(w) or (DB.rar_of(id) == DB.rar_of(w) and not DB.is_up(id) and DB.is_up(w)):
+				w = id
+		return w
+	match str(nd.t):
+		"shop":
+			if str(nd.mode) == "swap":
+				cut_swap(worst.call())
+				return
+			if str(nd.mode) == "remove":
+				cut_remove(worst.call())
+				return
+			var pick := -1
+			for i in nd.items.size():
+				var it: Dictionary = nd.items[i]
+				if not it.sold and DB.rar_of(it.id) >= 1 and int(c.change) >= int(it.price) and cut_count(c.deck, it.id) < DB.limit_of(it.id):
+					if pick < 0 or DB.rar_of(it.id) > DB.rar_of(nd.items[pick].id):
+						pick = i
+			if pick >= 0:
+				cut_buy(pick)
+			elif not nd.rm and int(c.change) >= cut_rm_price() and c.deck.size() > META.CUT_MIN_DECK:
+				cut_remove_start()
+			else:
+				cut_leave()
+		"upgrade":
+			if str(nd.sel) != "":
+				var kinds: Array = DB.up_kinds(str(nd.sel), str(nd.kw))
+				cut_upgrade(str(nd.sel), "more" if kinds.has("more") else str(kinds[0]))
+				return
+			var best := ""
+			for id in c.deck:
+				if not DB.is_up(id) and (best == "" or DB.rar_of(id) > DB.rar_of(best)):
+					best = id
+			if best == "" or int(c.change) < cut_up_price():
+				cut_leave()
+			else:
+				cut_up_pick(best)
+		"shrine":
+			if float(c.hp) / float(c.max_hp) < 0.7 or META.roll_boons(c.boons, c.hero, 2).is_empty():
+				cut_shrine_heal()
+			else:
+				cut_shrine_boon()
+		_:
+			if nd.done:
+				if str(nd.mode) == "remove":
+					cut_remove(worst.call())
+				else:
+					cut_leave()
+				return
+			var ev: Dictionary = cut_event_def(str(nd.ev))
+			var k: int = ev.opts.size() - 1
+			var fx0: Dictionary = ev.opts[0].fx
+			if int(fx0.get("cost", 0)) <= int(c.change) and not (int(fx0.get("hp", 0)) < 0 and int(c.hp) <= 12) \
+					and not (fx0.has("remove") and c.deck.size() <= META.CUT_MIN_DECK):
+				k = 0
+			cut_event(k)
 
 
 ## 量攤販之間的平衡：每一組攤販互打 count 場（兩邊用同一級的腦袋、同一種牌組），印出每位攤販的勝率。
@@ -8454,7 +9362,7 @@ func dev_dumpdb(path: String) -> void:
 	var cards: Array = []
 	for id in DB.CARDS:
 		var d: Dictionary = DB.CARDS[id]
-		if d.has("custom"):
+		if d.has("custom") or d.has("up"):
 			continue
 		cards.append({id = str(id), name = d.name, type = d.type, cost = d.cost, atk = d.get("atk", 0), hp = d.get("hp", 0),
 			cls = d.get("cls", "neutral"), rar = d.get("rar", -1), kw = d.get("kw", []), text = d.get("text", "")})
@@ -10233,6 +11141,30 @@ func dev_uitest() -> void:
 	show_start()
 
 
+## 測試用：地圖長得對不對（第一排打架、頭目前一排廟口、每一步都往右一排、沒有死路、路不交叉）。
+func dev_cut_map_ok(m: Array) -> bool:
+	if m.is_empty() or str(m[-1].t) != "boss":
+		return false
+	var edges := {}
+	for i in m.size():
+		var n: Dictionary = m[i]
+		var col := int(n.c)
+		if str(n.t) == "boss":
+			continue
+		if n.nx.is_empty() or (col == 0 and str(n.t) != "fight") or (col == META.CUT_COLS - 1 and str(n.t) != "shrine"):
+			return false
+		for j in n.nx:
+			if int(m[j].c) != col + 1:
+				return false
+			edges["%d:%d>%d" % [col, int(n.l), int(m[j].l)]] = true
+	for k in edges:
+		var parts: PackedStringArray = k.split(":")
+		var lr: PackedStringArray = parts[1].split(">")
+		if int(lr[0]) != int(lr[1]) and edges.has("%s:%s>%s" % [parts[0], lr[1], lr[0]]):
+			return false   # 兩條路交叉
+	return true
+
+
 ## 一般對戰／特殊模式對戰的入口、夜市黑白切、攤販專屬加持。
 func dev_uitest_cut() -> void:
 	var o: Vector2 = stage.global_position
@@ -10304,38 +11236,200 @@ func dev_uitest_cut() -> void:
 	dev_check("點一個加持就拿到，再出下一組", int(c.boons.get(b0, 0)) == 1 and c.pick.size() == 2)
 	cut_boon(c.pick[0])
 	cut_boon(c.pick[0])
-	dev_check("挑滿三個加持就可以開打，對手不是自己", cut_boon_n() == META.CUT_BOONS and c.pick.is_empty() and DB.HEROES.has(str(c.foe))
-		and str(c.foe) != hid)
-	await shot(OS.get_user_data_dir() + "/uitest_cut_fight.png")
+	dev_check("挑滿三個加持就走進夜市地圖：第一排都是打架攤、頭目前一排都是廟口、路不會交叉", cut_boon_n() == META.CUT_BOONS and c.pick.is_empty()
+		and str(c.phase) == "map" and dev_cut_map_ok(c.map) and DB.HEROES.has(str(c.boss)) and str(c.boss) != hid and int(c.hp) == int(c.max_hp))
+	var shape_ok := true
+	for k in 30:
+		if not dev_cut_map_ok(cut_make_map()):
+			shape_ok = false
+	dev_check("隨機產生 30 張地圖，每一張都走得到頭目", shape_ok)
+	render_cut()
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_cut_map.png")
+	var start: Array = cut_next_nodes()
+	dev_check("一開始可以選第一排的任何一個路口", not start.is_empty() and start.all(func(i: int) -> bool: return int(c.map[i].c) == 0))
+	c.hp = 25
 	var saved: Dictionary = c.duplicate(true)
 	prof.cut = {on = false}
 	load_cut(saved)
-	dev_check("黑白切的進度存檔讀回來還在", prof.cut.on and prof.cut.deck == saved.deck and prof.cut.boons == saved.boons and prof.cut.foe == saved.foe)
+	dev_check("黑白切的進度存檔讀回來還在（地圖、生命、牌組、加持）", prof.cut.on and prof.cut.deck == saved.deck and prof.cut.boons == saved.boons
+		and prof.cut.map == saved.map and int(prof.cut.hp) == 25 and str(prof.cut.boss) == str(saved.boss))
 	c = prof.cut
-	var foe0: String = c.foe
-	await dev_click(o + Vector2(620, 575))
-	dev_check("挑戰第一場：用挑好的牌組和加持開打", not G.is_empty() and str(G.mode) == "cut" and str(P(0).hero_id) == hid
-		and str(P(1).hero_id) == foe0 and P(0).deck.size() + P(0).hand.size() <= DB.DECK_SIZE + 4 and P(0).boons == c.boons)
-	var c0: int = int(prof.coins)
-	P(1).hero.hp = 0
-	check_over()
-	dev_check("贏一場：馬上拿 100 金幣，換下一位對手", int(c.wins) == 1 and prof.coins >= c0 + META.CUT_WIN and c.on and str(c.foe) != foe0
-		and int(prof.stats.cut_best) >= 1)
-	back_to_cut()
+	render_cut()
 	await frames(2)
-	dev_check("贏了回到黑白切畫面準備下一場", screen == "cut")
-	dev_check("對手一場比一場強", int(META.cut_stage(12).hp) > int(META.cut_stage(9).hp) and int(META.cut_stage(4).level) > int(META.cut_stage(0).level))
-	cut_fight()
+	var n0: int = start[0]
+	await dev_click(o + cut_node_pos(n0))
+	dev_check("點路口就開打：攤販的生命是地圖上帶進來的", not G.is_empty() and str(G.mode) == "cut" and P(0).hero.hp == 25
+		and P(0).hero.max_hp == int(c.max_hp) and c.fight and str(P(1).hero_id) == str(c.foe) and str(c.foe) != hid and P(0).boons == c.boons)
 	G.first = 0
 	confirm_mulligan()
 	await dev_wait_idle()
-	c0 = prof.coins
+	var ch0 := int(c.change)
+	var coins0: int = int(prof.coins)
+	P(0).hero.hp = 12
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打贏一般的打架攤：生命帶著走（再回 4 點）、拿零錢、不發金幣", not c.fight and int(c.hp) == 12 + META.CUT_WIN_HEAL
+		and int(c.change) == ch0 + int(META.CUT_ACTS[0].change) and c.on and int(prof.coins) - coins0 < META.CUT_ACT_PRIZE)
+	back_to_cut()
+	await frames(2)
+	dev_check("打完回到地圖，可以往下一排走", screen == "cut" and cut_next_nodes() == c.map[n0].nx)
+	# 小吃攤
+	var nxt: int = cut_next_nodes()[0]
+	c.map[nxt].t = "shop"
+	c.change = 500
+	cut_go(nxt)
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_cut_shop.png")
+	dev_check("小吃攤擺 5 張卡", screen == "cut" and str(c.node.t) == "shop" and c.node.items.size() == META.CUT_SHOP_CARDS)
+	var bi := -1
+	for i in c.node.items.size():
+		if cut_count(c.deck, c.node.items[i].id) < DB.limit_of(c.node.items[i].id):
+			bi = i
+			break
+	if bi < 0:   # 五張剛好都放滿了（很少見）：換一張牌組裡沒有的上去
+		for id in DB.pool():
+			if DB.usable(id, hid) and cut_count(c.deck, id) == 0:
+				c.node.items[0] = {id = id, price = 30, sold = false}
+				bi = 0
+				break
+	var it: Dictionary = c.node.items[bi]
+	var ch1 := int(c.change)
+	cut_buy(bi)
+	dev_check("牌組滿 30 張時買卡，要先選一張換掉", str(c.node.mode) == "swap" and c.deck.size() == DB.DECK_SIZE and int(c.change) == ch1)
+	render_cut()
+	await frames(1)
+	var out_id: String = ""
+	for id in c.deck:
+		if DB.base_of(id) != it.id:
+			out_id = id
+			break
+	cut_swap(out_id)
+	dev_check("換好了：還是 30 張、扣零錢、那張卡標成已經買了", c.deck.size() == DB.DECK_SIZE and c.deck.has(it.id) and int(c.change) == ch1 - int(it.price) and it.sold)
+	cut_remove_start()
+	var ch2 := int(c.change)
+	cut_remove(str(c.deck[1]))
+	dev_check("刪一張卡：牌組 29 張、扣 40 零錢、這一攤不能再刪", c.deck.size() == DB.DECK_SIZE - 1 and int(c.change) == ch2 - META.CUT_REMOVE and c.node.rm)
+	cut_leave()
+	dev_check("離開小吃攤回到地圖", c.node.is_empty() and not cut_next_nodes().is_empty())
+	# 備料市集
+	var mid := ""
+	for id in c.deck:
+		if DB.CARDS[id].type == "minion" and not DB.is_up(id) and int(DB.CARDS[id].cost) > 0 and not DB.free_kw(id).is_empty():
+			mid = id
+			break
+	nxt = cut_next_nodes()[0]
+	c.map[nxt].t = "upgrade"
+	cut_go(nxt)
+	var sig0 := DB.signature()
+	cut_up_pick(mid)
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_cut_upgrade.png")
+	var kinds: Array = DB.up_kinds(mid, str(c.node.kw))
+	dev_check("備料市集：手下升級有三種可以選（便宜、加量、多一個特性）", kinds.size() == 3 and kinds.has("cost") and kinds.has("more")
+		and str(kinds[2]).begins_with("kw_"))
+	var ch3 := int(c.change)
+	cut_upgrade(mid, "more")
+	var uid := mid + "~more"
+	dev_check("升級成加量版：+1/+1、名字多一個＋、扣零錢", c.deck.has(uid) and int(DB.CARDS[uid].atk) == int(DB.CARDS[mid].atk) + 1
+		and int(DB.CARDS[uid].hp) == int(DB.CARDS[mid].hp) + 1 and str(DB.CARDS[uid].name).ends_with("＋") and int(c.change) == ch3 - META.CUT_UP)
+	dev_check("升級過的卡不會跑進卡包和圖鑑，連線用的卡牌指紋也不變", not DB.pool().has(uid) and DB.signature() == sig0)
+	dev_check("升級過的卡用原本那張的圖", art_tex(uid) == art_tex(mid) and art_tex(mid) != null)
+	var cheap: String = DB.upgrade(mid, "cost")
+	var kwid: String = DB.upgrade(mid, str(kinds[2]))
+	dev_check("便宜一點：費用 −1；多一個特性：卡上多一個特性", int(DB.CARDS[cheap].cost) == int(DB.CARDS[mid].cost) - 1
+		and DB.CARDS[kwid].kw.has(str(kinds[2]).substr(3)))
+	var t1: Array = DB._bump_text("造成 2 點傷害，再抽一張牌。", 2, 3, 0)
+	var t2: Array = DB._bump_text(t1[0], 1, 2, t1[1])
+	dev_check("法術加量：說明裡的數字跟著改（國字也會改）", str(t2[0]) == "造成 3 點傷害，再抽 2 張牌。")
+	cut_leave()
+	# 廟口
+	nxt = cut_next_nodes()[0]
+	c.map[nxt].t = "shrine"
+	cut_go(nxt)
+	c.hp = 10
+	render_cut()
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_cut_shrine.png")
+	cut_shrine_heal()
+	dev_check("廟口求平安：回生命上限的三成半", int(c.hp) == mini(int(c.max_hp), 10 + ceili(int(c.max_hp) * META.CUT_SHRINE_HEAL)) and c.node.is_empty())
+	# 神秘攤：算命仙
+	nxt = cut_next_nodes()[0]
+	c.map[nxt].t = "event"
+	cut_go(nxt)
+	c.node.ev = "fortune"
+	render_cut()
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_cut_event.png")
+	cut_event(0)
+	dev_check("算命仙：下一場對手少 10 點生命、你起手少一張", int(c.next.foe_hp) == -10 and int(c.next.my_cards) == -1 and c.node.done)
+	cut_leave()
+	c.boons = {}
+	nxt = cut_next_nodes()[0]
+	c.map[nxt].t = "fight"
+	cut_go(nxt)
+	var stg: Dictionary = META.cut_foe_stage(0, int(c.map[nxt].c))
+	dev_check("下一場套用算命的結果", P(1).hero.hp == 30 + int(stg.hp) - 10 and P(0).hand.size() == (3 if G.first == 0 else 4) - 1)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打完這一場，算命的效果就用掉了", c.next.is_empty() and not c.fight)
+	back_to_cut()
+	# 頭目攤
+	var last_col := -1
+	for i in c.map.size():
+		if int(c.map[i].c) == META.CUT_COLS - 1:
+			last_col = i
+			break
+	c.at = last_col
+	c.path.append(last_col)
+	var boss_i: int = c.map.size() - 1
+	cut_go(boss_i)
+	dev_check("頭目攤：對手是這一段的頭目", str(P(1).hero_id) == str(c.boss) and c.fight and str(c.map[boss_i].t) == "boss")
+	var coin1: int = int(prof.coins)
+	P(0).hero.hp = 5
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打倒頭目：+500 金幣、生命回滿、換新地圖進下一段、挑一個加持", int(c.act) == 1 and int(prof.coins) >= coin1 + META.CUT_ACT_PRIZE
+		and int(c.hp) == int(c.max_hp) and c.pick.size() == 2 and str(c.why) == "boss" and int(c.at) == -1 and c.path.is_empty())
+	back_to_cut()
+	await frames(2)
+	cut_boon(str(c.pick[0]))
+	# 第三段的頭目：全破
+	c.act = 2
+	for i in c.map.size():
+		if int(c.map[i].c) == META.CUT_COLS - 1:
+			c.at = i
+			break
+	cut_go(c.map.size() - 1)
+	dev_check("第三段的頭目是夜市霸主（最難的電腦）", game_level() == LV_BOSS)
+	var cr0 := int(prof.crumbs)
+	var cl0 := int(prof.stats.cut_clears)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("三段全破：+500 金幣和 60 屑屑，挑戰結束", not prof.cut.on and int(prof.stats.cut_clears) == cl0 + 1
+		and int(prof.crumbs) >= cr0 + META.CUT_CLEAR_CRUMBS)
+	back_to_cut()
+	# 輸了
+	prof.coins = 1000
+	cut_begin()
+	while prof.cut.on and str(prof.cut.phase) == "draft":
+		cut_take(str(prof.cut.offer[0]))
+	while not prof.cut.pick.is_empty():
+		cut_boon(str(prof.cut.pick[0]))
+	c = prof.cut
+	var n1: int = cut_next_nodes()[0]
+	cut_go(n1)
+	G.first = 0
+	confirm_mulligan()
+	await dev_wait_idle()
 	P(0).hero.hp = 0
 	check_over()
-	dev_check("輸一場：挑戰結束，已經拿到的獎金不收回", not prof.cut.on and prof.coins >= c0 and int(prof.stats.cut_best) >= 1)
+	dev_check("輸了一場：挑戰結束，記下最遠走到第幾個路口", not prof.cut.on and int(prof.stats.cut_best) >= 1)
 	back_to_cut()
 	await frames(2)
 	dev_check("結束後回到黑白切的說明畫面，顯示上次的成績", screen == "cut" and cut_note != "")
+	new_game("chicken", "boba", [], [], 0, 0, 1, {})
+	dev_check("升級過的卡在對戰裡也是加量版", mk_minion(uid, 0).atk == int(DB.CARDS[mid].atk) + 1 and mk_minion(uid, 0).hp == int(DB.CARDS[mid].hp) + 1)
 	# 攤販專屬加持
 	new_game("chicken", "boba", [], [], 0, 0, 1, {boons = {ck_oil = 1, ck_spell = 1}})
 	dev_check("大火快炸：彈油變成 2 點傷害；老油條：法術傷害 +1", int(power_of(0).eff.n) == 2 and power_of(0).text.contains("2")
