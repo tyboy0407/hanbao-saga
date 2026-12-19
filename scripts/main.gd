@@ -239,7 +239,7 @@ const CLERK_HELLO := [
 ]
 const CLERK_TIPS := [
 	"小撇步：同一種稀有度裡，還沒收滿的卡會先出現喔！",
-	"重複的卡會自動換成金幣和食物屑屑，屑屑可以去兌換所換會動的卡面！",
+	"重複的卡會自動換成金幣和食物屑屑，屑屑可以去兌換所換會動的卡面，也能直接換還沒有的卡！",
 	"每一包至少有一張稀有以上，不會整包都是普通卡的！",
 	"想知道還缺哪些卡？櫃台上的「卡片圖鑑」翻一翻就知道～",
 	"我的嘴巴大，消息也靈通：我最喜歡看大家撕開卡包的那一瞬間了！",
@@ -280,7 +280,7 @@ const TUT_TOUR := [
 	["menu", Rect2(932, 164, 302, 196), "每日任務",
 		"按「每日任務」會跳出今天的三個任務，做完回來按「領取」拿金幣和食物屑屑；不喜歡的任務每天可以換一個。有獎勵可以領的時候，按鈕右上角會有紅色的數字。\n下面的「夜市紀錄」看戰績和成就。「夜市服務處」右邊的小齒輪是設定，可以調音量和對戰速度。"],
 	["menu", Rect2(900, 10, 368, 58), "金幣和食物屑屑",
-		"金幣：對戰、任務、每日簽到都會給，用來抽卡包和連線押注。\n食物屑屑：抽到重複的卡時會拿到，可以換會動的卡面和頭像。"],
+		"金幣：對戰、任務、每日簽到都會給，用來抽卡包和連線押注。\n食物屑屑：抽到重複的卡時會拿到，可以換還沒有的卡、會動的卡面和頭像。"],
 	["prep", Rect2(14, 100, 1252, 350), "選擇攤販",
 		"六位攤販打法都不一樣：有的靠法術燒、有的鋪滿場、有的拖到後期。卡片上寫著他的打法和攤販能力。\n點一張攤販卡，就換他出戰。"],
 	["prep", Rect2(14, 448, 1252, 98), "每位攤販一副牌組",
@@ -296,7 +296,7 @@ const TUT_TOUR := [
 	["shop", Rect2(450, 374, 808, 248), "稀有度、機率和抽卡",
 		"這裡是選到那一包的介紹，還有五種稀有度的抽中機率和你收了幾種。越稀有越難抽到。\n同一種稀有度裡，還沒收滿的卡會先出現；全部收滿才會抽到重複的，重複的自動換成金幣和食物屑屑。\n連續好幾包沒出傳說會有保底。完整的說明按「抽卡規則」。"],
 	["shop", Rect2(16, 66, 432, 558), "服務處的大嘴鳥",
-		"大嘴鳥會跟你說現在的狀況：金幣夠不夠、快不快到保底、選到的那一包還差幾種。點點牠，牠會跟你說小撇步。\n櫃台上的「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換會動的卡面和攤販頭像。"],
+		"大嘴鳥會跟你說現在的狀況：金幣夠不夠、快不快到保底、選到的那一包還差幾種。點點牠，牠會跟你說小撇步。\n櫃台上的「卡片圖鑑」可以看每一張卡；「屑屑兌換所」用食物屑屑換還沒有的卡、會動的卡面和攤販頭像。"],
 	["solo", Rect2(58, 118, 1164, 342), "電腦對戰：四種難度",
 		"先從「簡單」開始熟悉。打贏拿金幣，輸了也有安慰獎；連勝的話獎金還會加成。\n最右邊的難度要先打贏一次「困難」才會開放。"],
 	["solo", Rect2(58, 464, 1164, 116), "今日特別場",
@@ -332,6 +332,7 @@ var tut_layer: Control            # 新手教學的暗幕和說明框，蓋在�
 var tut: Dictionary = {}          # 正在進行的教學：{steps, i 第幾步, kind tour|battle, scr 目前畫的畫面, box 說明框的位置}
 var tut_match := false            # 這一局是教學的練習賽
 var tut_auto := false             # 第一次玩要不要自動開始教學（帶測試參數啟動時不要）
+var crumb_need := false           # 屑屑兌換所只看還沒有的卡
 var crumb_tab := "heroes"         # 屑屑兌換所正在看哪一頁
 var fancy_arm: Dictionary = {}    # 兌換卡面要點兩下：第一下記在這裡
 var result_lines: Array = []      # 結算畫面的獎勵明細：[[文字, 顏色], ...]
@@ -1499,7 +1500,7 @@ func render_menu() -> void:
 		["一般對戰", "電腦對戰（四種難度＋今日特別場）、連線對戰", COIN, render_normal],
 		["特殊模式對戰", special_mode_sub, TOUR_C, render_special],
 		["夜市備攤", "選擇出戰攤販，編排 %d 張牌組" % DB.DECK_SIZE, Color("9be38a"), render_prep],
-		["夜市服務處", "抽卡包、看圖鑑、用食物屑屑兌換動態卡面", Color("ffb3d1"), render_shop],
+		["夜市服務處", "抽卡包、看圖鑑、用食物屑屑換卡和動態卡面", Color("ffb3d1"), render_shop],
 	]
 	for i in items.size():
 		var it: Array = items[i]
@@ -1955,7 +1956,7 @@ func render_special() -> void:
 	if c.on:
 		cut_foot = "挑戰中：第 %d 段，生命 %d／%d" % [int(c.act) + 1, int(c.hp), int(c.max_hp)]
 	mode_tile(Rect2(455, 132, 370, 430), "夜市黑白切", "sausage",
-		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。每打倒一個頭目 +%d 金幣。" % META.CUT_ACT_PRIZE, cut_foot, CUT_C, render_cut)
+		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。三個頭目各給 %d／%d／%d 金幣。" % META.CUT_PRIZES, cut_foot, CUT_C, render_cut)
 	mode_tile(Rect2(850, 132, 370, 430), "更多模式", "", "新的玩法還在準備中，敬請期待！", "", Color("c9c2dd"), Callable())
 
 
@@ -2014,8 +2015,8 @@ func draw_cut_intro() -> void:
 		panel(tile, Rect2(90, 66, 96, 96), sb(CUT_C, INK, 3, 14))
 		art_node(tile, Rect2(98, 74, 80, 80), steps[i][1], "", 36, "plain")
 		wrap_label(tile, Rect2(18, 176, 240, 120), steps[i][2], 16, INK)
-	label(start_layer, Rect2(0, 456, W, 24), "每打倒一個頭目（過完一段）+%d 金幣，過完第一段就把入場費賺回來了；三段全破再加 %d 屑屑。" % [META.CUT_ACT_PRIZE,
-		META.CUT_CLEAR_CRUMBS], 16, MONEY, true)
+	label(start_layer, Rect2(0, 456, W, 24), "打倒頭目的獎金：第一段 +%s、第二段 +%s、第三段 +%s 金幣；三段全破再加 %d 屑屑。" % [money(META.CUT_PRIZES[0]),
+		money(META.CUT_PRIZES[1]), money(META.CUT_PRIZES[2]), META.CUT_CLEAR_CRUMBS], 16, MONEY, true)
 	label(start_layer, Rect2(0, 486, W, 24), "最遠走到第 %d 個路口　　三段全破 %d 次　　挑戰過 %d 次" % [int(prof.stats.cut_best), int(prof.stats.cut_clears),
 		int(prof.stats.cut_runs)], 15, Color("d8cfee"))
 	var enough: bool = prof.coins >= META.CUT_FEE
@@ -2203,7 +2204,7 @@ func cut_node_pos(i: int) -> Vector2:
 func draw_cut_map() -> void:
 	var c: Dictionary = prof.cut
 	var act := int(c.act)
-	label(start_layer, Rect2(0, 72, W, 32), "第 %d 段：%s　　頭目：%s" % [act + 1, META.CUT_ACT_NAMES[act], DB.HEROES[c.boss].name], 23, GOLD, true)
+	label(start_layer, Rect2(0, 72, W, 32), "第 %d 段：%s　　頭目：%s（打倒 +%s 金幣）" % [act + 1, META.CUT_ACT_NAMES[act], DB.HEROES[c.boss].name, money(META.CUT_PRIZES[act])], 23, GOLD, true)
 	var types := ["fight", "event", "shop", "upgrade", "shrine", "boss"]
 	var lx := W / 2 - types.size() * 128 / 2.0
 	for i in types.size():
@@ -2247,7 +2248,7 @@ func draw_cut_map() -> void:
 		b.tooltip_text = "%s：%s" % [info.name, info.tip]
 		if boss:
 			var stg: Dictionary = META.cut_foe_stage(act, META.CUT_COLS)
-			b.tooltip_text = "頭目攤：%s（電腦：%s）\n打倒它就過完這一段，+%d 金幣" % [DB.HEROES[c.boss].name, LEVELS[int(stg.level)].name, META.CUT_ACT_PRIZE]
+			b.tooltip_text = "頭目攤：%s（電腦：%s）\n打倒它就過完這一段，+%d 金幣" % [DB.HEROES[c.boss].name, LEVELS[int(stg.level)].name, META.CUT_PRIZES[act]]
 		art_node(b, Rect2(7, 7, sz - 14, sz - 14), "hero_" + str(c.boss) if boss else str(info.img), "", 20)
 		if done and int(c.at) != i:
 			b.modulate = Color(1, 1, 1, 0.6)
@@ -2805,22 +2806,23 @@ func cut_after_fight(result: String, hp: int, lines: Array) -> int:
 		result_note = "打贏了！+%d 零錢" % ch
 		lines.append(["生命 %d／%d（打贏回 %d 點）" % [int(c.hp), int(c.max_hp), META.CUT_WIN_HEAL], GREEN])
 		return 0
+	var prize: int = META.CUT_PRIZES[int(c.act)]
 	c.act = int(c.act) + 1
 	prof.stats.cut_best = maxi(int(prof.stats.cut_best), int(c.floor))
 	if int(c.act) >= META.CUT_ACTS.size():
 		prof.stats.cut_clears = int(prof.stats.cut_clears) + 1
 		prof.crumbs = int(prof.crumbs) + META.CUT_CLEAR_CRUMBS
-		result_note = "三段夜市全破！+%d 金幣" % META.CUT_ACT_PRIZE
+		result_note = "三段夜市全破！+%d 金幣" % prize
 		lines.append(["黑白切完成！　再加 %d 食物屑屑" % META.CUT_CLEAR_CRUMBS, PICK])
 		cut_end("上次黑白切三段全破！")
-		return META.CUT_ACT_PRIZE
+		return prize
 	c.hp = int(c.max_hp)
 	cut_new_act()
 	c.pick = META.roll_boons(c.boons, c.hero, 2)
 	c.why = "boss"
-	result_note = "打倒頭目！+%d 金幣" % META.CUT_ACT_PRIZE
+	result_note = "打倒頭目！+%d 金幣" % prize
 	lines.append(["生命回滿，下一段：%s" % META.CUT_ACT_NAMES[int(c.act)], GREEN])
-	return META.CUT_ACT_PRIZE
+	return prize
 
 
 func cut_settle(lines: Array) -> int:
@@ -7645,6 +7647,7 @@ func crumb_chip(parent: Node, pos: Vector2) -> void:
 
 func open_crumbs() -> void:
 	crumb_tab = "heroes"
+	crumb_need = false
 	grid_page = 0
 	render_crumbs()
 
@@ -7655,7 +7658,13 @@ func _set_crumb_tab(tab: String) -> void:
 	render_crumbs.call_deferred()
 
 
-## 屑屑兌換所：用食物屑屑把攤販頭像、卡面換成「會動的」版本（純收藏展示，不影響對戰）。
+func _crumb_need_toggle() -> void:
+	crumb_need = not crumb_need
+	grid_page = 0
+	render_crumbs.call_deferred()
+
+
+## 屑屑兌換所：用食物屑屑換還沒有的卡，或把攤販頭像、卡面換成「會動的」版本（動態版純收藏展示，不影響對戰）。
 func render_crumbs() -> void:
 	screen_begin("crumbs", "", render_shop)
 	label(start_layer, Rect2(156, 14, 170, 50), "屑屑兌換所", 25, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
@@ -7689,24 +7698,62 @@ func render_crumbs() -> void:
 				style_button(b, CRUMB)
 			hi += 1
 		wrap_label(start_layer, Rect2(140, 540, 1000, 90),
-			"食物屑屑怎麼來：抽到重複的卡（%d／%d／%d／%d／%d）、每日任務、簽到、攤販升級、成就。\n兌換後的動態效果可以在「設定」裡關掉。" % [
+			"食物屑屑怎麼來：抽到重複的卡（%d／%d／%d／%d／%d）、每日任務、簽到、攤販升級、成就。\n上面換到卡片的分頁，可以直接換還沒有的卡，或把有的卡換成會動的卡面。動態效果可以在「設定」裡關掉。" % [
 				META.CRUMBS_DUP[0], META.CRUMBS_DUP[1], META.CRUMBS_DUP[2], META.CRUMBS_DUP[3], META.CRUMBS_DUP[4]],
 			14, Color("d8cfee"))
 	else:
 		var ids: Array = DB.pool(crumb_tab)
-		draw_grid(ids, Vector2(64, 76), 9, _fancy_caption, buy_fancy_card)
+		var need: Array = ids.filter(func(id: String) -> bool: return owned(id) == 0)
 		var done: int = ids.filter(func(id: String) -> bool: return prof.fancy.cards.has(id)).size()
-		label(start_layer, Rect2(226, 662, 300, 38), "已兌換 %d／%d 張" % [done, ids.size()], 15, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
-		label(start_layer, Rect2(836, 664, 380, 38), "滑鼠移上去試看動態卡面，點一下兌換", 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_grid(need if crumb_need else ids, Vector2(64, 76), 9, _fancy_caption, buy_with_crumbs)
+		if crumb_need and need.is_empty():
+			label(start_layer, Rect2(0, 320, W, 40), "這一類的卡你全部都有了！", 24, GREEN, true)
+		label(start_layer, Rect2(226, 662, 250, 38), "已收集 %d／%d 種　動態 %d 張" % [ids.size() - need.size(), ids.size(), done], 14, CREAM, true,
+			HORIZONTAL_ALIGNMENT_LEFT)
+		wrap_label(start_layer, Rect2(826, 662, 200, 42), "沒有的卡：點兩下換卡片\n有的卡：點兩下換動態卡面", 12, Color("d8cfee"), HORIZONTAL_ALIGNMENT_RIGHT)
+		style_button(mk_button(start_layer, Rect2(1042, 664, 174, 38), "看全部的卡" if crumb_need else "只看還沒有的", 15, _crumb_need_toggle),
+			Color("c9c2dd") if crumb_need else Color("ffb3d1"))
 
 
 func _fancy_caption(id: String) -> Array:
 	if owned(id) == 0:
-		return ["還沒有這張卡", Color("8a8296"), 0.38]
+		var price: int = META.CARD_COST[DB.rar_of(id)]
+		return ["換卡 %d 屑屑" % price, PICK if int(prof.crumbs) >= price else Color("ff8a8a"), 0.5]
 	if prof.fancy.cards.has(id):
-		return ["已兌換", GREEN, 1.0]
+		return ["動態已兌換", GREEN, 1.0]
 	var cost: int = META.FANCY_CARD_COST[DB.rar_of(id)]
-	return ["%d 屑屑" % cost, CRUMB if int(prof.crumbs) >= cost else Color("ff8a8a"), 1.0]
+	return ["動態 %d 屑屑" % cost, CRUMB if int(prof.crumbs) >= cost else Color("ff8a8a"), 1.0]
+
+
+## 兌換所點一張卡：還沒有的換卡片，有的換動態卡面。
+func buy_with_crumbs(id: String) -> void:
+	if owned(id) == 0:
+		buy_card(id)
+	else:
+		buy_fancy_card(id)
+
+
+## 用屑屑換一張還沒有的卡（只給一張；第二張要從卡包抽）。一樣要點兩下才算。
+func buy_card(id: String) -> void:
+	if owned(id) > 0:
+		toast("【%s】你已經有了。" % DB.CARDS[id].name)
+		return
+	var cost: int = META.CARD_COST[DB.rar_of(id)]
+	if int(prof.crumbs) < cost:
+		snd("ui_error", 0.8)
+		toast("食物屑屑不夠：要 %d，你有 %d。" % [cost, int(prof.crumbs)])
+		return
+	var now := Time.get_ticks_msec()
+	if fancy_arm.get("id", "") != id or now - int(fancy_arm.get("ms", 0)) > 4000:
+		fancy_arm = {id = id, ms = now}
+		toast("再點一次，用 %d 屑屑換一張【%s】。" % [cost, DB.CARDS[id].name])
+		return
+	fancy_arm = {}
+	prof.crumbs = int(prof.crumbs) - cost
+	prof.cards[id] = 1
+	save_profile()
+	check_achs()
+	_after_fancy.call_deferred("換到【%s】了！可以放進牌組囉。" % DB.CARDS[id].name)
 
 
 ## 兌換卡面要點兩下（第一下只是確認），免得手滑把屑屑花掉。
@@ -10020,6 +10067,41 @@ func dev_uitest_meta() -> void:
 	buy_fancy_card(fid)
 	await frames(3)
 	dev_check("第二下花屑屑換到動態卡面", prof.fancy.cards.has(fid) and prof.crumbs == 100 - fcost and card_fancy(fid))
+	# 用屑屑換還沒有的卡
+	var nid := ""
+	for id in DB.pool("neutral"):
+		if owned(id) == 0:
+			nid = id
+			break
+	if nid == "":
+		nid = DB.pool("neutral")[1]
+		prof.cards.erase(nid)
+	var ncost: int = META.CARD_COST[DB.rar_of(nid)]
+	prof.crumbs = ncost - 1
+	buy_with_crumbs(nid)
+	buy_with_crumbs(nid)
+	dev_check("屑屑差一點就換不到卡", owned(nid) == 0 and int(prof.crumbs) == ncost - 1)
+	prof.crumbs = ncost + 5
+	_set_crumb_tab("neutral")
+	await frames(3)
+	await shot(OS.get_user_data_dir() + "/uitest_crumbs.png")
+	buy_with_crumbs(nid)
+	dev_check("換卡第一下只是確認", owned(nid) == 0 and int(prof.crumbs) == ncost + 5)
+	buy_with_crumbs(nid)
+	await frames(3)
+	dev_check("第二下花屑屑換到還沒有的卡，只給一張", owned(nid) == 1 and int(prof.crumbs) == 5 and not prof.fancy.cards.has(nid))
+	buy_card(nid)
+	buy_card(nid)
+	dev_check("已經有的卡不能再用屑屑換", owned(nid) == 1 and int(prof.crumbs) == 5)
+	_crumb_need_toggle()
+	await frames(3)
+	await shot(OS.get_user_data_dir() + "/uitest_crumbs_need.png")
+	var dear := true
+	for r in 5:
+		if META.CARD_COST[r] <= META.FANCY_CARD_COST[r] or META.CARD_COST[r] <= META.CRUMBS_DUP[r] * 2:
+			dear = false
+	dev_check("換卡的價錢比同稀有度的動態卡面高，也比重複卡掉的屑屑多很多", dear)
+	crumb_need = false
 	prof.crumbs = 10
 	buy_fancy_hero("chicken")
 	dev_check("屑屑不夠換不到動態頭像", not prof.fancy.heroes.has("chicken") and prof.crumbs == 10)
@@ -11270,7 +11352,7 @@ func dev_uitest_cut() -> void:
 	P(1).hero.hp = 0
 	check_over()
 	dev_check("打贏一般的打架攤：生命帶著走（再回 4 點）、拿零錢、不發金幣", not c.fight and int(c.hp) == 12 + META.CUT_WIN_HEAL
-		and int(c.change) == ch0 + int(META.CUT_ACTS[0].change) and c.on and int(prof.coins) - coins0 < META.CUT_ACT_PRIZE)
+		and int(c.change) == ch0 + int(META.CUT_ACTS[0].change) and c.on and int(prof.coins) - coins0 < META.CUT_PRIZES[0])
 	back_to_cut()
 	await frames(2)
 	dev_check("打完回到地圖，可以往下一排走", screen == "cut" and cut_next_nodes() == c.map[n0].nx)
@@ -11315,7 +11397,8 @@ func dev_uitest_cut() -> void:
 	# 備料市集
 	var mid := ""
 	for id in c.deck:
-		if DB.CARDS[id].type == "minion" and not DB.is_up(id) and int(DB.CARDS[id].cost) > 0 and not DB.free_kw(id).is_empty():
+		if DB.CARDS[id].type == "minion" and not DB.is_up(id) and int(DB.CARDS[id].cost) > 0 and not DB.free_kw(id).is_empty() \
+				and art_tex(id) != null:   # 測試用的自訂卡沒有圖，別挑到
 			mid = id
 			break
 	nxt = cut_next_nodes()[0]
@@ -11389,13 +11472,25 @@ func dev_uitest_cut() -> void:
 	P(0).hero.hp = 5
 	P(1).hero.hp = 0
 	check_over()
-	dev_check("打倒頭目：+500 金幣、生命回滿、換新地圖進下一段、挑一個加持", int(c.act) == 1 and int(prof.coins) >= coin1 + META.CUT_ACT_PRIZE
+	dev_check("打倒頭目：+500 金幣、生命回滿、換新地圖進下一段、挑一個加持", int(c.act) == 1 and int(prof.coins) >= coin1 + 500 and int(prof.coins) < coin1 + 1500
 		and int(c.hp) == int(c.max_hp) and c.pick.size() == 2 and str(c.why) == "boss" and int(c.at) == -1 and c.path.is_empty())
 	back_to_cut()
 	await frames(2)
 	cut_boon(str(c.pick[0]))
-	# 第三段的頭目：全破
-	c.act = 2
+	# 第二段的頭目：+1500；第三段的頭目：+3500、全破
+	c.act = 1
+	for i in c.map.size():
+		if int(c.map[i].c) == META.CUT_COLS - 1:
+			c.at = i
+			break
+	cut_go(c.map.size() - 1)
+	coin1 = int(prof.coins)
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打倒第二段的頭目：+1500 金幣", int(c.act) == 2 and int(prof.coins) >= coin1 + 1500 and int(prof.coins) < coin1 + 3500)
+	back_to_cut()
+	await frames(2)
+	cut_boon(str(c.pick[0]))
 	for i in c.map.size():
 		if int(c.map[i].c) == META.CUT_COLS - 1:
 			c.at = i
@@ -11404,9 +11499,10 @@ func dev_uitest_cut() -> void:
 	dev_check("第三段的頭目是夜市霸主（最難的電腦）", game_level() == LV_BOSS)
 	var cr0 := int(prof.crumbs)
 	var cl0 := int(prof.stats.cut_clears)
+	coin1 = int(prof.coins)
 	P(1).hero.hp = 0
 	check_over()
-	dev_check("三段全破：+500 金幣和 60 屑屑，挑戰結束", not prof.cut.on and int(prof.stats.cut_clears) == cl0 + 1
+	dev_check("三段全破：+3500 金幣和 60 屑屑，挑戰結束", not prof.cut.on and int(prof.coins) >= coin1 + 3500 and int(prof.stats.cut_clears) == cl0 + 1
 		and int(prof.crumbs) >= cr0 + META.CUT_CLEAR_CRUMBS)
 	back_to_cut()
 	# 輸了
