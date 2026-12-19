@@ -25,6 +25,30 @@
 			"text": ""
 		},
 		{
+			"id": "doll",
+			"name": "小布偶",
+			"type": "minion",
+			"cost": 1,
+			"atk": 1,
+			"hp": 1,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": ""
+		},
+		{
+			"id": "big_doll",
+			"name": "大布偶",
+			"type": "minion",
+			"cost": 3,
+			"atk": 3,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": ""
+		},
+		{
 			"id": "coin",
 			"name": "紅包",
 			"type": "spell",
@@ -1194,6 +1218,10 @@
 		"reborn": {
 			"name": "九條命",
 			"tip": "第一次陣亡時，以 1 點生命復活（身上的強化會消失）。"
+		},
+		"luck": {
+			"name": "手氣",
+			"tip": "打出時擲一顆骰子（1～6 點）。「手氣 4」就是擲到 4 點以上才有獎。"
 		}
 	},
 	"minion_kw": [
@@ -1344,6 +1372,35 @@
 				"n"
 			],
 			"cond": true
+		},
+		"buff_self": {
+			"args": [
+				"a",
+				"h"
+			]
+		},
+		"damage_random_minion": {
+			"args": [
+				"n"
+			],
+			"dmg": true
+		},
+		"damage_own_others": {
+			"args": [
+				"n"
+			],
+			"dmg": true
+		},
+		"steal_minion": {
+			"args": [
+				"n"
+			]
+		},
+		"roll": {
+			"args": []
+		},
+		"duel": {
+			"args": []
 		}
 	},
 	"conds": {
@@ -1377,6 +1434,14 @@
 		"times": [
 			1,
 			10
+		],
+		"lo": [
+			1,
+			6
+		],
+		"hi": [
+			1,
+			6
 		]
 	},
 	"targets": [
@@ -1386,7 +1451,7 @@
 		"enemy_minion",
 		"friendly_minion"
 	],
-	"max_steps": 4,
+	"max_steps": 6,
 	"series": [
 		{
 			"id": "base",
@@ -1424,6 +1489,10 @@
 		{
 			"id": "animals",
 			"name": "動物幫"
+		},
+		{
+			"id": "game",
+			"name": "遊戲攤"
 		}
 	],
 	"pack_cost": 500,

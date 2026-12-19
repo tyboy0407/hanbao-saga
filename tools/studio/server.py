@@ -30,8 +30,9 @@ HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
 ID_RE = {"series": re.compile(r"^s_[a-z0-9_]{1,22}$"), "card": re.compile(r"^c_[a-z0-9_]{1,22}$")}
 COLOR_RE = re.compile(r"^[0-9a-f]{6}$")
 ART_RE = re.compile(r"^/art/([a-z0-9_]{1,24})\.png$")
-TRIGGERS = ("battlecry", "deathrattle", "end_turn", "play")
-NAME_MAX, TEXT_MAX, DESC_MAX = 8, 60, 60
+TRIGGERS = ("battlecry", "deathrattle", "end_turn", "on_roll", "play")
+DICE_OPS = ("roll", "duel")   # 手氣：擲骰子
+NAME_MAX, TEXT_MAX, DESC_MAX = 10, 60, 60
 save_lock = threading.Lock()
 
 
@@ -128,18 +129,24 @@ def clean(data, base):
         }
         triggers = ("play",)
         if kind == "minion":
-            triggers = ("battlecry", "deathrattle", "end_turn")
+            triggers = ("battlecry", "deathrattle", "end_turn", "on_roll")
             out["atk"] = as_int(c.get("atk"), 0, 20, what + "的攻擊力")
             out["hp"] = as_int(c.get("hp"), 1, 30, what + "的生命")
             kw = c.get("kw") if isinstance(c.get("kw"), list) else []
             out["kw"] = [k for k in base.get("minion_kw", ("taunt", "charge", "shield")) if k in kw]
             out["spell_power"] = as_int(c.get("spell_power", 0), 0, 5, what + "的重口味")
+            luck = as_int(c.get("luck_up") or 0, 0, 5, what + "的骰子點數")
+            if luck:
+                out["luck_up"] = luck
+            if c.get("reroll") is True:
+                out["reroll"] = True
         targeted = False
         for key in triggers:
             steps = c.get(key) if isinstance(c.get(key), list) else []
             if len(steps) > base["max_steps"]:
                 raise Invalid("%s同一個時機最多 %d 個效果" % (what, base["max_steps"]))
             clean_steps = []
+            rolled = key == "on_roll"   # 前面擲過骰子了沒
             for e in steps:
                 if not isinstance(e, dict) or e.get("op") not in ops:
                     raise Invalid("%s有不認得的效果" % what)
@@ -148,6 +155,10 @@ def clean(data, base):
                     if key not in ("battlecry", "play"):
                         raise Invalid("%s：要指定目標的效果只能放在登場或法術" % what)
                     targeted = True
+                if e["op"] in DICE_OPS:
+                    if key == "on_roll":
+                        raise Invalid("%s：擲骰時的效果裡不能再擲骰子" % what)
+                    rolled = True
                 step = {"op": e["op"]}
                 for a in spec["args"]:
                     step[a] = as_int(e.get(a), ranges[a][0], ranges[a][1], what + "的效果數字")
@@ -159,6 +170,14 @@ def clean(data, base):
                     if e.get("cond") not in base.get("conds", {}):
                         raise Invalid("%s的條件沒有選" % what)
                     step["cond"] = e["cond"]
+                if rolled and e["op"] not in DICE_OPS:
+                    lo, hi = as_int(e.get("lo", 1), 1, 6, what + "的點數"), as_int(e.get("hi", 6), 1, 6, what + "的點數")
+                    if lo > 1:
+                        step["lo"] = lo
+                    if hi < 6:
+                        step["hi"] = max(lo, hi)
+                    if e.get("dice") in ("n", "count", "times") and e["dice"] in spec["args"]:
+                        step["dice"] = e["dice"]
                 clean_steps.append(step)
             if clean_steps:
                 out[key] = clean_steps

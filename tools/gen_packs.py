@@ -270,6 +270,20 @@ def bg_animals(s, f):
     fill(s, {(x, 50) for x in range(14, 52) if x % 8 in (5, 6)}, "#b4583e")
 
 
+def bg_game(s, f):
+    # 遊戲攤：條紋雨棚、一閃一閃的燈泡，後面架子上擺著獎品氣球（徽章裡是冒著火的骰子）
+    fill(s, DISC, "#4a1c5e")
+    fill(s, {(x, y) for (x, y) in DISC if y >= 47}, "#c23a6c")
+    fill(s, {(x, y) for (x, y) in DISC if y == 47}, "#ffd23f")
+    for i, x0 in enumerate(range(14, 52, 5)):
+        c = "#f4f0fa" if i % 2 else "#e8458b"
+        fill(s, {(x, y) for (x, y) in GA.R(x0, 20, x0 + 4, 27) | GA.E(x0 + 2.5, 28, 2.5, 2.5) if (x, y) in DISC}, c)
+    for i, (x, y, c) in enumerate(((19, 37, "#3e80e2"), (45, 37, "#4ca848"), (18, 43, "#f8c832"), (46, 43, "#f0881c"))):
+        up = 1 if ((f + i * 4) // 8) % 2 else 0
+        fill(s, {q for q in GA.E(x, y - up, 2.5, 3) if q in DISC}, c)
+    stars(s, f, [(24, 33), (40, 33), (32, 31), (22, 51), (42, 51)])
+
+
 THEMES = {
     # 款式: (背景, 徽章裡的角色（動態卡面的圖名）, 角色的左上角, 前景)
     "lantern":  (bg_lantern, None, None, None),
@@ -279,6 +293,7 @@ THEMES = {
     "wok":      (bg_wok, "wokking", (16, 23), fg_wok),
     "firework": (bg_firework, "fireworks", (16, 21), None),
     "animals":  (bg_animals, "c_mxlj2z1fat", (16, 23), None),
+    "game":     (bg_game, "c_game_hot", (16, 22), None),
 }
 
 
@@ -368,7 +383,7 @@ def write_all(body, covers):
 def write_preview(out_dir, body, covers, z=4):
     from PIL import Image
     os.makedirs(out_dir, exist_ok=True)
-    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0"}
+    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0", "game": "e8458b"}
     bgc = (38, 30, 58)
 
     def comp(theme, f):

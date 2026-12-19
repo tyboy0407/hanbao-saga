@@ -676,6 +676,29 @@ def s_emote(r):
     return b
 
 
+@sfx("dice_roll")
+def s_dice_roll(r):
+    b = buf(0.62)                           # 骰子在碗裡滾：一串越來越慢的硬碰聲
+    t = 0.0
+    gap = 0.034
+    while t < 0.55:
+        f = r.uniform(1500.0, 2700.0)
+        put(b, modal(sec(0.05), [(f, 1.0, 0.008), (f * 1.62, 0.5, 0.005), (f * 0.48, 0.4, 0.011)]), t, r.uniform(0.5, 0.95))
+        put(b, burst(r, 0.006, 1500.0, 6000.0, 0.002), t, 0.3)
+        t += gap
+        gap *= 1.13
+    return reverb(b, 0.14, 0.09)
+
+
+@sfx("dice_stop")
+def s_dice_stop(r):
+    b = buf(0.24)
+    for at, f, g in ((0.0, 1250.0, 1.0), (0.055, 1500.0, 0.45)):
+        put(b, modal(sec(0.12), [(f, 1.0, 0.016), (f * 1.7, 0.45, 0.008), (f * 0.4, 0.7, 0.026)]), at, g)
+        put(b, burst(r, 0.01, 900.0, 5000.0, 0.003), at, 0.35 * g)
+    return reverb(b, 0.12, 0.09)
+
+
 # ---------------------------------------------------------------- 卡牌與戰鬥
 
 @sfx("card_draw")

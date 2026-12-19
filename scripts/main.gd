@@ -21,6 +21,7 @@ const ICONS := {
 	poison = ["....k....", "...kgk...", "..kgggk..", ".kgggggk.", "kgwgggggk", "kgwgggggk", "kgggggggk", ".kgggggk.", "..kkkkk.."],
 	blood = ["....k....", "...krk...", "..krrrk..", ".krrrrrk.", "krwrrrrrk", "krwrrrrrk", "krrrrrrrk", ".krrrrrk.", "..kkkkk.."],
 	cat = ["k.......k", "kok...kok", "kookkkook", "koooooook", "kokoookok", "koooooook", "koookoook", ".koooook.", "..kkkkk.."],
+	dice = ["kkkkkkkkk", "kwwwwwwwk", "kwkwwwkwk", "kwwwwwwwk", "kwwwrwwwk", "kwwwwwwwk", "kwkwwwkwk", "kwwwwwwwk", "kkkkkkkkk"],
 	eyes = [".kkk.kkk.", ".kyk.kyk.", ".kkk.kkk."],
 }
 const ICON_COLORS := {"k": "2a1a12", "w": "fff4dc", "y": "ffd23f", "b": "8fd3ff", "g": "8be04e", "r": "ff4d5e", "o": "ffa040"}
@@ -97,6 +98,9 @@ var speed := 1.0
 var sim := false
 var fast_sim := false   # 模擬對戰：不畫畫面，跑得快很多
 var dry := false        # 電腦正在腦中試打（見 think）：不畫畫面、不發獎金、不送網路訊息
+var dry_case := 0       # 試打會擲骰子的動作時，六種點數各試一遍：現在試第幾種
+var dry_rolls := 0      # 這次試打擲了幾顆骰子
+var dev_dice: Array = []   # 測試用：指定接下來會擲出幾點
 var uid_seq := 0
 var seen: Dictionary = {}
 var nodes: Dictionary = {}    # uid -> 目前畫面上的節點
@@ -4289,6 +4293,8 @@ func apply_fx(m: Dictionary) -> void:
 			var fpi := clampi(int(m.get("pi", 1)), 0, 1)
 			var fx_t := int(m.get("x", 0))
 			power_fx(fpi, power_of(fpi), find_char(fx_t) if fx_t != 0 else null)
+		"dice":
+			dice_fx(clampi(int(m.get("pi", 1)), 0, 1), clampi(int(m.get("r", 1)), 1, 6), clampi(int(m.get("v", 1)), 1, 6), m.get("a", false) == true)
 		"die":
 			death_fx(int(m.get("u", 0)), str(m.get("id", "")))
 
@@ -4366,7 +4372,7 @@ func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 	return {
 		pi = pi, hero_id = hero_id,
 		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999, frozen = 0},
-		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false,
+		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0,
 	}
 
 
@@ -4743,12 +4749,91 @@ func draw_card(pi: int) -> void:
 	p.hand.append(c)
 
 
-func run_effect(eff, pi: int, me, target) -> void:
+# ---- 手氣：擲骰子 ----
+
+## 試打時固定用這幾組點數：六種情況各試一遍，每一顆骰子的 1～6 都剛好出現一次，平均起來就是期望值。
+const DRY_DICE := [[1, 2, 3, 4, 5, 6], [4, 1, 6, 3, 2, 5], [5, 3, 1, 6, 4, 2], [2, 6, 4, 1, 3, 5]]
+
+
+func raw_die() -> int:
+	if dry:
+		dry_rolls += 1
+		return DRY_DICE[(dry_rolls - 1) % DRY_DICE.size()][dry_case]
+	if not dev_dice.is_empty():
+		return int(dev_dice.pop_front())
+	return randi_range(1, 6)
+
+
+## 這一邊場上有幾個還活著、帶著某個欄位的手下（數字欄位就加總）。
+func field_sum(pi: int, key: String) -> int:
+	var n := 0
+	for m in P(pi).board:
+		if m.hp > 0 and DB.CARDS[m.id].has(key):
+			n += int(DB.CARDS[m.id][key])
+	return n
+
+
+## pi 擲一顆骰子，回傳最後的點數：先算點數加成，3 點以下有機會重擲，每擲一次都會發動「擲骰時」的效果。
+func roll_die(pi: int) -> int:
+	var again := false
+	while true:
+		var raw := raw_die()
+		var v := mini(6, raw + field_sum(pi, "luck_up"))
+		log_msg("%s%s %d 點" % [who(pi), "重擲，擲出" if again else "擲出", v])
+		await dice_fx(pi, raw, v, again)
+		for m in P(pi).board.duplicate():
+			if m.hp > 0 and DB.CARDS[m.id].has("on_roll"):
+				await run_effect(DB.CARDS[m.id].on_roll, pi, m, null, v)
+		if v > 3 or int(P(pi).get("rerolls", 0)) >= field_sum(pi, "reroll"):
+			return v
+		P(pi)["rerolls"] = int(P(pi).get("rerolls", 0)) + 1
+		again = true
+	return 1
+
+
+## 這個效果在擲出 roll 點時會不會發動（0 是還沒擲骰子：都會）。
+func step_hits(e: Dictionary, roll: int) -> bool:
+	return roll == 0 or (roll >= int(e.get("lo", 1)) and roll <= int(e.get("hi", 6)))
+
+
+## 骰子停下來之後的演出：只有真的中的效果才放光球。list[from] 開始、到下一次擲骰子為止。
+func roll_shots(list: Array, from: int, roll: int, pi: int, me, target) -> void:
+	if quiet():
+		return
+	var hits: Array = []
+	for i in range(from, list.size()):
+		if DB.DICE_OPS.has(list[i].op):
+			break
+		if step_hits(list[i], roll):
+			hits.append(list[i])
+	if not hits.is_empty():
+		render()
+		await effect_fx(pi, hits, char_pos(me.uid) if me != null else DICE_AT[pi], target, me.uid if me != null else 0)
+
+
+## 執行一串效果。roll：已經擲出來的點數（0 是還沒擲）。只有遇到擲骰子才會停下來等演出，其他效果都是馬上完成。
+func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 	var list: Array = eff if eff is Array else [eff]
 	var my := P(pi)
 	var en := P(1 - pi)
-	for e in list:
-		var n: int = e.get("n", 0)
+	for step_i in list.size():
+		var e: Dictionary = list[step_i]
+		if e.op == "roll":
+			roll = await roll_die(pi)
+			await roll_shots(list, step_i + 1, roll, pi, me, target)
+			continue
+		if e.op == "duel":
+			var mine: int = await roll_die(pi)
+			var theirs: int = await roll_die(1 - pi)
+			roll = 6 if mine >= theirs else 1
+			log_msg("%s比點數%s了（%d 比 %d）" % [who(pi), "贏" if roll == 6 else "輸", mine, theirs])
+			float_text(my.hero.uid, "比贏了！" if roll == 6 else "比輸了…", PICK if roll == 6 else Color("c9b8d8"))
+			await roll_shots(list, step_i + 1, roll, pi, me, target)
+			continue
+		if not step_hits(e, roll):
+			continue
+		var by_dice: String = e.get("dice", "") if roll > 0 else ""
+		var n: int = roll if by_dice == "n" else int(e.get("n", 0))
 		if e.get("spell", false):
 			n = sdmg(pi, n)
 		match e.op:
@@ -4769,7 +4854,7 @@ func run_effect(eff, pi: int, me, target) -> void:
 			"damage_enemy_hero":
 				damage(en.hero, n, me)
 			"damage_random_enemy":
-				for i in e.get("times", 1):
+				for i in (roll if by_dice == "times" else int(e.get("times", 1))):
 					var pool: Array = [en.hero]
 					for m in en.board:
 						if m.hp > 0:
@@ -4778,6 +4863,16 @@ func run_effect(eff, pi: int, me, target) -> void:
 			"damage_all_minions":
 				for m in all_minions():
 					damage(m, n, me)
+			"damage_random_minion":
+				var alive: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
+				if not alive.is_empty():
+					damage(alive.pick_random(), n, me)
+			"damage_own_others":
+				for m in my.board.duplicate():
+					if me == null or m.uid != me.uid:
+						damage(m, n, me)
+			"buff_self":
+				buff(me, e.a, e.h)
 			"max_coins":
 				if my.max_coins < mini(n, MAX_COINS):
 					my.max_coins = mini(n, MAX_COINS)
@@ -4839,7 +4934,7 @@ func run_effect(eff, pi: int, me, target) -> void:
 			"heal_hero":
 				heal(my.hero, n)
 			"summon":
-				for i in e.get("count", 1):
+				for i in (roll if by_dice == "count" else int(e.get("count", 1))):
 					summon(pi, e.id)
 				snd("summon", 0.9, 1.0, 0.08)
 			"buff_target":
@@ -4924,7 +5019,7 @@ func resolve_deaths() -> void:
 		for m in dead:
 			var d: Dictionary = DB.CARDS[m.id]
 			if d.has("deathrattle"):
-				run_effect(d.deathrattle, m.owner, m, null)
+				await run_effect(d.deathrattle, m.owner, m, null)
 				render()
 				await wait(0.35)
 		for m in dead:
@@ -5000,7 +5095,7 @@ func play_card(pi: int, uid: int, target) -> void:
 		await land(m, flying)
 		if d.has("battlecry"):
 			await effect_fx(pi, d.battlecry, char_pos(m.uid), target, m.uid)
-			run_effect(d.battlecry, pi, m, target)
+			await run_effect(d.battlecry, pi, m, target)
 			render()
 			await wait(0.4)
 	else:
@@ -5009,7 +5104,7 @@ func play_card(pi: int, uid: int, target) -> void:
 			src = center_of(flying)
 		await effect_fx(pi, d.play, src, target, 0, true)
 		fade_free(flying)
-		run_effect(d.play, pi, null, target)
+		await run_effect(d.play, pi, null, target)
 		render()
 		await wait(0.45)
 	await resolve_deaths()
@@ -5057,7 +5152,7 @@ func use_power(pi: int, target) -> void:
 		meta_event("power")
 		coach_done("power")
 	await power_fx(pi, pw, target)
-	run_effect(pw.eff, pi, null, target)
+	await run_effect(pw.eff, pi, null, target)
 	render()
 	await wait(0.45)
 	await resolve_deaths()
@@ -5066,6 +5161,8 @@ func use_power(pi: int, target) -> void:
 func start_turn(pi: int) -> void:
 	G.active = pi
 	G.turn += 1
+	P(0)["rerolls"] = 0
+	P(1)["rerolls"] = 0
 	var p := P(pi)
 	p.max_coins = mini(MAX_COINS, p.max_coins + 1)
 	p.coins = p.max_coins
@@ -5092,7 +5189,7 @@ func end_turn(pi: int) -> void:
 	for m in P(pi).board.duplicate():
 		var d: Dictionary = DB.CARDS[m.id]
 		if d.has("end_turn") and m.hp > 0:
-			run_effect(d.end_turn, pi, m, null)
+			await run_effect(d.end_turn, pi, m, null)
 			render()
 			await wait(0.35)
 	if boon(pi, "tf_soup") > 0:
@@ -5100,7 +5197,7 @@ func end_turn(pi: int) -> void:
 			if m.hp > 0:
 				heal(m, 2)
 	if boon(pi, "ic_breeze") > 0:
-		run_effect({op = "freeze_random"}, pi, null, null)
+		await run_effect({op = "freeze_random"}, pi, null, null)
 	thaw(pi)
 	await resolve_deaths()
 
@@ -5259,10 +5356,24 @@ func think(pi: int):
 	dry = true
 	speed = 0.0
 	for a in acts:
+		dry_case = 0
+		dry_rolls = 0
 		G = base.duplicate(true)
 		uid_seq = real_uid
 		await do_act(pi, a)
 		var v := eval_state(pi)
+		if dry_rolls > 0:
+			# 會擲骰子：六種點數各試一遍取平均，才不會以為自己每次都中大獎。
+			# 分數先夾在一個範圍裡，免得「六分之一的機會直接贏」蓋過其他所有考慮。
+			v = clampf(v, -DICE_CAP, DICE_CAP)
+			for k in range(1, 6):
+				dry_case = k
+				dry_rolls = 0
+				G = base.duplicate(true)
+				uid_seq = real_uid
+				await do_act(pi, a)
+				v += clampf(eval_state(pi), -DICE_CAP, DICE_CAP)
+			v /= 6.0
 		if v > best_v:
 			best_v = v
 			best = a
@@ -5271,6 +5382,9 @@ func think(pi: int):
 	speed = real_speed
 	dry = false
 	return best
+
+
+const DICE_CAP := 300.0
 
 
 func minion_value(m: Dictionary) -> float:
@@ -5293,6 +5407,8 @@ func minion_value(m: Dictionary) -> float:
 	if d.has("end_turn"):
 		v += 2.0
 	v += d.get("spell_power", 0) * 1.5
+	if d.has("on_roll") or d.has("luck_up") or d.has("reroll"):
+		v += 1.5
 	return v
 
 
@@ -5763,7 +5879,7 @@ func begin_play() -> void:
 	if boon(0, "ck_cutlet") > 0 and P(0).hand.size() < MAX_HAND:
 		P(0).hand.append({uid = next_uid(), id = "cutlet"})
 	if boon(0, "gf_tank") > 0:
-		run_effect({op = "copy_deck", n = 2}, 0, null, null)
+		await run_effect({op = "copy_deck", n = 2}, 0, null, null)
 	G.phase = "play"
 	busy = true
 	render()
@@ -5825,6 +5941,8 @@ func tips_for(d: Dictionary) -> Array:
 			out.append(DB.KW[k])
 	if DB.has_freeze(d):
 		out.append(DB.KW.freeze)
+	if DB.has_dice(d):
+		out.append(DB.KW.luck)
 	for k in DB.KW:   # 文字裡提到的關鍵字（例如「獲得【鍋蓋】」）也要解釋
 		if str(d.get("text", "")).contains("【%s】" % DB.KW[k].name) and not out.has(DB.KW[k]):
 			out.append(DB.KW[k])
@@ -5938,6 +6056,8 @@ func make_minion(m: Dictionary) -> Control:
 		icons.append("hourglass")
 	if d.has("spell_power"):
 		icons.append("spark")
+	if d.has("on_roll") or d.has("luck_up") or d.has("reroll"):
+		icons.append("dice")
 	for i in icons.size():
 		pix_icon(c, Vector2(88 - i * 20.0, -10), icons[i], 2.0)
 	if m.sick:
@@ -7054,6 +7174,8 @@ func effect_fx(pi: int, eff, src: Vector2, target, skip: int = 0, spell: bool = 
 	var en := P(1 - pi)
 	var shots := {}   # uid -> 顏色
 	for e in (eff if eff is Array else [eff]):
+		if DB.DICE_OPS.has(e.op):
+			break   # 骰子還沒擲，不知道會中哪一個：等擲完再演（見 roll_shots）
 		var col := op_color(e.op)
 		var hit: Array = []
 		match e.op:
@@ -7072,6 +7194,8 @@ func effect_fx(pi: int, eff, src: Vector2, target, skip: int = 0, spell: bool = 
 				hit = all_minions().filter(func(m: Dictionary) -> bool: return m.atk >= int(e.get("n", 0)))
 			"damage_frozen_enemies":
 				hit = ([en.hero] + en.board).filter(is_frozen)
+			"damage_own_others":
+				hit = my.board
 			"heal_hero":
 				hit = [my.hero]
 			"buff_others", "buff_all", "give_shield_all":
@@ -7086,6 +7210,57 @@ func effect_fx(pi: int, eff, src: Vector2, target, skip: int = 0, spell: bool = 
 	for u in shots:
 		orb(src, char_pos(u), shots[u], 0.26)
 	await wait(0.28)
+
+
+const DICE_AT := [Vector2(884, 500), Vector2(884, 66)]   # 骰子停在誰那一邊：攤販能力的右邊，不會蓋到手下
+
+
+## 擲骰子的演出：滾幾圈停在 raw 點；有點數加成的話再跳成 v 點。again：是耍賴重擲的那一次。
+func dice_fx(pi: int, raw: int, v: int, again: bool) -> void:
+	net_fx({k = "dice", pi = 1 - pi, r = raw, v = v, a = again})
+	if quiet():
+		return
+	var box := plain(fx, Rect2(DICE_AT[pi], Vector2.ZERO))
+	box.z_index = 30
+	var die := FX.Die.new()
+	box.add_child(die)
+	panel(box, Rect2(-78, 49, 156, 34), sb(Color(0.07, 0.04, 0.12, 0.88), NO_COLOR, 0, 17))
+	var tag := label(box, Rect2(-78, 49, 156, 34), "%s%s" % [who(pi), "重擲！" if again else "擲骰子…"], 19, CREAM, true)
+	tag.add_theme_constant_override("outline_size", 10)
+	tag.add_theme_color_override("font_outline_color", Color("1a1020"))
+	snd("dice_roll")
+	die.scale = Vector2(0.5, 0.5)
+	var tw := die.create_tween().set_parallel(true)
+	tw.tween_property(die, "scale", Vector2.ONE, 0.2 * speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(die, "rotation", TAU * 2.0, 0.55 * speed).from(0.0).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	for i in 8:
+		die.face = 1 + (raw + 1 + i * 2 + i / 3) % 6   # 只是看起來在滾，不影響結果
+		await wait(0.07)
+	if not is_instance_valid(die):
+		return
+	die.face = raw
+	snd("dice_stop")
+	shake_screen(3.0)
+	if v != raw:
+		tag.text = "點數 +%d" % (v - raw)
+		await wait(0.28)
+		if not is_instance_valid(die):
+			return
+		die.face = v
+		snd("buff", 0.8)
+	tag.text = "%d 點！" % v
+	die.hot = v == 6
+	die.scale = Vector2(1.25, 1.25)
+	die.create_tween().tween_property(die, "scale", Vector2.ONE, 0.2 * speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if v == 6:
+		burst(box.position, PICK, 18, 260.0, 0.5)
+		ring(box.position, PICK, 30.0, 120.0, 0.35, 7.0)
+	await wait(0.42)
+	if is_instance_valid(box):
+		var out := box.create_tween()
+		out.tween_interval(0.25 * speed)
+		out.tween_property(box, "modulate:a", 0.0, 0.2)
+		out.tween_callback(box.queue_free)
 
 
 ## 攤販能力的演出：能力鈕彈一下，圖示飛向目標。
@@ -8981,11 +9156,20 @@ func dev_mode() -> void:
 				hp[3].split("+") if hp.size() > 3 else PackedStringArray())
 			get_tree().quit()
 			return
+		if a.begins_with("--simcard="):   # 場數:一副牌放幾張:卡片代號（用 + 隔開；@系列代號 是整副都用那個系列的卡）
+			var kp: PackedStringArray = a.get_slice("=", 1).split(":")
+			await dev_simcard(int(kp[0]), int(kp[1]), kp[2].split("+"))
+			get_tree().quit()
+			return
 		if a == "--uitest":
 			if OS.get_cmdline_user_args().has("--only=modes"):   # 只跑新模式那一段（比較快）
 				sim = true
 				await frames(3)
 				await dev_uitest_modes()
+			elif OS.get_cmdline_user_args().has("--only=dice"):   # 只跑手氣那一段
+				sim = true
+				await frames(3)
+				await dev_uitest_dice()
 			else:
 				await dev_uitest()
 			get_tree().quit()
@@ -9402,6 +9586,66 @@ func dev_simhero(count: int, lv: int = 1, only_kind: int = -1, only: PackedStrin
 				line += "　對%s %2.0f%%" % [DB.HEROES[b].name, 100.0 * won[a][b] / maxi(1, total[a][b])]
 			print("%s　總勝率 %4.1f%%｜%s" % [DB.HEROES[a].name, 100.0 * w / maxi(1, n), line])
 	print("SIMHERO OK")
+
+
+## 量一張卡有多強：同一位攤販、兩副隨機牌組互打，其中一副塞進 copies 張這張卡（故意超過上限，差別才看得出來）。
+## 50% 左右就是跟平均的卡差不多強。兩邊都用困難的腦袋，輪流坐兩邊。例：--simcard=600:6:steak+mochi
+## 卡片代號後面加 @系列代號（例：c_game_hot@s_game_stall），兩邊就都用那個系列的牌組當底，量搭配型的卡用。
+func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
+	sim = true
+	fast_sim = true
+	speed = 0.0
+	dev_brain = LV_HARD
+	var heroes: Array = DB.HEROES.keys()
+	for id in what:
+		var card := id.get_slice("@", 0)
+		var won := 0.0
+		var turns := 0
+		for i in count:
+			var hid: String = heroes[i % heroes.size()]
+			var deck: Array = dev_series_deck(hid, id.get_slice("@", 1)) if id.contains("@") else random_deck(hid)
+			if card != "":
+				deck.shuffle()
+				deck = deck.slice(0, DB.DECK_SIZE - copies)
+				for k in copies:
+					deck.append(card)
+			var foe: Array = dev_series_deck(hid, id.get_slice("@", 1)) if card != "" and id.contains("@") else random_deck(hid)
+			var first: bool = (i / heroes.size()) % 2 == 0
+			new_game(hid, hid, deck if first else foe, foe if first else deck, 0, 0, LV_HARD)
+			for c in P(0).hand:
+				if DB.CARDS[c.id].cost >= 5:
+					mull_set[c.uid] = true
+			await begin_play()
+			var guard := 0
+			while G.over == "" and guard < 200:
+				guard += 1
+				await dev_auto_round()
+				if guard % 5 == 0:
+					await get_tree().process_frame
+			if G.over == "win" or G.over == "lose":
+				won += 1.0 if (G.over == "win") == first else 0.0
+			else:
+				won += 0.5
+			turns += G.turn
+			await get_tree().process_frame
+		var d: Dictionary = DB.CARDS.get(card, {name = "整副", cost = 0, rar = 0})
+		print("CARD %s %s 費%d 稀%d 勝率 %.1f%%（%d 場，平均 %.1f 回合）" % [id, d.name, int(d.cost), int(d.get("rar", 0)), 100.0 * won / maxi(1, count), count, float(turns) / maxi(1, count)])
+	print("SIMCARD OK")
+
+
+## 盡量用某個系列的卡組成的牌組，不夠的用隨機的補滿。
+func dev_series_deck(hid: String, series: String) -> Array:
+	var deck: Array = []
+	for c in DB.pool("", series):
+		if DB.usable(c, hid):
+			for k in DB.limit_of(c):
+				deck.append(c)
+	deck.shuffle()
+	deck = deck.slice(0, DB.DECK_SIZE)
+	for c in random_deck(hid):
+		if deck.size() < DB.DECK_SIZE:
+			deck.append(c)
+	return deck
 
 
 ## 把內建的卡牌、攤販、稀有度寫成 JSON，給卡牌工作室當參考資料（tools/studio/base.json）。
@@ -11220,6 +11464,7 @@ func dev_uitest() -> void:
 	dev_check("每張卡的說明都放得進說明欄", tf_bad.is_empty())
 	await dev_uitest_meta()
 	await dev_uitest_modes()
+	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	show_start()
 
 
@@ -11642,6 +11887,168 @@ func dev_uitest_animal_kw() -> void:
 	foe.board[0].poison = true
 	var ai_pick = ai_pick_attack(0)
 	dev_check("電腦會攻擊、九條命和有毒的手下也算得出來", ai_pick != null)
+	G.active = -1
+
+
+## 手氣：擲骰子的規則、加點數、耍賴重擲、比點數、電腦怎麼算機率，以及夜市遊戲攤每一種骰子效果。
+func dev_uitest_dice() -> void:
+	DB.load_custom()
+	var pack: Array = DB.pool("", "s_game_stall")
+	dev_check("夜市遊戲攤有 20 張卡，圖和動畫都在", pack.size() == 20 and pack.all(func(id: String) -> bool:
+		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
+	var long: Array = []
+	for id in pack:
+		for k in [1.0, 2.0]:
+			var txt := card_text(DB.CARDS[id])
+			if font.get_multiline_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, 108 * k, card_text_size(txt, k)).y > 49 * k:
+				long.append(DB.CARDS[id].name)
+	if not long.is_empty():
+		print("說明放不下的卡：", long)
+	dev_check("夜市遊戲攤每張卡的說明都放得下", long.is_empty())
+	new_game("chicken", "boba")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	var me := P(0)
+	var foe := P(1)
+	var cards := DB.CARDS
+	me.coins = 30
+	me.board = []
+	foe.board = []
+	var boy := mk_minion("c_game_hoop", 0)
+	me.board = [boy]
+	dev_dice = [3]
+	await run_effect(cards.c_game_hoop.battlecry, 0, boy, null)
+	var missed: bool = boy.atk == 1 and boy.hp == 2
+	dev_dice = [4]
+	await run_effect(cards.c_game_hoop.battlecry, 0, boy, null)
+	dev_check("手氣 4：擲 3 沒事，擲 4 發動", missed and boy.atk == 2 and boy.hp == 3)
+	me.board = [boy, mk_minion("c_game_daruma", 0)]
+	dev_dice = [3, 6]
+	await run_effect(cards.c_game_hoop.battlecry, 0, boy, null)
+	var top: int = await roll_die(0)
+	dev_check("招運達摩：點數 +1，最多 6 點", boy.atk == 3 and top == 6)
+	dev_dice = [3]
+	dev_check("招運達摩只幫自己，不幫對手", await roll_die(1) == 3)
+	me.board = [mk_minion("c_game_cheat", 0)]
+	me["rerolls"] = 0
+	dev_dice = [2, 5]
+	var r1: int = await roll_die(0)
+	dev_dice = [1, 6]
+	var r2: int = await roll_die(0)
+	dev_check("耍賴小鬼：3 點以下自動重擲，一回合只有一次", r1 == 5 and r2 == 1 and dev_dice == [6])
+	var hot := mk_minion("c_game_hot", 0)
+	me.board = [hot, mk_minion("c_game_cheat", 0)]
+	me["rerolls"] = 0
+	dev_dice = [2, 5]
+	await roll_die(0)
+	dev_check("手氣正旺：每擲一次 +1/+1，重擲也算", hot.atk == int(cards.c_game_hot.atk) + 2 and hot.hp == int(cards.c_game_hot.hp) + 2)
+	dev_dice = [5]
+	await roll_die(1)
+	dev_check("對手擲骰子不會讓手氣正旺變大", hot.atk == int(cards.c_game_hot.atk) + 2)
+	me.board = []
+	foe.hero.hp = 30
+	dev_dice = [5]
+	await run_effect(cards.c_game_pinball.play, 0, null, null)
+	dev_check("彈珠亂彈：擲幾點就打幾下", foe.hero.hp == 25 and dev_dice.is_empty())
+	dev_dice = [3]
+	await run_effect(cards.c_game_jackpot.play, 0, null, null)
+	dev_check("頭獎通通給你：擲幾點就來幾隻大布偶", me.board.size() == 3 and me.board.all(func(m: Dictionary) -> bool: return m.id == "big_doll"))
+	render()
+	await shot(OS.get_user_data_dir() + "/uitest_dice_doll.png")
+	dev_dice = [6]
+	await run_effect(cards.c_game_jackpot.play, 0, null, null)
+	dev_check("場上滿了就不會再多", me.board.size() == MAX_BOARD)
+	var mates: Array = [mk_minion("cat", 0), mk_minion("cat", 0)]
+	me.board = mates
+	dev_dice = [4]
+	await run_effect(cards.c_game_bingo.play, 0, null, null)
+	var small: int = mates[0].atk
+	dev_dice = [5]
+	await run_effect(cards.c_game_bingo.play, 0, null, null)
+	dev_check("賓果：平常 +1/+1，手氣 5 改成 +2/+2（不會兩個都發動）", small == int(cards.cat.atk) + 1 and mates[1].atk == int(cards.cat.atk) + 3)
+	me.hand = []
+	var got: Array = []
+	var coins0: int = me.coins
+	for face in [2, 4, 5]:
+		me.hand = []
+		dev_dice = [face]
+		await run_effect(cards.c_game_poke.play, 0, null, null)
+		got.append(me.hand.size())
+	dev_check("戳戳樂：1～2 點銅板、3～4 點抽兩張、5～6 點抽三張", got == [0, 2, 3] and me.coins == coins0 + int(cards.c_game_poke.play[1].n))
+	var big := mk_minion("steak", 1)
+	foe.board = [big]
+	dev_dice = [2]
+	await run_effect(cards.c_game_claw.play, 0, null, big)
+	var grazed: bool = big.hp == big.max_hp - 3
+	dev_dice = [3]
+	await run_effect(cards.c_game_claw.play, 0, null, big)
+	await resolve_deaths()
+	dev_check("機台夾爪：手氣 3 消滅，沒中打 3 點", grazed and foe.board.is_empty())
+	var boss := mk_minion("c_game_dealer", 0)
+	var pal := mk_minion("steak", 0)
+	me.board = [boss, pal]
+	foe.board = [mk_minion("steak", 1)]
+	dev_dice = [4, 4]
+	await run_effect(cards.c_game_dealer.battlecry, 0, boss, null)
+	var tie_ok: bool = foe.board[0].hp == foe.board[0].max_hp - 4 and pal.hp == pal.max_hp
+	dev_dice = [2, 5]
+	await run_effect(cards.c_game_dealer.battlecry, 0, boss, null)
+	dev_check("骰子莊家：平手算贏；輸了換自己的其他手下受傷", tie_ok and pal.hp == pal.max_hp - 2 and boss.hp == boss.max_hp and foe.board[0].hp == foe.board[0].max_hp - 4)
+	me.board = [mk_minion("c_game_crane", 0)]
+	foe.board = [mk_minion("steak", 1)]
+	dev_dice = [5]
+	await run_effect(cards.c_game_crane.end_turn, 0, me.board[0], null)
+	var kept: bool = foe.board.size() == 1
+	dev_dice = [6]
+	await run_effect(cards.c_game_crane.end_turn, 0, me.board[0], null)
+	dev_check("永遠夾不起來的娃娃機：只有 6 點才偷得走", kept and foe.board.is_empty() and me.board.size() == 2 and me.board[1].owner == 0)
+	# 真的從手上打出來
+	me.board = []
+	me.hand = [{uid = next_uid(), id = "c_game_plush"}]
+	me.coins = 10
+	dev_dice = [6]
+	await do_act(0, {k = "play", u = me.hand[0].uid, t = 0})
+	dev_check("從手上打出絨毛布偶，擲到 6 多一隻小布偶", me.board.size() == 2 and me.board[1].id == "doll" and not busy)
+	# 電腦想事情的時候六種點數都試，不會動到真正的牌局和骰子
+	me.hand = [{uid = next_uid(), id = "c_game_claw"}]
+	me.coins = 10
+	me.board = []
+	foe.board = [mk_minion("steak", 1)]
+	dev_dice = [1]
+	var hp0: int = foe.board[0].hp
+	var plan = await think(0)
+	dev_check("電腦會打骰子卡，想的時候不會用掉真正的骰子", plan != null and plan.k == "play" and dev_dice == [1] and foe.board[0].hp == hp0 and not dry)
+	var sums: Array = []
+	for row in DRY_DICE:
+		var sorted: Array = row.duplicate()
+		sorted.sort()
+		sums.append(sorted == [1, 2, 3, 4, 5, 6])
+	dev_check("電腦試擲的每顆骰子 1～6 都各出現一次", sums == [true, true, true, true])
+	# 說明、升級、骰子的畫面
+	var tips := str(tips_for(cards.c_game_hoop)) + str(tips_for(cards.c_game_pinball))
+	dev_check("手氣的卡有說明視窗", tips.count("手氣") >= 2 and not str(tips_for(cards.egg)).contains("手氣"))
+	var up := DB.upgrade("c_game_bingo", "more")
+	dev_check("升級骰子卡時，手氣的門檻不會被改掉", up != "" and str(cards[up].text).contains("手氣 5") and str(cards[up].text).contains("+2/+2"))
+	var slow := speed
+	speed = 1.0
+	dev_dice = [6]
+	me.hand = []
+	me.board = [mk_minion("c_game_hot", 0), mk_minion("c_game_daruma", 0)]
+	render()
+	roll_die(0)
+	await get_tree().create_timer(0.75).timeout
+	await shot(OS.get_user_data_dir() + "/uitest_dice.png")
+	await get_tree().create_timer(1.2).timeout
+	var kids := fx.get_child_count()
+	apply_fx({k = "dice", pi = 1, r = 4, v = 5, a = false})
+	await get_tree().create_timer(1.15).timeout
+	var shown := fx.get_child_count() > kids
+	await shot(OS.get_user_data_dir() + "/uitest_dice_foe.png")
+	await get_tree().create_timer(1.2).timeout
+	dev_check("連線的客人也看得到對方擲的骰子，演完會收掉", shown and fx.get_child_count() <= kids)
+	speed = slow
+	dev_dice = []
 	G.active = -1
 
 

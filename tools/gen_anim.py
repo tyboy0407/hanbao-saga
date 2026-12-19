@@ -1217,6 +1217,53 @@ def build():
     a("wokking", detach([5]), flame([0]), fx("ember", rect=(4, 0, 27, 7), n=5), blink([6, 7], hide=[8], at=(13, 14)),
       move([2, 3, 4, 5], rep((0, 0), 6) + [(1, 0), (-1, 0)]))
 
+    # ---- 夜市遊戲攤
+    G = "c_game_"
+    a("doll", breathe(27, wide=True), blink())
+    a("big_doll", breathe(28, wide=True), blink(), fx("heart", x=28, y=9, period=16, life=10, rise=6, t0=4),
+      fx("sparkle", pts=[(3, 13, 12), (28, 14, 26)], small=True))
+    a(G + "hoop", breathe(26, still=[11], lag=[5, 6]), blink(), wag([0, 1], (21, 23), deg=12, period=8), bob([11], period=16, phase=4))
+    a(G + "balloon", move([4], UP8), move([5], UP8, phase=2), move([6], UP8, phase=4), move([7], UP8, phase=6),
+      pulse([8], 16, 21, rep((1, 1), 8) + rep((1.08, 1.08), 8)), blink(), fx("glint", rect=(11, 9, 21, 21), at=10, span=6))
+    a(G + "dart", breathe(26, lag=[3]), move([9, 10, 11, 12], rep((0, 0), 4) + [(-1, 1), (-1, 1), (-2, 2), (-2, 2), (-2, 2), (1, -1), (1, -1), (0, 0)] + rep((0, 0), 4)),
+      fx("glint", rect=(24, 10, 31, 20), at=2, span=5, period=16))
+    a(G + "token", move([4, 5, 6, 7, 8], UP16), blink(), show([2], ev(lambda f: f % 8 < 5)), move([13], TOSS), move([12], rep((0, 0), 8), phase=0),
+      fx("glint", rect=(5, 22, 11, 27), at=6, span=5, period=16))
+    a(G + "pinball", move([8], [(0, 0), (-2, -2), (-4, -4), (-6, -2), (-8, 1), (-6, 4), (-3, 6), (0, 8), (1, 6), (2, 4), (1, 2), (0, 0), (-2, -3), (-3, -6), (-1, -4), (0, -2)]),
+      show([7, 9], []), pulse([2], 10, 10, rep((1, 1), 3) + rep((1.2, 1.2), 2) + rep((1, 1), 11)),
+      pulse([4], 15, 17, rep((1, 1), 5) + rep((1.2, 1.2), 2) + rep((1, 1), 9)),
+      wag([5], (8, 23), poses=rep(0, 6) + [-28, -28] + rep(0, 8)), wag([6], (23, 23), poses=rep(0, 7) + [28, 28] + rep(0, 7)),
+      show([10], ev(lambda f: f % 8 < 5)))
+    a(G + "again", move([6], [(0, 0), (0, 0), (0, -1), (0, -1), (0, 0), (0, 0), (1, 0), (2, 0), (3, 0), (3, 0), (2, 0), (1, 0), (0, 0), (0, 0), (0, 0), (0, 0)]),
+      show([4], ev(lambda f: f % 8 < 5)), show([9], ev(lambda f: f % 16 < 6)), fx("glint", rect=(1, 9, 15, 22), at=12, span=5, period=16))
+    a(G + "plush", breathe(27, wide=True), sway([0, 1], 11, k=0.16, period=16), wag([5], (21, 22), deg=14, period=8),
+      fx("heart", x=26, y=12, period=16, life=10, rise=6, t0=6))
+    a(G + "daruma", wag([1], (16, 29), deg=7, period=16), blink(at=(21, 22)), fx("glint", rect=(4, 3, 28, 29), at=10, span=8),
+      fx("sparkle", pts=[(4, 5, 6), (28, 6, 20)], small=True))
+    a(G + "mahjong", breathe(26, lag=[5]), wag([13, 14, 15, 16, 17], (22, 26), deg=10, period=16), fx("glint", rect=(21, 14, 30, 26), at=8, span=5, period=16),
+      fx("note", x=28, y=9, period=16, life=10, rise=6, t0=2))
+    a(G + "bingo", bob(period=16, still=[14]), show([10], ev(lambda f: f >= 3)), show([11], ev(lambda f: f >= 7)), show([12], ev(lambda f: f >= 11)),
+      show([13], ev(lambda f: f >= 15)), show([14], ev(lambda f: f >= 15 and f % 4 < 3)), fx("star", x=26, y=12, period=32, life=12, rise=8, t0=16))
+    a(G + "poke", move([17], rep((2, 2), 4) + rep((0, 0), 4)), show([15], ev(lambda f: f % 8 >= 4)), show([16], ev(lambda f: f % 8 < 5)),
+      fx("glint", rect=(3, 4, 28, 8), at=8, span=6, period=16))
+    a(G + "gunner", breathe(26, lag=[3, 4, 5]), blink(), move([10, 11, 13], rep((0, 0), 10) + [(-1, 1), (-2, 2), (-1, 1), (-1, 1), (0, 0), (0, 0)]),
+      fx("sparkle", pts=[(30, 10, 10), (30, 10, 26)], small=True))
+    a(G + "cheat", breathe(27, still=[0], lag=[4]), move([10], rep((0, 0), 4) + rep((0, 1), 4)), bob([0], period=8), fx("glint", rect=(22, 17, 31, 27), at=6, span=5, period=16))
+    a(G + "hot", detach([2]), flame([0]), fx("ember", rect=(4, 0, 27, 9), n=5), blink(at=(13, 14)), move([2], rep((0, 0), 4) + rep((0, 1), 2) + rep((0, 0), 2)))
+    OPEN = rep(0, 8) + [4, 8, 8, 8, 8, 4, 0, 0]
+    a(G + "claw", move([0, 2], UP16), wag([9, 10, 13], (11, 13), poses=OPEN), wag([11, 12, 14], (20, 13), poses=[-d for d in OPEN]),
+      move([4, 5, 6], rep((0, 0), 10) + [(0, 1), (0, 2), (0, 2), (0, 1), (0, 0), (0, 0)]), blink(), show([15], ev(lambda f: f % 8 < 4)))
+    a(G + "gacha", move([6], UP16), blink(), wag([10, 11], (11, 24), poses=rep(0, 4) + [45, 90, 90, 90] + rep(0, 8)), move([3], UP8), move([4], UP8, phase=3), move([5], UP8, phase=5),
+      move([13], rep((0, -3), 6) + [(0, -2), (0, -1)] + rep((0, 0), 8)), fx("sparkle", pts=[(4, 5, 6), (28, 4, 20)], small=True))
+    a(G + "tsumo", move([2, 3], UP16), fx("glint", rect=(8, 9, 23, 13), at=6, span=6), move([12], rep((0, 0), 4) + rep((0, -1), 2) + rep((0, -2), 4) + rep((0, -1), 2) + rep((0, 0), 4)),
+      fx("sparkle", pts=[(15, 20, 8), (15, 20, 24)], small=True))
+    a(G + "dealer", breathe(26, ops=[0, 2, 3]), wag([9, 10], (5, 24), deg=12, period=4), move([11], [(0, 0), (1, 0), (0, 0), (-1, 0)]), move([12], TOSS),
+      fx("glint", rect=(0, 20, 11, 30), at=10, span=5))
+    a(G + "jackpot", wag([0, 1, 2, 3], (16, 18), deg=5, period=16), move([4, 5, 6], UP8), move([7, 8, 9], UP8, phase=4), move([10, 11, 12], RISE),
+      move([15], rep((0, 0), 4) + rep((0, -1), 4)), show([18], ev(lambda f: f % 8 < 5)), fx("sparkle", pts=[(3, 4, 2), (28, 5, 12), (16, 24, 22)]))
+    a(G + "crane", show([2], ev(lambda f: f % 8 < 5)), move([9, 10, 11], rep((0, 0), 4) + [(-1, 0), (-2, 0), (-3, 0), (-3, 1), (-3, 2), (-3, 2), (-3, 1), (-3, 0), (-2, 0), (-1, 0)] + rep((0, 0), 2)),
+      move([14], rep((0, 0), 8) + rep((1, 0), 4) + rep((-1, 0), 4)), fx("glint", rect=(6, 6, 25, 18), at=18, span=7))
+
 
 if __name__ == "__main__":
     main()

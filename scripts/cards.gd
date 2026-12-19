@@ -16,6 +16,7 @@ const KW := {
 	poison = {name = "有毒", tip = "被它造成傷害的手下直接陣亡（鍋蓋擋得住）。"},
 	lifesteal = {name = "吸血", tip = "它造成多少傷害，你的英雄就回多少血。"},
 	reborn = {name = "九條命", tip = "第一次陣亡時，以 1 點生命復活（身上的強化會消失）。"},
+	luck = {name = "手氣", tip = "打出時擲一顆骰子（1～6 點）。「手氣 4」就是擲到 4 點以上才有獎。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
 const MINION_KW := ["taunt", "charge", "shield", "stealth", "poison", "lifesteal", "reborn"]
@@ -45,6 +46,8 @@ static var CARDS: Dictionary = {
 	# ---- 衍生物（沒有 rar：抽不到，也不能放進牌組） ----
 	pearl = {name = "珍珠", art = "⚫", cost = 0, type = "minion", atk = 1, hp = 1, cls = "boba"},
 	lil = {name = "鍋貼小弟", art = "🥟", cost = 1, type = "minion", atk = 1, hp = 1},
+	doll = {name = "小布偶", art = "🧸", cost = 1, type = "minion", atk = 1, hp = 1},
+	big_doll = {name = "大布偶", art = "🧸", cost = 3, type = "minion", atk = 3, hp = 3},
 	coin = {name = "紅包", art = "🧧", cost = 0, type = "spell", text = "本回合多得到 1 枚銅板。",
 		play = {op = "gain_coin", n = 1}},
 
@@ -357,9 +360,10 @@ static var SERIES: Array = [
 const PACK_COVERS := [
 	{id = "lantern", name = "憨燈籠"}, {id = "stall", name = "小吃攤"}, {id = "goldfish", name = "金魚池"},
 	{id = "ice", name = "剉冰山"}, {id = "wok", name = "快炒鍋"}, {id = "firework", name = "夜空煙火"},
-	{id = "animals", name = "動物幫"},
+	{id = "animals", name = "動物幫"}, {id = "game", name = "遊戲攤"},
 ]
 const COVER_WORDS := [
+	["game", "戲骰獎"],
 	["firework", "煙慶祭節"], ["goldfish", "魚撈水"], ["ice", "冰雪涼凍"], ["wok", "炒鍋辣火炸"], ["stall", "攤吃經典"], ["lantern", "燈廟"], ["animals", "動物貓狗鼠鴿"],
 ]
 
@@ -411,7 +415,19 @@ const OPS := {
 	freeze_target = {args = [], target = "any"},
 	freeze_enemies = {args = []},
 	coin_if = {args = ["n"], cond = true},
+	buff_self = {args = ["a", "h"]},
+	damage_random_minion = {args = ["n"], dmg = true},
+	damage_own_others = {args = ["n"], dmg = true},
+	steal_minion = {args = ["n"]},
+	roll = {args = []},
+	duel = {args = []},
 }
+## 手氣：roll 擲一顆骰子；duel 雙方各擲一顆，自己比較大或平手算 6 點、輸了算 1 點。
+## 排在它們後面的效果可以多寫 lo、hi（點數在這個範圍才發動，沒寫就是都發動），
+## 還有 dice（哪一個數字直接用骰子的點數，例如 dice = "n"）。一直算到下一次擲骰子為止。
+const DICE_OPS := ["roll", "duel"]
+const DICE_ARGS := ["n", "count", "times"]   # 可以改用點數的數字
+const TRIGGER_KEYS := ["battlecry", "deathrattle", "end_turn", "on_roll", "play"]
 ## coin_if 可以選的條件（順序就是工作室選單的順序）。判斷寫在 main.gd 的 cond_ok()。
 const CONDS := {
 	enemy_frozen = "有敵人被凍結",
@@ -425,9 +441,9 @@ const CONDS := {
 	hp_lower = "你的英雄生命比對手低",
 }
 const FREEZE_OPS := ["freeze_target", "freeze_enemies", "freeze_random"]
-const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10]}
+const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10], lo = [1, 6], hi = [1, 6]}
 const TARGET_SPECS := ["any", "enemy", "minion", "enemy_minion", "friendly_minion"]
-const MAX_STEPS := 4   # 一個時機最多幾個效果
+const MAX_STEPS := 6   # 一個時機最多幾個效果
 
 
 static func has_series(sid: String) -> bool:
@@ -521,7 +537,7 @@ static func add_custom(data: Dictionary) -> Array:
 	# 第二輪：所有卡都進來之後，才能檢查「召喚」的對象存不存在
 	for id in added:
 		var d: Dictionary = CARDS[id]
-		for key in ["battlecry", "deathrattle", "end_turn", "play"]:
+		for key in TRIGGER_KEYS:
 			if not d.has(key):
 				continue
 			var keep: Array = d[key].filter(func(e: Dictionary) -> bool:
@@ -576,7 +592,7 @@ static func _build_card(c: Dictionary):
 		d.cls = cls
 	var keys: Array = ["play"]
 	if type == "minion":
-		keys = ["battlecry", "deathrattle", "end_turn"]
+		keys = ["battlecry", "deathrattle", "end_turn", "on_roll"]   # on_roll：自己每擲一次骰子
 		d.atk = _int(c.get("atk"), 0, 20)
 		d.hp = _int(c.get("hp"), 1, 30, 1)
 		var kw: Array = []
@@ -590,17 +606,27 @@ static func _build_card(c: Dictionary):
 		var sp := _int(c.get("spell_power"), 0, 5)
 		if sp > 0:
 			d.spell_power = sp
+		var up := _int(c.get("luck_up"), 0, 5)
+		if up > 0:
+			d.luck_up = up      # 自己擲的骰子點數 +N
+		if c.get("reroll", false) == true:
+			d.reroll = true     # 每回合第一次擲出 3 點以下時重擲
 	var need := ""   # 這張卡需要哪一種目標
 	for key in keys:
 		var raw_list = c.get(key, [])
 		if not (raw_list is Array):
 			continue
 		var list: Array = []
+		var rolled: bool = key == "on_roll"   # 前面擲過骰子了沒（擲骰時的效果，用的就是剛擲出來的點數）
 		for e in raw_list:
 			if not (e is Dictionary) or not OPS.has(str(e.get("op", ""))) or list.size() >= MAX_STEPS:
 				continue
 			var op := str(e.op)
 			var spec: Dictionary = OPS[op]
+			if DICE_OPS.has(op):
+				if key == "on_roll":
+					continue   # 擲骰時再擲骰會沒完沒了
+				rolled = true
 			if spec.has("target"):
 				if key != "battlecry" and key != "play":
 					continue   # 收攤和打烊發動時沒辦法讓玩家指定目標
@@ -617,6 +643,16 @@ static func _build_card(c: Dictionary):
 					step.cond = str(CONDS.keys()[0])
 			if spec.get("dmg", false) and key == "play":
 				step.spell = true
+			if rolled and not DICE_OPS.has(op):
+				var lo := _int(e.get("lo"), 1, 6, 1)
+				var hi := _int(e.get("hi"), 1, 6, 6)
+				if lo > 1:
+					step.lo = lo
+				if hi < 6:
+					step.hi = maxi(lo, hi)
+				var by := str(e.get("dice", ""))
+				if DICE_ARGS.has(by) and spec.args.has(by):
+					step.dice = by
 			list.append(step)
 		if not list.is_empty():
 			d[key] = list
@@ -635,6 +671,8 @@ static func _derive_ai(d: Dictionary) -> void:
 	var minion: bool = d.type == "minion"
 	var ops: Array = []
 	for e in d.get("battlecry" if minion else "play", []):
+		if DICE_OPS.has(e.op):
+			continue
 		ops.append(e.op)
 		if d.has("ai"):
 			continue
@@ -671,10 +709,22 @@ static func _derive_ai(d: Dictionary) -> void:
 
 ## 這張卡有沒有「凍結」的效果（卡面旁邊要不要顯示凍結的說明）。
 static func has_freeze(d: Dictionary) -> bool:
-	for key in ["battlecry", "deathrattle", "end_turn", "play"]:
+	for key in TRIGGER_KEYS:
 		var eff = d.get(key, [])
 		for e in (eff if eff is Array else [eff]):   # 內建卡只有一個效果時是直接寫成字典
 			if FREEZE_OPS.has(e.op):
+				return true
+	return false
+
+
+## 這張卡跟骰子有沒有關係（會擲骰子，或會影響骰子）。
+static func has_dice(d: Dictionary) -> bool:
+	if d.has("luck_up") or d.has("reroll") or d.has("on_roll"):
+		return true
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if DICE_OPS.has(e.op):
 				return true
 	return false
 
@@ -783,8 +833,8 @@ static func _up_card(id: String, kind: String):
 			var changed := false
 			for e in list:
 				for a in UP_OPS.get(e.op, []):
-					if not e.has(a):
-						continue
+					if not e.has(a) or e.get("dice", "") == a:
+						continue   # 數字是擲出來的就沒辦法加量
 					var r: Array = _bump_text(text, int(e[a]), int(e[a]) + 1, at)
 					if r.is_empty():
 						return null   # 說明裡找不到這個數字，就不提供「加量」
@@ -828,7 +878,8 @@ static func _bump_text(text: String, old: int, new: int, from: int) -> Array:
 			var j := i
 			while j < text.length() and text[j] >= "0" and text[j] <= "9":
 				j += 1
-			if int(text.substr(i, j - i)) == old:
+			var odds: bool = text.substr(0, i).ends_with("手氣 ") or text.substr(0, i).ends_with("～") or text.substr(j, 1) == "～"
+			if not odds and int(text.substr(i, j - i)) == old:   # 「手氣 4」「1～2 點」是骰子的點數，不是效果的數字
 				best = i
 				blen = j - i
 				break

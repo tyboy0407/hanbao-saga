@@ -161,11 +161,21 @@ const OPS_UI = {
   freeze_target: { label: "凍結指定的目標", args: {}, target: "enemy" },
   freeze_enemies: { label: "凍結所有敵人（英雄和手下）", args: {} },
   coin_if: { label: "達成條件時，獲得銅板", args: { n: "枚數" }, max: { n: 10 } },
+  buff_self: { label: "強化自己", args: { a: "攻擊 +", h: "生命 +" }, only: ["battlecry", "end_turn", "on_roll"] },
+  damage_random_minion: { label: "對一個隨機敵方手下造成傷害", args: { n: "傷害" } },
+  damage_own_others: { label: "對自己的其他手下造成傷害", args: { n: "傷害" } },
+  steal_minion: { label: "偷走對手一個隨機手下（攻擊力 N 以下）", args: { n: "攻擊力" } },
+  roll: { label: "🎲 手氣：擲一顆骰子", args: {} },
+  duel: { label: "🎲 雙方各擲一次（贏或平手算 6 點，輸了算 1 點）", args: {} },
 };
+const DICE_OPS = ["roll", "duel"];
+/** 這一格前面擲過骰子了沒（擲骰時的效果，用的就是剛擲出來的點數） */
+const rolledBefore = (c, key, i) => key === "on_roll" || (c[key] || []).slice(0, i).some((e) => DICE_OPS.includes(e.op));
 const TRIGGERS = {
   battlecry: ["登場", "從手牌打出來的時候"],
   deathrattle: ["收攤", "這個手下陣亡的時候"],
   end_turn: ["打烊", "自己的回合結束的時候"],
+  on_roll: ["擲骰時", "這個手下在場上，你每擲一次骰子的時候"],
   play: ["法術效果", "打出這張法術的時候"],
 };
 const TARGETS = { any: "任何目標", enemy: "敵人（英雄或手下）", minion: "任何手下", enemy_minion: "敵方手下", friendly_minion: "友方手下" };
@@ -185,7 +195,7 @@ const allSeries = () => [...B().series, ...custom.series];
 const seriesOf = (id) => allSeries().find((s) => s.id === id) || B().series[0];
 const cardsIn = (sid) => custom.cards.filter((c) => c.series === sid);
 const curCard = () => custom.cards.find((c) => c.id === sel.card) || null;
-const triggersOf = (c) => (c.type === "minion" ? ["battlecry", "deathrattle", "end_turn"] : ["play"]);
+const triggersOf = (c) => (c.type === "minion" ? ["battlecry", "deathrattle", "end_turn", ...(B().ops.roll ? ["on_roll"] : [])] : ["play"]);
 const newId = (p) => p + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
 const minionChoices = (self) => [
   ...B().cards.filter((c) => c.type === "minion"),
@@ -223,7 +233,8 @@ function fixTarget(c) {
 }
 function opAllowed(op, key) {
   const spec = B().ops[op], ui = OPS_UI[op];
-  if (!ui) return false;
+  if (!ui || !spec) return false;
+  if (key === "on_roll" && DICE_OPS.includes(op)) return false;
   if (spec.target && key !== "battlecry" && key !== "play") return false;
   return !ui.only || ui.only.includes(key);
 }
@@ -262,17 +273,42 @@ function phrase(e, c) {
     case "copy_deck": return e.n > 1 ? `複製對手牌庫裡的 ${e.n} 張牌，放進你的手牌` : "複製對手牌庫裡的一張牌，放進你的手牌";
     case "freeze_target": return `凍結${T}`;
     case "freeze_enemies": return "凍結所有敵人";
+    case "buff_self": return `自己 +${e.a}/+${e.h}`;
+    case "damage_random_minion": return `對一個隨機敵方手下造成 ${e.n} 點傷害`;
+    case "damage_own_others": return `對你的其他手下造成 ${e.n} 點傷害`;
+    case "steal_minion": return e.n >= 20 ? "偷走對手一個隨機手下" : `偷走對手一個攻擊力 ${e.n} 以下的隨機手下`;
     case "coin_if": return `如果${B().conds[e.cond] || "達成條件"}，獲得 ${e.n} 枚銅板`;
   }
   return "";
 }
+/** 一個時機的說明。擲過骰子之後的效果，前面會寫點數條件。 */
+function phrases(c, key) {
+  let out = "", sep = "", rolled = key === "on_roll", duel = false;
+  for (const e of c[key] || []) {
+    if (DICE_OPS.includes(e.op)) {
+      out += (out ? "。" : "") + (e.op === "duel" ? "雙方各擲一次骰子" : "擲骰子"); sep = "，"; rolled = true; duel = e.op === "duel";
+      continue;
+    }
+    const lo = e.lo || 1, hi = e.hi || 6;
+    let when = "";
+    if (rolled && (lo > 1 || hi < 6)) {
+      when = duel ? (lo > 1 ? "你贏或平手：" : "你輸了：") : hi === 6 ? `手氣 ${lo}：` : lo === hi ? `${lo} 點：` : `${lo}～${hi} 點：`;
+    }
+    // 數字用骰子的點數：把那個數字換成「等同點數」
+    const text = rolled && e.dice ? phrase({ ...e, [e.dice]: 99 }, c).replace(/ ?99 ?點/, "等同點數的").replace(/ ?99 ?(個|張|次|枚)/, "（點數）$1") : phrase(e, c);
+    out += sep + when + text; sep = rolled ? "；" : "，";
+  }
+  return out.replaceAll("擲骰子，手氣 ", "手氣 ");
+}
 function autoText(c) {
   const lines = [];
+  if (c.type === "minion" && c.luck_up > 0) lines.push(`你擲的骰子點數 +${c.luck_up}。`);
+  if (c.type === "minion" && c.reroll) lines.push("每回合第一次擲出 3 點以下時，重擲一次。");
   if (c.type === "minion" && c.spell_power > 0) lines.push(`【重口味】你的法術傷害 +${c.spell_power}。`);
   for (const key of triggersOf(c)) {
     const steps = c[key] || [];
     if (!steps.length) continue;
-    lines.push((key === "play" ? "" : `【${TRIGGERS[key][0]}】`) + steps.map((e) => phrase(e, c)).join("，") + "。");
+    lines.push((key === "play" ? "" : `【${TRIGGERS[key][0]}】`) + phrases(c, key) + "。");
   }
   return lines.join("\n");
 }
@@ -357,6 +393,11 @@ function stepHTML(c, key, e, i) {
     args = `<label class="arg">條件<select class="wide" data-trg="${key}" data-i="${i}" data-k="cond">${
       Object.entries(B().conds).map(([id, text]) => opt(id, text, e.cond)).join("")}</select></label>` + args;
   }
+  if (rolledBefore(c, key, i) && !DICE_OPS.includes(e.op)) {     // 前面擲過骰子：可以限定點數，或把數字換成點數
+    const can = spec.args.filter((a) => ["n", "count", "times"].includes(a));
+    args += `<label class="arg">點數<input type="number" min="1" max="6" value="${e.lo || 1}" data-trg="${key}" data-i="${i}" data-k="lo" aria-label="最少幾點">～<input type="number" min="1" max="6" value="${e.hi || 6}" data-trg="${key}" data-i="${i}" data-k="hi" aria-label="最多幾點">才發動</label>`;
+    if (can.length) args += `<label class="arg">用骰子點數當<select data-trg="${key}" data-i="${i}" data-k="dice">${opt("", "（不用）", e.dice || "")}${can.map((a) => opt(a, ui.args[a], e.dice || "")).join("")}</select></label>`;
+  }
   return `<div class="step"><select class="op" aria-label="效果" data-trg="${key}" data-i="${i}" data-k="op" data-re="1">${options}</select>${args}
     <button class="btn small grey" data-act="delStep" data-trg="${key}" data-i="${i}" aria-label="拿掉這個效果">✕</button></div>`;
 }
@@ -379,7 +420,9 @@ function cardForm(c) {
   if (minion) {
     html += `<p class="hint" id="budget"></p><h3>關鍵字</h3><div class="checks">
       ${minionKw().map((k) => `<label><input type="checkbox" data-kw="${k}" ${c.kw.includes(k) ? "checked" : ""}>${B().kw[k].name} <small>${B().kw[k].tip}</small></label>`).join("")}
-      <label>重口味 +<input type="number" min="0" max="5" value="${c.spell_power}" data-f="spell_power" style="width:64px"> <small>你的法術傷害增加（0 就是沒有）</small></label></div>`;
+      <label>重口味 +<input type="number" min="0" max="5" value="${c.spell_power}" data-f="spell_power" style="width:64px"> <small>你的法術傷害增加（0 就是沒有）</small></label>
+      ${B().ops.roll ? `<label>骰子點數 +<input type="number" min="0" max="5" value="${c.luck_up || 0}" data-f="luck_up" style="width:64px"> <small>這個手下在場上時，你擲的骰子點數增加（0 就是沒有）</small></label>
+      <label><input type="checkbox" data-f="reroll" ${c.reroll ? "checked" : ""}>耍賴重擲 <small>每回合第一次擲出 3 點以下時，自動重擲一次</small></label>` : ""}</div>`;
   }
   html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
     ${esc(B().kw.freeze.name)}：${esc(B().kw.freeze.tip)}</p>`;
@@ -517,12 +560,12 @@ function onEdit(ev) {
       const targeted = triggersOf(c).flatMap((key) => c[key] || []).filter((x) => B().ops[x.op].target).length;
       if (targeted <= 1) delete c.target;   // 換了效果：目標對象回到那個效果的預設
     }
-    else if (k === "id" || k === "cond") e[k] = el.value;
+    else if (k === "id" || k === "cond" || k === "dice") e[k] = el.value;
     else if (ev.type === "change" || el.value !== "") e[k] = num(el);
   } else if (el.dataset.f) {
     const f = el.dataset.f;
     if (f === "type") switchType(c, el.value);
-    else if (f === "auto_text") c.auto_text = el.checked;
+    else if (f === "auto_text" || f === "reroll") c[f] = el.checked;
     else if (el.type === "number") { if (ev.type === "change" || el.value !== "") c[f] = num(el); }
     else if (f === "rar") c.rar = +el.value;
     else c[f] = el.value;
@@ -541,7 +584,7 @@ function switchType(c, type) {
   if (c.type === type) return;
   if (type === "spell") {
     c.play = [...(c.battlecry || []), ...(c.end_turn || []), ...(c.deathrattle || [])].filter((e) => opAllowed(e.op, "play")).slice(0, B().max_steps);
-    for (const k of ["battlecry", "deathrattle", "end_turn", "atk", "hp", "kw", "spell_power"]) delete c[k];
+    for (const k of ["battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll"]) delete c[k];
   } else {
     c.battlecry = (c.play || []).filter((e) => opAllowed(e.op, "battlecry"));
     delete c.play;

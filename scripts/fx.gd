@@ -194,3 +194,34 @@ class Lanterns extends Control:
 			var a := 0.08 + 0.12 * absf(sin(t * 0.8 + i))
 			draw_circle(Vector2(x, y), r * 3.0, Color(col, a * 0.3))
 			draw_circle(Vector2(x, y), r, Color(col, a + 0.1))
+
+
+## 一顆骰子（手氣）。face 是朝上的點數，hot 是擲到最大的時候發金光。中心在 (0, 0)。
+class Die extends Control:
+	const SPOTS := {1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]}
+	var face := 1:
+		set(v):
+			face = clampi(v, 1, 6)
+			queue_redraw()
+	var hot := false:
+		set(v):
+			hot = v
+			queue_redraw()
+	var side := 78.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color("fffaf0")
+		st.border_color = Color("e8a317") if hot else Color("3a2416")
+		st.set_border_width_all(5)
+		st.set_corner_radius_all(16)
+		st.shadow_color = Color(1.0, 0.82, 0.25, 0.8) if hot else Color(0, 0, 0, 0.5)
+		st.shadow_size = 20 if hot else 9
+		draw_style_box(st, Rect2(-side / 2, -side / 2, side, side))
+		for i in SPOTS[face]:
+			var p := Vector2(i % 3 - 1, i / 3 - 1) * side * 0.27
+			# 一點是紅色的大圓點，跟夜市攤子上的骰子一樣；四點也是紅的
+			draw_circle(p, side * (0.15 if face == 1 else 0.092), Color("d9303e") if face == 1 or face == 4 else Color("3a2416"), true, -1.0, true)
