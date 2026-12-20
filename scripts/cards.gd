@@ -17,6 +17,7 @@ const KW := {
 	lifesteal = {name = "吸血", tip = "它造成多少傷害，你的英雄就回多少血。"},
 	reborn = {name = "九條命", tip = "第一次陣亡時，以 1 點生命復活（身上的強化會消失）。"},
 	luck = {name = "手氣", tip = "打出時擲一顆骰子（1～6 點）。「手氣 4」就是擲到 4 點以上才有獎。"},
+	field = {name = "領域", tip = "雙方都受影響，場上只有一個。被新的領域蓋掉就失效，洗回主人的牌庫。"},
 	doll = {name = "布偶", tip = "小布偶、大布偶、絨毛布偶都算布偶，有些卡會強化它們。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
@@ -51,6 +52,12 @@ static var CARDS: Dictionary = {
 	big_doll = {name = "大布偶", art = "🧸", cost = 3, type = "minion", atk = 3, hp = 3, doll = true},
 	coin = {name = "紅包", art = "🧧", cost = 0, type = "spell", text = "本回合多得到 1 枚銅板。",
 		play = {op = "gain_coin", n = 1}},
+
+	# ---- 領域：打出後留在場上，改變雙方的規則（規則清單在 FIELDS；一副牌組只能帶一張） ----
+	fd_crowd = {name = "人潮洶湧", art = "🏮", rar = 0, cost = 3, type = "field", field = {k = "draw", n = 1},
+		text = "雙方在自己的回合開始時，多抽 1 張牌。"},
+	fd_blackout = {name = "夜市大停電", art = "🕯", rar = 1, cost = 2, type = "field", field = {k = "no_power"},
+		text = "雙方都不能使用攤販能力。"},
 
 	# ---- 中立手下 ----
 	cat = {name = "夜市野貓", art = "🐈", rar = 0, cost = 1, type = "minion", atk = 1, hp = 1, kw = ["charge"]},
@@ -335,9 +342,28 @@ static func rar_of(id: String) -> int:
 	return CARDS[id].get("rar", 0)
 
 
-## 一副牌組裡，這張卡最多能放幾張。
+## 一副牌組裡，這張卡最多能放幾張（領域卡只要一張，收藏也收一張就算收滿）。
 static func limit_of(id: String) -> int:
+	if is_field(id):
+		return 1
 	return RARITY[rar_of(id)].limit
+
+
+static func is_field(id: String) -> bool:
+	return CARDS.has(id) and CARDS[id].type == "field"
+
+
+## 這副牌組裡的領域卡（沒有就是空字串）。
+static func field_in(deck: Array) -> String:
+	for id in deck:
+		if is_field(str(id)):
+			return str(id)
+	return ""
+
+
+## 這張卡是領域卡，而牌組裡已經有一張了（領域卡不管哪一張，一副牌組總共只能帶一張）。
+static func field_full(deck: Array, id: String) -> bool:
+	return is_field(id) and field_in(deck) != ""
 
 
 ## 這位攤販能不能用這張卡（共用卡大家都能用，專用卡只有指定的攤販能用）。
@@ -386,6 +412,22 @@ static func cover_of(ser: Dictionary) -> String:
 			if sname.contains(ch):
 				return row[0]
 	return PACK_COVERS[1 + absi(hash(str(ser.get("id", "")))) % (PACK_COVERS.size() - 1)].id
+
+## 領域卡的規則（卡片的 field 欄位：k 是哪一條、n 是數字、id 是召喚誰）。text 裡的 {n}、{m} 會換成數字和手下。
+## 加新的規則：這裡加一條，再到 main.gd 找 fld(" 補上效果、到 field_value() 補上電腦怎麼估它值多少。
+const FIELDS := {
+	draw = {label = "回合開始多抽牌", args = ["n"], max = 3, color = "8a3b1f", text = "雙方在自己的回合開始時，多抽 {n} 張牌。"},
+	no_power = {label = "不能用攤販能力", args = [], color = "14131f", text = "雙方都不能使用攤販能力。"},
+	cheap = {label = "每回合第一個手下比較便宜", args = ["n"], max = 3, color = "7a5a16", text = "雙方每回合打出的第一個手下，費用 -{n}。"},
+	burn = {label = "回合結束時，所有手下受傷", args = ["n"], max = 5, color = "8a2a10", text = "每個回合結束時，所有手下受到 {n} 點傷害。"},
+	chill = {label = "手下一上場就被凍結", args = [], color = "23508a", text = "所有手下一上場就被【凍結】。"},
+	haste = {label = "手下上場時獲得衝衝衝", args = [], color = "a03a0c", text = "所有手下上場時獲得【衝衝衝】。"},
+	spawn = {label = "回合結束時，召喚手下", args = ["n"], max = 3, id = true, color = "2f5a34", text = "雙方在自己的回合結束時，召喚 {n} 個 {m}。"},
+	garbage = {label = "回合結束時，消滅生命最低的手下", args = [], color = "3c4a2a", text = "每個回合結束時，消滅場上生命最低的一個手下。"},
+	luck = {label = "所有骰子點數增加", args = ["n"], max = 5, color = "5a2a86", text = "雙方擲的骰子點數 +{n}（最多 6 點）。"},
+	gamble = {label = "回合開始擲骰子賭運氣", args = ["n"], max = 5, color = "6a1240",
+		text = "自己的回合開始時擲骰子。1～2：英雄受到 {n} 點傷害；3～4：抽 1 張牌；5～6：獲得 {n} 枚銅板。"},
+}
 
 ## 效果積木。args：需要的數字；target：要指定目標（"any" 誰都行、"minion" 只能指定手下）；
 ## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下；cond：要選一個條件（見 CONDS）。
@@ -555,6 +597,11 @@ static func add_custom(data: Dictionary) -> Array:
 				d.erase(key)
 			else:
 				d[key] = keep
+		if d.type == "field":
+			if d.field.has("id") and not (CARDS.has(d.field.id) and CARDS[d.field.id].type == "minion"):
+				CARDS.erase(id)
+				warn.append("跳過卡片「%s」：領域要召喚的手下不存在" % d.name)
+			continue
 		if d.type == "spell" and not d.has("play"):
 			CARDS.erase(id)
 			warn.append("跳過卡片「%s」：法術至少要有一個效果" % d.name)
@@ -584,8 +631,8 @@ static func _build_card(c: Dictionary):
 	if cname == "":
 		return "沒有名稱"
 	var type := str(c.get("type", ""))
-	if type != "minion" and type != "spell":
-		return "類型要是手下或法術"
+	if type != "minion" and type != "spell" and type != "field":
+		return "類型要是手下、法術或領域"
 	var d := {name = cname, art = "？", custom = true, type = type, series = "base",
 		cost = _int(c.get("cost"), 0, 10), rar = _int(c.get("rar"), 0, RARITY.size() - 1)}
 	var text := str(c.get("text", "")).strip_edges()
@@ -598,6 +645,17 @@ static func _build_card(c: Dictionary):
 	if HEROES.has(cls):
 		d.cls = cls
 	var keys: Array = ["play"]
+	if type == "field":
+		var raw = c.get("field", {})
+		var k := str(raw.get("k", "")) if raw is Dictionary else ""
+		if not FIELDS.has(k):
+			return "領域要選一條規則"
+		d.field = {k = k}
+		if FIELDS[k].args.has("n"):
+			d.field.n = _int(raw.get("n"), 1, FIELDS[k].max, 1)
+		if FIELDS[k].has("id"):
+			d.field.id = str(raw.get("id", ""))
+		return d
 	if type == "minion":
 		keys = ["battlecry", "deathrattle", "end_turn", "on_roll"]   # on_roll：自己每擲一次骰子
 		d.atk = _int(c.get("atk"), 0, 20)
@@ -731,7 +789,7 @@ static func has_freeze(d: Dictionary) -> bool:
 
 ## 這張卡跟骰子有沒有關係（會擲骰子，或會影響骰子）。
 static func has_dice(d: Dictionary) -> bool:
-	if dice_passive(d):
+	if dice_passive(d) or ["luck", "gamble"].has(d.get("field", {}).get("k", "")):
 		return true
 	for key in TRIGGER_KEYS:
 		var eff = d.get(key, [])
@@ -800,7 +858,7 @@ static func up_kinds(id: String, kw: String = "") -> Array:
 	if d.type == "minion":
 		if kw != "" and not d.get("kw", []).has(kw):
 			out.append("kw_" + kw)
-	else:
+	elif d.type == "spell":
 		out.append("draw")
 	return out
 
@@ -878,7 +936,7 @@ static func _up_card(id: String, kind: String):
 			if d.has("ai") and d.ai.has("n"):
 				d.ai.n = int(d.ai.n) + 1
 	elif kind == "draw":
-		if minion:
+		if d.type != "spell":
 			return null
 		var list2: Array = (d.play if d.play is Array else [d.play]) if d.has("play") else []
 		list2.append({op = "draw", n = 1})

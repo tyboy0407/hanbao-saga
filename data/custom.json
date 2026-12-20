@@ -2327,6 +2327,132 @@
 					"lo": 3
 				}
 			]
+		},
+		{
+			"id": "c_fd_queue",
+			"series": "s_mxeootnikz",
+			"name": "排隊名店",
+			"type": "field",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "雙方每回合打出的第一個手下，費用 -1。",
+			"auto_text": false,
+			"art_desc": "掛著紅燈籠的小店和長長的排隊人龍",
+			"field": {
+				"k": "cheap",
+				"n": 1
+			}
+		},
+		{
+			"id": "c_fd_oil",
+			"series": "s_mxeootnikz",
+			"name": "油鍋沸騰",
+			"type": "field",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "每個回合結束時，所有手下受到 1 點傷害。",
+			"auto_text": false,
+			"art_desc": "滾得冒泡噴油的大油鍋",
+			"field": {
+				"k": "burn",
+				"n": 1
+			}
+		},
+		{
+			"id": "c_fd_chill",
+			"series": "s_mxg2dj34fm",
+			"name": "急凍夜市",
+			"type": "field",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "所有手下一上場就被【凍結】。",
+			"auto_text": false,
+			"art_desc": "整座攤位結滿冰柱",
+			"field": {
+				"k": "chill"
+			}
+		},
+		{
+			"id": "c_fd_fire",
+			"series": "s_mxg2dj34fm",
+			"name": "火力全開",
+			"type": "field",
+			"cost": 5,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "所有手下上場時獲得【衝衝衝】。",
+			"auto_text": false,
+			"art_desc": "火焰沖天的快炒爐和鐵鍋",
+			"field": {
+				"k": "haste"
+			}
+		},
+		{
+			"id": "c_fd_strays",
+			"series": "s_mxlip3e694",
+			"name": "浪浪樂園",
+			"type": "field",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "雙方在自己的回合結束時，召喚一隻 1/1 的夜市野貓。",
+			"auto_text": false,
+			"art_desc": "紙箱裡探出頭的貓咪和飼料碗",
+			"field": {
+				"k": "spawn",
+				"n": 1,
+				"id": "cat"
+			}
+		},
+		{
+			"id": "c_fd_truck",
+			"series": "s_mxlip3e694",
+			"name": "垃圾車來了",
+			"type": "field",
+			"cost": 4,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "每個回合結束時，消滅場上生命最低的一個手下。",
+			"auto_text": false,
+			"art_desc": "黃色垃圾車和音符",
+			"field": {
+				"k": "garbage"
+			}
+		},
+		{
+			"id": "c_fd_luck",
+			"series": "s_game_stall",
+			"name": "手氣大爆發",
+			"type": "field",
+			"cost": 1,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "雙方擲的骰子點數 +1（最多 6 點）。",
+			"auto_text": false,
+			"art_desc": "發著金光的大骰子和彩帶",
+			"field": {
+				"k": "luck",
+				"n": 1
+			}
+		},
+		{
+			"id": "c_fd_gamble",
+			"series": "s_game_stall",
+			"name": "賭一把",
+			"type": "field",
+			"cost": 4,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。",
+			"auto_text": false,
+			"art_desc": "鋪著綠絨布的賭桌，骰子和籌碼",
+			"field": {
+				"k": "gamble",
+				"n": 2
+			}
 		}
 	]
 }

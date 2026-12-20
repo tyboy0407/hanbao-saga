@@ -100,6 +100,7 @@ details { margin-top: 14px; } summary { cursor: pointer; color: var(--muted); fo
 .card .body { inset: 0; background: var(--paper); border: calc(3px * var(--k)) solid var(--ink); border-radius: calc(12px * var(--k)); box-shadow: 0 calc(4px * var(--k)) calc(8px * var(--k)) rgba(0, 0, 0, .45); }
 .card .frame { left: calc(9px * var(--k)); top: calc(17px * var(--k)); width: calc(106px * var(--k)); height: calc(68px * var(--k)); border: calc(2px * var(--k)) solid var(--ink); border-radius: calc(8px * var(--k)); }
 .card.spell .frame { border-radius: calc(34px * var(--k)); }
+.card.field .body { background: #e3efd2; } .card.field .frame { border-color: #b8860b; border-radius: calc(2px * var(--k)); filter: brightness(1.35); } .card.field .tag { background: #2f7a4a; border-radius: calc(3px * var(--k)); }
 .card img { left: calc(30px * var(--k)); top: calc(19px * var(--k)); width: calc(64px * var(--k)); height: calc(64px * var(--k)); image-rendering: pixelated; }
 .card .cn { left: 0; top: calc(85px * var(--k)); width: 100%; height: calc(20px * var(--k)); line-height: calc(20px * var(--k)); font-size: calc(14px * var(--k)); font-weight: 800; text-align: center; white-space: nowrap; }
 .card .ct { left: calc(8px * var(--k)); top: calc(104px * var(--k)); width: calc(108px * var(--k)); height: calc(49px * var(--k)); font-size: calc(11px * var(--k)); line-height: 1.45; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-wrap; }
@@ -200,7 +201,18 @@ const allSeries = () => [...B().series, ...custom.series];
 const seriesOf = (id) => allSeries().find((s) => s.id === id) || B().series[0];
 const cardsIn = (sid) => custom.cards.filter((c) => c.series === sid);
 const curCard = () => custom.cards.find((c) => c.id === sel.card) || null;
-const triggersOf = (c) => (c.type === "minion" ? ["battlecry", "deathrattle", "end_turn", ...(B().ops.roll ? ["on_roll"] : [])] : ["play"]);
+/** 領域的規則說明：把 {n}、{m} 換成數字和手下 */
+function fieldText(c) {
+  const f = c.field || {}, r = B().fields[f.k], m = anyCard(f.id);
+  return r ? r.text.replaceAll("{n}", f.n ?? 1).replaceAll("{m}", m ? `${m.atk}/${m.hp} 的${m.name}` : "手下") : "";
+}
+function newField(k) {
+  const r = B().fields[k], f = { k };
+  if (r.args.includes("n")) f.n = 1;
+  if (r.id) f.id = "cat";
+  return f;
+}
+const triggersOf = (c) => (c.type === "field" ? [] : c.type === "minion" ? ["battlecry", "deathrattle", "end_turn", ...(B().ops.roll ? ["on_roll"] : [])] : ["play"]);
 const newId = (p) => p + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
 const minionChoices = (self) => [
   ...B().cards.filter((c) => c.type === "minion"),
@@ -310,6 +322,7 @@ function phrases(c, key) {
   return out.replaceAll("擲骰子，手氣 ", "手氣 ");
 }
 function autoText(c) {
+  if (c.type === "field") return fieldText(c);
   const lines = [];
   if (c.type === "minion" && c.luck_up > 0) lines.push(`你擲的骰子點數 +${c.luck_up}。`);
   if (c.type === "minion" && c.luck_down > 0) lines.push(`對手擲的骰子點數 -${c.luck_down}。`);
@@ -337,6 +350,7 @@ function problems() {
     if (names.has(n)) out.push(`有兩張卡都叫「${n}」`); else names.set(n, 1);
     if (B().cards.some((b) => b.name === n)) out.push(`「${n}」和內建的卡同名`);
     if (c.type === "spell" && !(c.play || []).length) out.push(`法術「${n}」至少要有一個效果`);
+    if (c.field?.id && !minionChoices(c.id).some((m) => m.id === c.field.id)) out.push(`「${n}」要召喚的手下不存在了，請重新選`);
     for (const key of triggersOf(c)) for (const e of c[key] || []) {
       if (e.op === "summon" && !minionChoices(c.id).some((m) => m.id === e.id)) out.push(`「${n}」要召喚的手下不存在了，請重新選`);
     }
@@ -352,13 +366,13 @@ function cardHTML(c, k) {
   const glow = c.rar >= 3 ? `box-shadow:0 0 calc(6px*var(--k)) #${rar.color};` : "";
   return `<div class="card ${c.type}" style="--k:${k}">
     <div class="body"></div>
-    <div class="frame" style="background:${clsColor(c.cls)}"></div>
+    <div class="frame" style="background:${c.type === "field" ? "#" + B().fields[c.field.k].color : clsColor(c.cls)}"></div>
     <img src="${img}" alt="">
     <div class="cn">${esc(c.name)}</div>
     <div class="ct">${esc(shownText(c))}</div>
     <div class="num cost">${c.cost}</div>
     <div class="cg" style="background:#${rar.color};${glow}"></div>
-    ${c.type === "spell" ? `<div class="tag">法術</div>` : `<div class="num atk">${c.atk}</div><div class="num hp">${c.hp}</div>`}
+    ${c.type !== "minion" ? `<div class="tag">${c.type === "spell" ? "法術" : "領域"}</div>` : `<div class="num atk">${c.atk}</div><div class="num hp">${c.hp}</div>`}
   </div>`;
 }
 
@@ -419,7 +433,7 @@ function cardForm(c) {
   const rar = B().rarity.map((r, i) => opt(i, `${r.name}（${r.rate}%，最多放 ${r.limit} 張）`, c.rar)).join("");
   let html = `<h2>編輯卡片</h2><div class="grid">
     <label class="f w2">名稱（最多 ${L.name} 個字）<input type="text" maxlength="${L.name}" value="${esc(c.name)}" data-f="name"></label>
-    <label class="f">類型<select data-f="type" data-re="1">${opt("minion", "手下", c.type)}${opt("spell", "法術", c.type)}</select></label>
+    <label class="f">類型<select data-f="type" data-re="1">${opt("minion", "手下", c.type)}${opt("spell", "法術", c.type)}${B().fields ? opt("field", "領域", c.type) : ""}</select></label>
     <label class="f">費用（銅板）<input type="number" min="0" max="10" value="${c.cost}" data-f="cost"></label>
     ${minion ? `<label class="f">攻擊力<input type="number" min="0" max="20" value="${c.atk}" data-f="atk"></label>
     <label class="f">生命<input type="number" min="1" max="30" value="${c.hp}" data-f="hp"></label>` : ""}
@@ -436,7 +450,13 @@ function cardForm(c) {
       <label>對手骰子點數 −<input type="number" min="0" max="5" value="${c.luck_down || 0}" data-f="luck_down" style="width:64px"> <small>這個手下在場上時，對手擲的骰子點數減少（最少 1 點）</small></label>
       <label><input type="checkbox" data-f="doll" ${c.doll ? "checked" : ""}>算是布偶 <small>「強化自己場上的布偶」會強化到它</small></label>` : ""}</div>`;
   }
-  html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
+  if (c.type === "field") {
+    const r = B().fields[c.field.k];
+    html += `<h3>領域的規則</h3><p class="hint">打出後留在場上，雙方都受影響，直到被另一張領域卡蓋掉（蓋掉後洗回主人的牌庫）。一副牌組只能帶一張領域卡。</p>
+      <div class="trg"><div class="step"><select class="op" aria-label="規則" data-fd="k" data-re="1">${Object.entries(B().fields).map(([k, v]) => opt(k, v.label, c.field.k)).join("")}</select>
+      ${r.args.includes("n") ? `<label class="arg">數字<input type="number" min="1" max="${r.max}" value="${c.field.n}" data-fd="n"></label>` : ""}
+      ${r.id ? `<label class="arg">誰<select data-fd="id">${minionChoices(c.id).map((m) => opt(m.id, `${m.name}（${m.atk}/${m.hp}）`, c.field.id)).join("")}</select></label>` : ""}</div></div>`;
+  } else html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
     ${esc(B().kw.freeze.name)}：${esc(B().kw.freeze.tip)}</p>`;
   for (const key of triggersOf(c)) {
     const steps = c[key] || [];
@@ -575,6 +595,11 @@ function onEdit(ev) {
   let rerender = !!el.dataset.re;
   if (el.dataset.kw) {
     c.kw = minionKw().filter((k) => (k === el.dataset.kw ? el.checked : c.kw.includes(k)));
+  } else if (el.dataset.fd) {                           // 領域的規則
+    const k = el.dataset.fd;
+    if (k === "k") c.field = newField(el.value);
+    else if (k === "id") c.field.id = el.value;
+    else if (ev.type === "change" || el.value !== "") c.field.n = num(el);
   } else if (el.dataset.trg) {                          // 效果裡的欄位
     const e = c[el.dataset.trg][+el.dataset.i], k = el.dataset.k;
     if (k === "op") {
@@ -598,12 +623,20 @@ function onEdit(ev) {
   touch(c);
   if (hadTarget !== !!c.target) rerender = true;
   setDirty();
-  if (ev.type === "change" && el.type === "number") el.value = el.dataset.trg ? c[el.dataset.trg][+el.dataset.i][el.dataset.k] : c[el.dataset.f];
+  if (ev.type === "change" && el.type === "number") el.value = el.dataset.fd ? c.field.n : el.dataset.trg ? c[el.dataset.trg][+el.dataset.i][el.dataset.k] : c[el.dataset.f];
   if (rerender) { renderAll(); } else refreshLight();
 }
 
 function switchType(c, type) {
   if (c.type === type) return;
+  if (type === "field" || c.type === "field") {        // 領域和其他類型的欄位完全不同：換過去就從頭開始
+    for (const k of ["play", "battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll", "luck_down", "doll", "target", "field"]) delete c[k];
+    if (type === "field") c.field = newField(Object.keys(B().fields)[0]);
+    if (type === "spell") c.play = [];
+    if (type === "minion") Object.assign(c, { atk: c.cost, hp: Math.max(1, c.cost), kw: [], spell_power: 0 });
+    c.type = type;
+    return;
+  }
   if (type === "spell") {
     c.play = [...(c.battlecry || []), ...(c.end_turn || []), ...(c.deathrattle || [])].filter((e) => opAllowed(e.op, "play")).slice(0, B().max_steps);
     for (const k of ["battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll", "luck_down", "doll"]) delete c[k];

@@ -1300,6 +1300,29 @@ def build():
     a(G + "leopard", breathe(27, still=[0]), wag([0], (25, 28), deg=10, period=16), move([14], rep((0, 0), 2) + rep((0, 1), 2)), show([16], ev(lambda f: f % 8 < 5)),
       fx("glint", rect=(9, 11, 22, 14), at=10, span=5))
 
+    # ---- 領域卡
+    a("fd_crowd", wag([1, 2, 3], (6, 4), deg=8, period=16), wag([4, 5, 6], (16, 4), deg=-8, period=16), wag([7, 8, 9], (26, 4), deg=8, period=16),
+      move([10, 11, 12], UP8), move([13, 14, 15], UP8, phase=3), move([16, 17, 18], UP8, phase=5), move([19, 20, 21, 22], UP8, phase=4), move([23, 24, 25, 26], UP8, phase=1))
+    a("fd_blackout", flame([9, 10]), show([7], ev(lambda f: f % 8 < 5)), show([1], ev(lambda f: f % 16 < 11)),
+      fx("sparkle", pts=[(10, 13, 10)], small=True, c="grey2"))
+    F = "c_fd_"
+    a(F + "queue", wag([9, 10, 11], (21, 0), deg=8, period=16), move([6, 7], UP16), move([12, 13, 14, 15], UP8), move([16, 17, 18, 19], UP8, phase=3), move([20, 21, 22, 23], UP8, phase=5),
+      fx("steam", x=8, y=13, n=1, rise=6))
+    a(F + "oil", flame([0, 1]), move([7], rep((0, 1), 3) + rep((0, 0), 2) + rep((0, -1), 3)), move([8], rep((0, 0), 2) + rep((0, -1), 3) + rep((0, 1), 3)),
+      move([9], rep((0, -1), 3) + rep((0, 1), 3) + rep((0, 0), 2)), move([11], [(0, 2), (0, 0), (0, -1), (0, -2), (0, -2), (0, -1), (0, 0), (0, 2)]),
+      fx("ember", rect=(5, 0, 26, 12), n=5))
+    a(F + "chill", move([6], rep((0, 0), 16) + rep((0, 1), 16)), show([15], ev(lambda f: f % 16 < 11)), fx("snow", rect=(1, 0, 30, 30), n=9),
+      fx("glint", rect=(2, 11, 29, 24), at=8, span=8), fx("sparkle", pts=[(8, 15, 4), (24, 19, 20)], small=True))
+    a(F + "fire", flame([0, 1, 2]), move([6], TOSS), move([7], TOSS, phase=3), move([8], TOSS, phase=5), show([10], ev(lambda f: f % 4 < 3)),
+      fx("ember", rect=(4, 0, 27, 14), n=6))
+    a(F + "strays", move([0, 1, 2, 3, 4, 10], rep((0, 0), 4) + rep((0, 1), 4)), move([5, 6, 7, 8, 9, 11, 12, 13], rep((0, 0), 10) + [(0, 1), (0, 3), (0, 5), (0, 5), (0, 3), (0, 1)]),
+      blink([10]), fx("heart", x=15, y=6, period=32, life=12, rise=5, t0=2))
+    a(F + "truck", move([0, 1, 2, 3, 4, 5, 6, 12], rep((0, 0), 2) + rep((0, -1), 2)), show([6], ev(lambda f: f % 8 < 5)), wag([10], (6.5, 27.5), deg=45, period=4), wag([11], (24, 27.5), deg=45, period=4),
+      move([13], UP8), move([14], UP8, phase=4))
+    a(F + "luck", pulse([0], 16, 15, rep((1, 1), 4) + rep((0.88, 0.88), 4)), detach([1, 2, 3, 4, 5]), move([1, 2, 3, 4, 5], TOSS), move([6], UP8), move([7], UP8, phase=4),
+      fx("sparkle", pts=[(5, 8, 4), (27, 20, 14), (16, 4, 24)]))
+    a(F + "gamble", detach([4, 5, 6, 7]), move([4, 5], TOSS), move([6, 7], TOSS, phase=4), fx("glint", rect=(2, 18, 30, 30), at=10, span=6), fx("sparkle", pts=[(5, 6, 4), (27, 6, 18)], small=True))
+
 
 if __name__ == "__main__":
     main()

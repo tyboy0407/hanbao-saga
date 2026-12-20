@@ -118,8 +118,8 @@ def clean(data, base):
             raise Invalid("%s的代號有問題" % what)
         ids.add(cid)
         kind = c.get("type")
-        if kind not in ("minion", "spell"):
-            raise Invalid("%s的類型要是手下或法術" % what)
+        if kind not in ("minion", "spell", "field"):
+            raise Invalid("%s的類型要是手下、法術或領域" % what)
         out = {
             "id": cid, "series": c.get("series") if c.get("series") in seen else "base", "name": name, "type": kind,
             "cost": as_int(c.get("cost"), 0, 10, what + "的費用"), "rar": as_int(c.get("rar"), 0, len(base["rarity"]) - 1, what + "的稀有度"),
@@ -127,7 +127,17 @@ def clean(data, base):
             "text": as_text(c.get("text"), TEXT_MAX, what + "的描述"), "auto_text": bool(c.get("auto_text", True)),
             "art_desc": as_text(c.get("art_desc"), 200, what + "的卡圖描述"),
         }
-        triggers = ("play",)
+        triggers = ("play",) if kind == "spell" else ()
+        if kind == "field":   # 領域：一條規則，加上它的數字和要召喚的手下
+            f = c.get("field") if isinstance(c.get("field"), dict) else {}
+            rule = base.get("fields", {}).get(f.get("k"))
+            if not rule:
+                raise Invalid("%s是領域，要選一條規則" % what)
+            out["field"] = {"k": f["k"]}
+            if "n" in rule["args"]:
+                out["field"]["n"] = as_int(f.get("n", 1), 1, rule["max"], what + "的規則數字")
+            if rule.get("id"):
+                out["field"]["id"] = str(f.get("id", ""))
         if kind == "minion":
             triggers = ("battlecry", "deathrattle", "end_turn", "on_roll")
             out["atk"] = as_int(c.get("atk"), 0, 20, what + "的攻擊力")
@@ -193,6 +203,8 @@ def clean(data, base):
         cards.append(out)
     minions = {c["id"] for c in base["cards"] if c["type"] == "minion"} | {c["id"] for c in cards if c["type"] == "minion"}
     for c in cards:
+        if c.get("field", {}).get("id", "lil") not in minions:
+            raise Invalid("領域「%s」要召喚的手下不存在" % c["name"])
         for key in TRIGGERS:
             for e in c.get(key, []):
                 if e["op"] == "summon" and e["id"] not in minions:

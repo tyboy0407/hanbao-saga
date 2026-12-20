@@ -124,6 +124,8 @@ var deck_boxes: Array = [null, null]
 var end_btn: Button
 var turn_lbl: Label
 var board_tip: Label
+var field_box: Control         # 場地上的領域（桌面顏色、名字、牌子）
+var field_node: Control        # 領域的牌子
 var arrow: Control
 var fx: Control
 var preview: Control
@@ -731,6 +733,7 @@ func build_stage() -> void:
 		var cx := mid.x + (i - 1.5) * 220.0
 		panel(stage, Rect2(cx - 16, mid.y - 12, 32, 24), sb(Color("5c1b28")))
 		label(stage, Rect2(cx - 20, mid.y - 14, 40, 28), chars[i], 16, Color(GOLD, 0.7), true)
+	field_box = plain(stage, BOARD_RECT)
 	rows[1] = plain(stage, Rect2(BOARD_RECT.position.x, BOARD_RECT.position.y + 4, BOARD_RECT.size.x, 152))
 	rows[0] = plain(stage, Rect2(BOARD_RECT.position.x, BOARD_RECT.position.y + 164, BOARD_RECT.size.x, 152))
 	board_tip = label(stage, Rect2(mid.x - 170, mid.y - 15, 340, 30), "▼ 點一下場地，把牌打出去", 15, PICK, true)
@@ -1133,7 +1136,7 @@ func clean_deck(hid: String, arr: Array, need_owned: bool = true) -> Array:
 	var cnt := {}
 	for x in arr:
 		var id := str(x)
-		if out.size() >= DB.DECK_SIZE or not DB.usable(id, hid):
+		if out.size() >= DB.DECK_SIZE or not DB.usable(id, hid) or DB.field_full(out, id):
 			continue
 		var cap: int = DB.limit_of(id)
 		if need_owned:
@@ -2344,7 +2347,7 @@ func draw_cut_shop() -> void:
 	for i in items.size():
 		var it: Dictionary = items[i]
 		var r := Rect2(x0 + i * 176, 118, 166, 300)
-		var full: bool = cut_count(c.deck, it.id) >= DB.limit_of(it.id)
+		var full: bool = cut_full(c.deck, it.id)
 		var ok: bool = not it.sold and not full and int(c.change) >= int(it.price)
 		var b := mk_button(start_layer, r, "", 14, cut_buy.bind(i))
 		style_button(b, Color(DB.RARITY[DB.rar_of(it.id)].color))
@@ -2555,13 +2558,18 @@ func cut_count(deck: Array, id: String) -> int:
 	return deck.filter(func(x: String) -> bool: return DB.base_of(x) == id).size()
 
 
+## 這副牌組還能不能再放這張卡（張數上限，加上領域卡總共只能一張）。
+func cut_full(deck: Array, id: String) -> bool:
+	return cut_count(deck, id) >= DB.limit_of(id) or DB.field_full(deck, id)
+
+
 ## 隨機幾張卡：先照抽卡包的機率抽稀有度，再從那個稀有度裡挑一張（專用卡機會比較大）。放滿上限的卡不會再出現，也不會重複。
 func cut_roll_cards(hid: String, deck: Array, count: int) -> Array:
 	var by_rar: Array = []
 	for r in DB.RARITY.size():
 		by_rar.append([])
 	for id in DB.pool():
-		if DB.usable(id, hid) and cut_count(deck, id) < DB.limit_of(id):
+		if DB.usable(id, hid) and not cut_full(deck, id):
 			by_rar[DB.rar_of(id)].append(id)
 	var out: Array = []
 	for guard in 30 * count:
@@ -2859,7 +2867,7 @@ func cut_buy(i: int) -> void:
 	if str(nd.get("t", "")) != "shop" or i < 0 or i >= nd.items.size():
 		return
 	var it: Dictionary = nd.items[i]
-	if it.sold or int(c.change) < int(it.price) or cut_count(c.deck, it.id) >= DB.limit_of(it.id):
+	if it.sold or int(c.change) < int(it.price) or cut_full(c.deck, it.id):
 		return
 	if c.deck.size() >= DB.DECK_SIZE:
 		nd.mode = "swap"
@@ -3083,7 +3091,7 @@ func start_solo(level: int = -1, special: bool = false) -> void:
 ## 困難：比玩家再多 HARD_EXTRA 張強卡。引趴斯波：整副完整牌組。
 func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
 	if level >= LV_BOSS:
-		return DB.deck_of(hid)
+		return ai_field(hid, DB.deck_of(hid))
 	var strong := 0
 	for id in player_deck:
 		if DB.rar_of(id) >= 2:
@@ -3095,11 +3103,29 @@ func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
 	var deck: Array = DB.starter_of(hid)
 	var ups: Array = DB.deck_of(hid).filter(func(id: String) -> bool: return DB.rar_of(id) >= 2)
 	if strong >= ups.size():
-		return DB.deck_of(hid)   # 強卡全換上去了：直接用它設計好的完整牌組
+		return ai_field(hid, DB.deck_of(hid))   # 強卡全換上去了：直接用它設計好的完整牌組
 	deck.shuffle()
 	ups.shuffle()
 	for i in mini(strong, mini(ups.size(), deck.size())):
 		deck[i] = ups[i]
+	return deck if level == 0 else ai_field(hid, deck)
+
+
+## 電腦也帶一張領域卡（普通以上的難度）：隨機挑一張換掉牌組裡的一張。罕見以上的領域只換罕見以上的卡，
+## 牌組裡的強卡張數就不會變（新手對上普通的電腦，不會碰到頂級領域）。只加強骰子的領域對它沒用，不帶。
+func ai_field(hid: String, deck: Array) -> Array:
+	if DB.field_in(deck) != "":
+		return deck
+	var ids: Array = DB.pool().filter(func(id: String) -> bool:
+		return DB.is_field(id) and DB.usable(id, hid) and DB.CARDS[id].field.k != "luck")
+	ids.shuffle()
+	for id in ids:
+		var strong: bool = DB.rar_of(id) >= 2
+		var same: Array = deck.filter(func(x: String) -> bool: return (DB.rar_of(x) >= 2) == strong)
+		if not same.is_empty():
+			deck.erase(same.pick_random())
+			deck.append(id)
+			return deck
 	return deck
 
 
@@ -3284,6 +3310,7 @@ func draw_deck_list() -> void:
 	var curve: Array = [0, 0, 0, 0, 0, 0, 0]   # 0～1、2、3、4、5、6、7 以上
 	var cost_sum := 0
 	var minions := 0
+	var field_n := 0
 	for id in deck:
 		cnt[id] = cnt.get(id, 0) + 1
 		var cost: int = DB.CARDS[id].cost
@@ -3291,6 +3318,8 @@ func draw_deck_list() -> void:
 		cost_sum += cost
 		if DB.CARDS[id].type == "minion":
 			minions += 1
+		elif DB.is_field(id):
+			field_n += 1
 	label(start_layer, Rect2(x0, 72, 322, 28), "牌組 %d／%d" % [deck.size(), DB.DECK_SIZE], 20, GREEN if full else PICK, true)
 	# 銅板曲線：每個花費有幾張牌，一眼看出牌組偏快還是偏慢
 	var top: int = maxi(1, int(curve.max()))
@@ -3303,7 +3332,7 @@ func draw_deck_list() -> void:
 			label(start_layer, Rect2(bx, 102, 34, 18), str(curve[i]), 11, Color.WHITE, true).add_theme_constant_override("outline_size", 4)
 		label(start_layer, Rect2(bx, 139, 34, 16), ["0-1", "2", "3", "4", "5", "6", "7+"][i], 11, Color("d8cfee"))
 	if not deck.is_empty():
-		label(start_layer, Rect2(x0, 155, 322, 16), "手下 %d　法術 %d　平均 %.1f 銅板" % [minions, deck.size() - minions, float(cost_sum) / deck.size()], 11, CREAM)
+		label(start_layer, Rect2(x0, 155, 322, 16), "手下 %d　法術 %d%s　平均 %.1f 銅板" % [minions, deck.size() - minions - field_n, "　領域 1" if field_n > 0 else "", float(cost_sum) / deck.size()], 11, CREAM)
 	var ids: Array = cnt.keys()
 	ids.sort_custom(func(a, b): return [DB.CARDS[a].cost, a] < [DB.CARDS[b].cost, b])
 	deck_rows.clear()
@@ -3344,8 +3373,10 @@ func deck_add(id: String) -> void:
 		toast("這位攤販不能用這張卡。")
 	elif have == 0:
 		toast("還沒抽到這張卡，到「夜市服務處」試試手氣。")
-	elif deck.count(id) >= DB.limit_of(id):
+	elif deck.count(id) >= DB.limit_of(id) and not DB.is_field(id):
 		toast("這張卡在牌組裡最多放 %d 張。" % DB.limit_of(id))
+	elif DB.field_full(deck, id):
+		toast("一副牌組只能帶一張領域卡，先拿掉【%s】。" % DB.CARDS[DB.field_in(deck)].name)
 	elif deck.count(id) >= have:
 		toast("你只有 %d 張，已經都放進去了。" % have)
 	elif deck.size() >= DB.DECK_SIZE:
@@ -3381,7 +3412,8 @@ func deck_autofill() -> void:
 	for c in cand:
 		if deck.size() >= DB.DECK_SIZE:
 			break
-		deck.append(c[1])
+		if not DB.field_full(deck, c[1]):
+			deck.append(c[1])
 	save_profile()
 	refresh_screen.call_deferred()
 
@@ -4145,7 +4177,7 @@ func player_view(p: Dictionary, own: bool) -> Dictionary:
 	var deck: Array = []
 	deck.resize(p.deck.size())                                       # 牌庫只給張數
 	return {pi = 1 - p.pi, hero_id = p.hero_id, hero = hero, coins = p.coins, max_coins = p.max_coins,
-		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), cos = p.get("cos", {})}
+		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), cos = p.get("cos", {})}
 
 
 func snapshot_for_guest() -> Dictionary:
@@ -4157,8 +4189,10 @@ func snapshot_for_guest() -> Dictionary:
 		if not e.tgt.is_empty():
 			e.tgt.owner = 1 - e.tgt.owner
 		hist.append(e)
+	var fd: Dictionary = G.get("field", {})
 	return {
 		active = (1 - G.active) if G.active >= 0 else -1, turn = G.turn, phase = G.phase, over = flip[G.over],
+		field = {} if fd.is_empty() else {id = fd.id, by = 1 - int(fd.by)},
 		first = 1 - G.first, history = hist, hist_n = G.hist_n, log = [], busy = busy, ack = peer_act_n,
 		mull_done = [G.mull_done[1], G.mull_done[0]], stake = G.stake, roll = G.roll,
 		tally = [G.tally[1], G.tally[0]] if G.has("tally") else [{}, {}],
@@ -4297,6 +4331,11 @@ func apply_fx(m: Dictionary) -> void:
 			power_fx(fpi, power_of(fpi), find_char(fx_t) if fx_t != 0 else null)
 		"dice":
 			dice_fx(clampi(int(m.get("pi", 1)), 0, 1), clampi(int(m.get("r", 1)), 1, 6), clampi(int(m.get("v", 1)), 1, 6), m.get("a", false) == true)
+		"field":
+			if DB.is_field(str(m.get("id", ""))):
+				field_fx(clampi(int(m.get("pi", 1)), 0, 1), str(m.id), m.old if m.get("old") is Dictionary else {}, null)
+		"fpulse":
+			field_pulse()
 		"die":
 			death_fx(int(m.get("u", 0)), str(m.get("id", "")))
 
@@ -4374,13 +4413,89 @@ func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 	return {
 		pi = pi, hero_id = hero_id,
 		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999, frozen = 0},
-		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0, loaded = 0,
+		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0, loaded = 0, mplay = 0,
 	}
 
 
 ## 這一局有沒有這條特別規則（今日特別場；見 meta.gd 的 RULES）。
 func rule(id: String) -> bool:
 	return not G.is_empty() and G.get("rules", []).has(id)
+
+
+# ---- 領域：G.field = {id 哪一張卡, by 誰打出來的}；沒有領域就是空的 ----
+
+## 場上的領域如果是這條規則，回傳它的數字（沒有數字的規則是 1）；不是就回傳 0。
+func fld(k: String) -> int:
+	var f: Dictionary = G.get("field", {})
+	if f.is_empty() or not DB.is_field(str(f.id)):
+		return 0
+	var r: Dictionary = DB.CARDS[f.id].field
+	return int(r.get("n", 1)) if r.k == k else 0
+
+
+## 這張牌現在打出來要花幾枚銅板。
+func card_cost(pi: int, id: String) -> int:
+	var d: Dictionary = DB.CARDS[id]
+	var cost := int(d.cost)
+	if d.type == "minion" and int(P(pi).get("mplay", 0)) == 0:
+		cost = maxi(0, cost - fld("cheap"))
+	return cost
+
+
+## 換上新的領域：舊的失效，洗回當初打出它的人的牌庫。
+func set_field(pi: int, id: String) -> void:
+	var old: Dictionary = G.get("field", {})
+	if not old.is_empty():
+		var back: Array = P(old.by).deck
+		back.insert(randi_range(0, back.size()), {uid = next_uid(), id = old.id})
+		log_msg("【%s】被蓋掉，洗回%s的牌庫" % [DB.CARDS[old.id].name, who(old.by)])
+	G.field = {id = id, by = pi}
+
+
+## 回合開始時的領域效果。
+func field_turn_start(pi: int) -> void:
+	var p := P(pi)
+	var more := fld("draw")
+	var bet := fld("gamble")
+	if more + bet > 0:
+		field_pulse()
+	for i in more:
+		draw_card(pi)
+	if bet > 0:
+		render()
+		var v: int = await roll_die(pi)
+		if v <= 2:
+			damage(p.hero, bet)
+		elif v <= 4:
+			draw_card(pi)
+		else:
+			p.coins += bet
+			float_text(p.hero.uid, "+%d 銅板" % bet, PICK, "coin")
+
+
+## 回合結束時的領域效果（受傷和陣亡由 end_turn 最後一起結算）。
+func field_turn_end(pi: int) -> void:
+	var burn := fld("burn")
+	var spawn := fld("spawn")
+	if burn > 0:
+		field_pulse()
+		for m in all_minions():
+			if m.hp > 0:
+				damage(m, burn)
+	if spawn > 0:
+		field_pulse()
+		for i in spawn:
+			summon(pi, DB.CARDS[G.field.id].field.id)
+	if fld("garbage") > 0:
+		var live: Array = all_minions().filter(func(m: Dictionary) -> bool: return m.hp > 0)
+		if not live.is_empty():
+			field_pulse()
+			live.shuffle()
+			live.sort_custom(func(a, b): return a.hp < b.hp)
+			destroy(live[0])
+	if burn + spawn + fld("garbage") > 0:
+		render()
+		await wait(0.35)
 
 
 ## 這位玩家的攤販能力（攤販專屬的招牌加持會改它的費用和效果；沒有加持就是原本那一份）。
@@ -4433,11 +4548,15 @@ func mk_minion(id: String, pi: int) -> Dictionary:
 	if boon(pi, "gf_lucky") > 0 and P(pi).hand.size() > P(1 - pi).hand.size():
 		more_atk += 1
 		more_hp += 1
+	var sick: bool = not kw.has("charge") and fld("haste") == 0
+	var cold := 0
+	if fld("chill") > 0:
+		cold = 2 if (G.active == pi and sick) else 1   # 和 freeze() 一樣：自己回合上場、本來就不能動的，要凍到下一個回合
 	return {
 		uid = next_uid(), id = id, is_hero = false, owner = pi,
 		atk = d.atk + more_atk, hp = d.hp + more_hp, max_hp = d.hp + more_hp,
 		taunt = kw.has("taunt"), shield = kw.has("shield"),
-		sick = not kw.has("charge"), attacks_left = 1, hit_at = -9999, frozen = 0,
+		sick = sick, attacks_left = 1, hit_at = -9999, frozen = cold,
 		stealth = kw.has("stealth"), poison = kw.has("poison"), lifesteal = kw.has("lifesteal"), reborn = kw.has("reborn"),
 	}
 
@@ -4527,7 +4646,7 @@ func is_frozen(t) -> bool:
 ## 這位玩家現在能不能用攤販能力（不管目標）。
 func power_ready(pi: int) -> bool:
 	var p := P(pi)
-	return not p.power_used and p.coins >= int(power_of(p.pi).cost) and not is_frozen(p.hero)
+	return not p.power_used and fld("no_power") == 0 and p.coins >= int(power_of(p.pi).cost) and not is_frozen(p.hero)
 
 
 ## 凍結：frozen 是「還要凍過幾個自己的回合結束」。
@@ -4642,8 +4761,10 @@ func why_unplayable(pi: int, uid: int) -> String:
 		return "找不到這張牌"
 	var d: Dictionary = DB.CARDS[c.id]
 	var p := P(pi)
-	if d.cost > p.coins:
+	if card_cost(pi, c.id) > p.coins:
 		return "銅板不夠！"
+	if d.type == "field" and DB.base_of(str(G.get("field", {}).get("id", ""))) == DB.base_of(c.id):
+		return "場上已經是【%s】了" % d.name
 	if d.type == "minion" and p.board.size() >= MAX_BOARD:
 		return "場上已經滿了！"
 	if d.type == "spell" and d.has("target") and valid_targets(pi, d.target).is_empty():
@@ -4785,7 +4906,7 @@ func roll_die(pi: int) -> int:
 			P(pi)["loaded"] = int(P(pi).loaded) - 1
 		else:
 			raw = raw_die()
-			v = clampi(raw + field_sum(pi, "luck_up") - field_sum(1 - pi, "luck_down"), 1, 6)
+			v = clampi(raw + field_sum(pi, "luck_up") - field_sum(1 - pi, "luck_down") + fld("luck"), 1, 6)
 		log_msg("%s%s %d 點" % [who(pi), "重擲，擲出" if again else "擲出", v])
 		await dice_fx(pi, raw, v, again)
 		for m in P(pi).board.duplicate():
@@ -5109,13 +5230,15 @@ func play_card(pi: int, uid: int, target) -> void:
 	var p := P(pi)
 	var d: Dictionary = DB.CARDS[card.id]
 	var from := Vector2.ZERO if dry else hand_origin(pi, uid)
-	p.coins -= d.cost
+	p.coins -= card_cost(pi, card.id)
+	if d.type == "minion":
+		p["mplay"] = int(p.get("mplay", 0)) + 1
 	erase_uid(p.hand, uid)
 	log_msg("%s打出【%s】" % [who(pi), d.name])
 	add_history({pi = pi, kind = "play", img = card.id, card = card.id, bg = DB.CLS_COLOR[d.get("cls", "neutral")],
 		name = d.name, tgt = target_desc(target)})
 	if pi == 0:
-		meta_event("minion" if d.type == "minion" else "spell")
+		meta_event(d.type)   # minion／spell 有每日任務，field 沒有
 		coach_done("play")
 	if card.id != "coin":
 		tally(pi, "cards", 1)
@@ -5135,6 +5258,12 @@ func play_card(pi: int, uid: int, target) -> void:
 			await run_effect(d.battlecry, pi, m, target)
 			render()
 			await wait(0.4)
+	elif d.type == "field":
+		var old: Dictionary = G.get("field", {})
+		set_field(pi, card.id)
+		await field_fx(pi, card.id, old, flying)
+		render()
+		await wait(0.45)
 	else:
 		var src := SHOW_RECT.get_center()
 		if flying != null and is_instance_valid(flying):
@@ -5204,6 +5333,7 @@ func start_turn(pi: int) -> void:
 	p.max_coins = mini(MAX_COINS, p.max_coins + 1)
 	p.coins = p.max_coins
 	p.power_used = false
+	p["mplay"] = 0
 	for m in p.board:
 		m.sick = false
 		m.attacks_left = 1
@@ -5213,6 +5343,7 @@ func start_turn(pi: int) -> void:
 	draw_card(pi)
 	if rule("crowd"):
 		draw_card(pi)
+	await field_turn_start(pi)
 	if rule("redpack") and p.hand.size() < MAX_HAND:
 		p.hand.append({uid = next_uid(), id = "coin"})
 	if boon(pi, "heal") > 0:
@@ -5235,6 +5366,7 @@ func end_turn(pi: int) -> void:
 				heal(m, 2)
 	if boon(pi, "ic_breeze") > 0:
 		await run_effect({op = "freeze_random"}, pi, null, null)
+	await field_turn_end(pi)
 	thaw(pi)
 	await resolve_deaths()
 
@@ -5377,7 +5509,7 @@ func think(pi: int):
 	for c in p.hand:   # 紅包：剛好差一枚銅板就能出某張牌的時候才用
 		if c.id == "coin":
 			for x in p.hand:
-				if x.id != "coin" and DB.CARDS[x.id].cost == p.coins + 1:
+				if x.id != "coin" and card_cost(pi, x.id) == p.coins + 1:
 					return {k = "play", u = c.uid, t = 0}
 	var acts := legal_actions(pi)
 	if acts.is_empty():
@@ -5476,8 +5608,82 @@ func eval_state(pi: int) -> float:
 		v -= 25.0   # 對手場上的攻擊力下回合就能打死我
 	if is_frozen(en.hero):
 		v += 1.0
+	v += field_value(pi)
 	v += mini(int(my.get("loaded", 0)), 3) * W_LOADED - mini(int(en.get("loaded", 0)), 3) * W_LOADED
 	return v
+
+
+## 場上的領域對 pi 有多好（正的是對自己有利）。只用自己的手牌和看得到的東西估，對手手上有幾個手下用張數猜。
+func field_value(pi: int) -> float:
+	var f: Dictionary = G.get("field", {})
+	if f.is_empty() or not DB.is_field(str(f.id)):
+		return 0.0
+	var my := P(pi)
+	var en := P(1 - pi)
+	var r: Dictionary = DB.CARDS[f.id].field
+	var n := float(r.get("n", 1))
+	var v := 1.9 if int(f.by) == pi else -0.4   # 是自己鋪的場：先佔著，對手要多花一張牌才能蓋掉
+	var crew := 0                                # 自己手上快打得出來的手下
+	for c in my.hand:
+		if DB.CARDS.has(c.id) and DB.CARDS[c.id].type == "minion" and int(DB.CARDS[c.id].cost) <= my.max_coins + 1:
+			crew += 1
+	var foes: float = en.hand.size() * 0.55
+	match r.k:
+		"draw":
+			v += n * (0.6 + clampf((en.hand.size() - my.hand.size()) * 0.35, -2.5, 2.5))
+			if my.hand.size() >= 8:
+				v -= 2.0
+			if my.deck.size() <= 5:
+				v -= 4.0
+		"no_power":
+			v += 0.8 if my.power_used else -0.6   # 這回合自己用過了，才換對手不能用
+		"cheap":
+			v += n * (crew * 0.5 - foes * 0.4)
+		"burn":
+			var lose := 0.0
+			for m in all_minions():
+				if m.hp > 0:
+					var loss: float = 0.8 if m.shield else (minion_value(m) if m.hp <= n else n)
+					lose += loss if m.owner == pi else -loss
+			v -= clampf(lose * 1.2, -8.0, 8.0)
+		"chill":
+			var lead := 0.0
+			for m in all_minions():
+				if m.hp > 0:
+					lead += minion_value(m) if m.owner == pi else -minion_value(m)
+			v += clampf(lead * 0.3, -4.0, 4.0)
+		"haste":
+			v += crew * 0.9 - foes * 0.5
+		"spawn":
+			v += n * ((1.5 if my.board.size() < MAX_BOARD else 0.0) - (1.2 if en.board.size() < MAX_BOARD else 0.0))
+		"garbage":
+			var weak = null
+			for m in all_minions():
+				if m.hp > 0 and (weak == null or m.hp < weak.hp):
+					weak = m
+			if weak != null:
+				v += minion_value(weak) * (-0.8 if weak.owner == pi else 0.8)
+		"luck":
+			v -= 0.5
+			for c in my.hand:
+				if DB.CARDS.has(c.id) and DB.has_dice(DB.CARDS[c.id]):
+					v += 0.7 * n
+			for c in my.deck:
+				if DB.CARDS.has(c.id) and DB.has_dice(DB.CARDS[c.id]):
+					v += 0.12 * n
+		"gamble":
+			v += 0.4 + (3.0 if en.hero.hp <= n * 2 else 0.0) - (4.0 if my.hero.hp <= n * 2 else 0.0)
+	return v
+
+
+## 把場上的領域換成這張，對 pi 會好多少。
+func field_gain(pi: int, id: String) -> float:
+	var old: Dictionary = G.get("field", {})
+	var before := field_value(pi)
+	G.field = {id = id, by = pi}
+	var after := field_value(pi)
+	G.field = old
+	return after - before
 
 
 func ai_cond(cond: String, pi: int) -> bool:
@@ -5529,12 +5735,15 @@ func ai_pick_card(pi: int):
 	var cands: Array = []
 	for c in p.hand:
 		var d: Dictionary = DB.CARDS[c.id]
-		if d.cost > p.coins:
+		if card_cost(pi, c.id) > p.coins:
 			continue
+		if d.type == "field":   # 換上去之後對自己比較好才打
+			if why_unplayable(pi, c.uid) != "" or field_gain(pi, c.id) < 2.0:
+				continue
 		if c.id == "coin":
 			var useful := false
 			for x in p.hand:
-				if x.id != "coin" and DB.CARDS[x.id].cost == p.coins + 1:
+				if x.id != "coin" and card_cost(pi, x.id) == p.coins + 1:
 					useful = true
 			if useful:
 				return {uid = c.uid, target = null, score = 99.0}
@@ -5725,7 +5934,7 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 	float_stack.clear()
 	G = {active = -1, turn = 0, phase = "mulligan", over = "", log = [], history = [], hist_n = 0, first = randi() % 2, players = [],
 		mull_done = [false, net_mode != "host"], mull_swap = [], stake = stake, roll = maxi(roll, stake),
-		level = level if net_mode == "" else 1, rules = [], mode = "", tally = [{}, {}]}
+		level = level if net_mode == "" else 1, rules = [], mode = "", tally = [{}, {}], field = {}}
 	tut_match = net_mode == "" and opts.get("tutor", false) == true
 	if net_mode == "":
 		G.rules = opts.get("rules", []).duplicate()
@@ -5977,6 +6186,8 @@ func tips_for(d: Dictionary) -> Array:
 	for k in ["battlecry", "deathrattle", "end_turn", "spell_power"]:
 		if d.has(k):
 			out.append(DB.KW[k])
+	if d.type == "field":
+		out.append(DB.KW.field)
 	if DB.has_freeze(d):
 		out.append(DB.KW.freeze)
 	if DB.has_dice(d):
@@ -5997,15 +6208,19 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	c.pivot_offset = CARD_SIZE * k / 2
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var spell: bool = d.type == "spell"
-	var body_style := sb(PAPER, INK, roundi(3 * k), roundi(12 * k), Color(0, 0, 0, 0.45), 6)
+	var land_card: bool = d.type == "field"   # 領域：淡綠色的底、方正的金框
+	var paper := Color("e3efd2") if land_card else PAPER
+	var body_style := sb(paper, INK, roundi(3 * k), roundi(12 * k), Color(0, 0, 0, 0.45), 6)
 	if glow.a > 0.0:
-		body_style = sb(PAPER, INK, roundi(3 * k), roundi(12 * k), glow, 14)
+		body_style = sb(paper, INK, roundi(3 * k), roundi(12 * k), glow, 14)
 	elif d.has("up"):   # 黑白切升級過的卡：金色外框
 		body_style = sb(Color("fff6d8"), Color("d9a520"), roundi(4 * k), roundi(12 * k), Color(GOLD, 0.55), 10)
 	panel(c, Rect2(Vector2.ZERO, CARD_SIZE * k), body_style)
 	var cls_col := Color(DB.CLS_COLOR[d.get("cls", "neutral")])
+	if land_card:
+		cls_col = Color("#" + str(DB.FIELDS[d.field.k].color)).lightened(0.25)
 	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col.lerp(Color("fff1b8"), 0.45) if fancy else cls_col,
-		Color("b8860b") if fancy else INK, roundi((3 if fancy else 2) * k), roundi((34 if spell else 8) * k)))
+		Color("b8860b") if fancy or land_card else INK, roundi((3 if fancy or land_card else 2) * k), roundi((34 if spell else 2 if land_card else 8) * k)))
 	art_node(c, Rect2(30 * k, 19 * k, 64 * k, 64 * k), id, d.art, roundi(36 * k), "star" if fancy else "")
 	# 卡名不用 label()：clip_text 要在放文字之前就開，不然名字長的標籤會被撐得比卡面寬，字就偏到右邊去
 	var name_lbl := Label.new()
@@ -6028,6 +6243,9 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	if spell:
 		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("6b4fa3"), INK, maxi(1, roundi(1.5 * k)), roundi(8 * k)))
 		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "法術", roundi(10 * k), Color.WHITE, true)
+	elif land_card:
+		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("2f7a4a"), INK, maxi(1, roundi(1.5 * k)), roundi(3 * k)))
+		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "領域", roundi(10 * k), Color.WHITE, true)
 	else:
 		badge(c, Vector2(11, 165) * k, 15 * k, str(d.atk), ATK_C, Color.WHITE, roundi(18 * k), false)
 		badge(c, Vector2(113, 165) * k, 15 * k, str(d.hp), HP_C, Color.WHITE, roundi(18 * k))
@@ -6169,6 +6387,7 @@ func render() -> void:
 		render_info(pi)
 		render_deck(pi)
 		render_row(pi)
+	render_field()
 	render_hand()
 	render_enemy_hand()
 	if log_count != G.hist_n:
@@ -6362,7 +6581,7 @@ func render_hero(pi: int) -> void:
 	elif usable:
 		pglow = GREEN
 		pgs = 12
-	var off: bool = p.power_used or cold
+	var off: bool = p.power_used or cold or fld("no_power") > 0
 	panel(pbox, Rect2(0, 0, 76, 76), sb(Color("3a2a6b") if not off else Color("2a2538"), GOLD if not off else Color("5a5470"), 3, 38, pglow, pgs))
 	var picon := art_node(pbox, Rect2(6, 6, 64, 64), pw.get("img", ""), pw.art, 34, "plain" if showy and not off else "")
 	if off:
@@ -6371,6 +6590,8 @@ func render_hero(pi: int) -> void:
 	var pnote := ""
 	if cold:
 		pnote = "\n被凍結了，這回合不能用。"
+	elif fld("no_power") > 0:
+		pnote = "\n停電了，現在不能用。"
 	elif p.power_used:
 		pnote = "\n這回合已經用過了。"
 	pbox.mouse_entered.connect(show_tip.bind(pbox, "%s（%d 銅板）" % [pw.name, pw.cost], pw.text + pnote))
@@ -6511,6 +6732,8 @@ func render_hand() -> void:
 			glow = GREEN
 		var card := make_card(c.id, 1.0, glow, card_fancy(c.id))
 		slot.add_child(card)
+		if card_cost(0, c.id) != int(DB.CARDS[c.id].cost):   # 領域讓它變便宜：費用換成綠色
+			badge(card, Vector2(9, 9), 17, str(card_cost(0, c.id)), COIN, Color("7dff6a"), 19)
 		if picked:
 			card.position = Vector2(0, -70)
 			slot.z_index = 4
@@ -7092,7 +7315,7 @@ func show_play(pi: int, id: String, from: Vector2):
 		await wait(0.75)
 		if is_instance_valid(tag):
 			tag.queue_free()
-	elif d.type == "spell":
+	elif d.type != "minion":
 		await move_card(card, show_c, 1.5, 0.2)
 		await wait(0.12)
 	return card
@@ -7133,7 +7356,7 @@ func grand_entrance(card: Control, id: String, pi: int) -> void:
 	ring(mid, rc, 60.0, 540.0, 0.6, 14.0)
 	burst(mid, rc, 44 if top else 28, 540.0, 1.0, 9.0, 260.0)
 	burst(mid, Color.WHITE, 16, 380.0, 0.8, 5.0, 200.0)
-	var title := label(fx, Rect2(0, mid.y - 252, W, 64), RAR_TITLE[rar], 46, rc, true)
+	var title := label(fx, Rect2(0, mid.y - 252, W, 64), RAR_TITLE[rar].replace("憨包", "領域") if DB.is_field(id) else RAR_TITLE[rar], 46, rc, true)
 	title.add_theme_constant_override("outline_size", 14)
 	title.add_theme_color_override("font_outline_color", Color("1a1020"))
 	title.pivot_offset = Vector2(W / 2, 32)
@@ -7196,6 +7419,102 @@ func land(m: Dictionary, card) -> void:
 	else:
 		snd("minion_land", 0.9, 1.0, 0.08)
 	await wait(0.3)
+
+
+const FIELD_AT := Rect2(8, 116, 88, 88)   # 領域的牌子：場地左邊正中間，手下站滿七個也不會碰到
+
+## 場地上的領域：桌面換顏色、正中間寫名字、左邊立一塊牌子（移上去看說明）。沒變就不重畫。
+func render_field() -> void:
+	var f: Dictionary = G.get("field", {})
+	var key := "" if f.is_empty() else "%s|%d" % [f.id, int(f.by)]
+	if field_box.get_meta("key", "") == key and (key == "" or field_box.get_child_count() > 0):
+		return
+	field_box.set_meta("key", key)
+	clear(field_box)
+	field_node = null
+	if key == "" or not DB.is_field(str(f.id)):
+		return
+	var d: Dictionary = DB.CARDS[f.id]
+	var col := Color("#" + str(DB.FIELDS[d.field.k].color))
+	var sz := BOARD_RECT.size
+	panel(field_box, Rect2(Vector2(10, 10), sz - Vector2(20, 20)), sb(Color(col, 0.92), NO_COLOR, 0, 11))
+	var big := art_node(field_box, Rect2(sz.x / 2 - 150, sz.y / 2 - 150, 300, 300), f.id, d.art, 120)   # 桌面上大大的淡淡的圖案
+	big.modulate = Color(1, 1, 1, 0.13)
+	panel(field_box, Rect2(24, sz.y / 2 - 1, sz.x - 48, 2), sb(Color(GOLD, 0.35)))
+	panel(field_box, Rect2(sz.x / 2 - 120, sz.y / 2 - 14, 240, 28), sb(col.darkened(0.35), Color(GOLD, 0.7), 2, 14))
+	label(field_box, Rect2(sz.x / 2 - 120, sz.y / 2 - 14, 240, 28), "領域：" + str(d.name), 15, PICK, true)
+	var sign_box := plain(field_box, FIELD_AT, Control.MOUSE_FILTER_PASS)
+	sign_box.pivot_offset = FIELD_AT.size / 2
+	var mine: bool = int(f.by) == 0
+	panel(sign_box, Rect2(0, 0, 88, 88), sb(col.lightened(0.25), GOLD, 4, 6, Color(0, 0, 0, 0.5), 8))
+	art_node(sign_box, Rect2(8, 4, 72, 72), f.id, d.art, 40)
+	panel(sign_box, Rect2(14, 74, 60, 20), sb(Color("2f7a4a") if mine else Color("9a3434"), INK, 2, 8))
+	label(sign_box, Rect2(14, 73, 60, 21), "你的" if mine else "對手的", 12, Color.WHITE, true)
+	var tip := func() -> void: show_preview(str(f.id), sign_box, "side", NO_COLOR, "場上的領域")
+	sign_box.mouse_entered.connect(tip)
+	sign_box.mouse_exited.connect(hide_preview)
+	sign_box.gui_input.connect(func(ev: InputEvent) -> void:
+		if touch_mode and ev is InputEventMouseButton and ev.pressed:
+			tip.call())
+	field_node = sign_box
+
+
+## 領域發動時，牌子跳一下。
+func field_pulse() -> void:
+	if dry:
+		return
+	net_fx({k = "fpulse"})
+	if quiet() or field_node == null or not is_instance_valid(field_node):
+		return
+	var tw := field_node.create_tween()
+	tw.tween_property(field_node, "scale", Vector2(1.2, 1.2), 0.1)
+	tw.tween_property(field_node, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	ring(center_of(field_node), GOLD, 30.0, 90.0, 0.4, 6.0)
+
+
+## 換領域的演出：舊的那張飛回主人的牌庫，新的落在場地左邊，桌面換上新的顏色。
+func field_fx(pi: int, id: String, old: Dictionary, flying) -> void:
+	net_fx({k = "field", pi = 1 - pi, id = id, old = {} if old.is_empty() else {id = old.id, by = 1 - int(old.by)}})
+	var has_card: bool = flying != null and is_instance_valid(flying)
+	if quiet():
+		if has_card:
+			flying.queue_free()
+		return
+	var spot := BOARD_RECT.position + FIELD_AT.get_center()
+	if not old.is_empty() and DB.is_field(str(old.get("id", ""))):
+		var gone := fly_card(str(old.id), spot, 0.5)
+		var home: Control = deck_boxes[clampi(int(old.get("by", 0)), 0, 1)]
+		move_card(gone, center_of(home), 0.3, 0.55)
+		gone.create_tween().tween_property(gone, "rotation", TAU, 0.55 * speed)
+		gone.create_tween().tween_property(gone, "modulate:a", 0.0, 0.2 * speed).set_delay(0.45 * speed)
+		get_tree().create_timer(0.7 * speed).timeout.connect(func() -> void:
+			if is_instance_valid(gone):
+				gone.queue_free())
+		snd("card_draw", 0.8)
+	if has_card:
+		await move_card(flying, spot, 0.5, 0.25, Tween.TRANS_QUAD)
+		if is_instance_valid(flying):
+			flying.queue_free()
+	var col := Color("#" + str(DB.FIELDS[DB.CARDS[id].field.k].color)).lightened(0.4)
+	if net_mode != "guest":
+		render_field()
+	flash(col, 0.28, 0.4)
+	ring(spot, GOLD, 30.0, 420.0, 0.6, 12.0)
+	burst(spot, PICK, 24, 380.0, 0.8, 7.0, 120.0)
+	shake_screen(5.0)
+	snd("top_enter", 0.7)
+	if field_node != null and is_instance_valid(field_node):
+		field_node.scale = Vector2(1.5, 1.5)
+		field_node.create_tween().tween_property(field_node, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	var note := label(fx, Rect2(0, BOARD_RECT.get_center().y - 66, W, 60), "%s換上領域【%s】" % [who(pi), DB.CARDS[id].name], 32, PICK, true)
+	note.add_theme_constant_override("outline_size", 12)
+	note.add_theme_color_override("font_outline_color", Color("1a1020"))
+	note.z_index = 30
+	var tw := note.create_tween()
+	tw.tween_interval(0.9)
+	tw.tween_property(note, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(note.queue_free)
+	await wait(0.5)
 
 
 func op_color(op: String) -> Color:
@@ -8825,6 +9144,9 @@ func click_power() -> void:
 	if is_frozen(p.hero):
 		hint("被凍結了，這回合不能用攤販能力")
 		return
+	if fld("no_power") > 0:
+		hint("場上的【%s】讓攤販能力不能用" % DB.CARDS[G.field.id].name)
+		return
 	if p.coins < pw.cost:
 		hint("銅板不夠！")
 		return
@@ -9218,6 +9540,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_dice()
+			elif OS.get_cmdline_user_args().has("--only=field"):   # 只跑領域那一段
+				sim = true
+				await frames(3)
+				await dev_uitest_field()
 			elif OS.get_cmdline_user_args().has("--only=cutsave"):   # 只跑黑白切關掉重開那一段（不用開視窗）
 				sim = true
 				dev_uitest_cut_save()
@@ -9522,7 +9848,7 @@ func dev_simcut_node() -> void:
 			var pick := -1
 			for i in nd.items.size():
 				var it: Dictionary = nd.items[i]
-				if not it.sold and DB.rar_of(it.id) >= 1 and int(c.change) >= int(it.price) and cut_count(c.deck, it.id) < DB.limit_of(it.id):
+				if not it.sold and DB.rar_of(it.id) >= 1 and int(c.change) >= int(it.price) and not cut_full(c.deck, it.id):
 					if pick < 0 or DB.rar_of(it.id) > DB.rar_of(nd.items[pick].id):
 						pick = i
 			if pick >= 0:
@@ -9640,8 +9966,10 @@ func dev_simhero(count: int, lv: int = 1, only_kind: int = -1, only: PackedStrin
 
 
 ## 量一張卡有多強：同一位攤販、兩副隨機牌組互打，其中一副塞進 copies 張這張卡（故意超過上限，差別才看得出來）。
+## copies 寫 0：只放一張，但開打時保證在手上（領域卡一副只能帶一張，用這個量）。
 ## 50% 左右就是跟平均的卡差不多強。兩邊都用困難的腦袋，輪流坐兩邊。例：--simcard=600:6:steak+mochi
-## 卡片代號後面加 @系列代號（例：c_game_hot@s_game_stall），兩邊就都用那個系列的牌組當底，量搭配型的卡用。
+## 卡片代號後面加 @系列代號（例：c_game_hot@s_game_stall），兩邊就都用那個系列的牌組當底，量搭配型的卡用；
+## 再多加一個 @（例：c_fd_luck@s_game_stall@）就只有自己用那個系列，對手用隨機牌組。
 func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 	sim = true
 	fast_sim = true
@@ -9657,16 +9985,26 @@ func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 			var deck: Array = dev_series_deck(hid, id.get_slice("@", 1)) if id.contains("@") else random_deck(hid)
 			if card != "":
 				deck.shuffle()
-				deck = deck.slice(0, DB.DECK_SIZE - copies)
-				for k in copies:
+				if copies == 0 and DB.is_field(card):
+					deck = deck.filter(func(x: String) -> bool: return not DB.is_field(x))
+				deck = deck.slice(0, DB.DECK_SIZE - maxi(1, copies))
+				for k in maxi(1, copies):
 					deck.append(card)
-			var foe: Array = dev_series_deck(hid, id.get_slice("@", 1)) if card != "" and id.contains("@") else random_deck(hid)
+			var foe: Array = dev_series_deck(hid, id.get_slice("@", 1)) if card != "" and id.count("@") == 1 else random_deck(hid)
 			var first: bool = (i / heroes.size()) % 2 == 0
 			new_game(hid, hid, deck if first else foe, foe if first else deck, 0, 0, LV_HARD)
 			for c in P(0).hand:
 				if DB.CARDS[c.id].cost >= 5:
 					mull_set[c.uid] = true
 			await begin_play()
+			if copies == 0 and card != "":   # 一開始就在手上：和手上隨便一張對調
+				var pl := P(0 if first else 1)
+				var at: int = pl.deck.find_custom(func(x: Dictionary) -> bool: return x.id == card)
+				if at >= 0 and not pl.hand.is_empty():
+					var hi: int = randi() % pl.hand.size()
+					var swap: Dictionary = pl.hand[hi]
+					pl.hand[hi] = pl.deck[at]
+					pl.deck[at] = swap
 			var guard := 0
 			while G.over == "" and guard < 200:
 				guard += 1
@@ -9692,9 +10030,9 @@ func dev_series_deck(hid: String, series: String) -> Array:
 			for k in DB.limit_of(c):
 				deck.append(c)
 	deck.shuffle()
-	deck = deck.slice(0, DB.DECK_SIZE)
+	deck = clean_deck(hid, deck, false)
 	for c in random_deck(hid):
-		if deck.size() < DB.DECK_SIZE:
+		if deck.size() < DB.DECK_SIZE and not DB.field_full(deck, c):
 			deck.append(c)
 	return deck
 
@@ -9712,7 +10050,7 @@ func dev_dumpdb(path: String) -> void:
 	for hid in DB.HEROES:
 		heroes.append({id = str(hid), name = DB.HEROES[hid].name, color = DB.CLS_COLOR[hid]})
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
-		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS,
+		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -9735,7 +10073,7 @@ func random_deck(hid: String) -> Array:
 	var out: Array = []
 	while out.size() < DB.DECK_SIZE:
 		var id: String = ids.pick_random()
-		if out.count(id) < DB.limit_of(id):
+		if out.count(id) < DB.limit_of(id) and not DB.field_full(out, id):
 			out.append(id)
 	return out
 
@@ -11183,7 +11521,7 @@ func dev_uitest() -> void:
 	var strong_n := func(deck: Array) -> int: return deck.filter(func(id): return DB.rar_of(id) >= 2).size()
 	var sd: Array = DB.starter_of("chicken")
 	dev_check("各難度的電腦牌組強度不同", strong_n.call(ai_deck("tofu", sd, 0)) == 0 and strong_n.call(ai_deck("tofu", sd, 1)) == 0
-		and strong_n.call(ai_deck("tofu", sd, LV_HARD)) == HARD_EXTRA and ai_deck("tofu", sd, LV_BOSS) == DB.deck_of("tofu"))
+		and strong_n.call(ai_deck("tofu", sd, LV_HARD)) == HARD_EXTRA and strong_n.call(ai_deck("tofu", sd, LV_BOSS)) == strong_n.call(DB.deck_of("tofu")))
 	# 困難的電腦會在腦中試打每一步：試完之後真正的局面、速度、金幣都不能被動到
 	new_game("chicken", "tofu", [], [], 0, 0, LV_HARD)
 	mull_layer.visible = false
@@ -11517,6 +11855,7 @@ func dev_uitest() -> void:
 	await dev_uitest_meta()
 	await dev_uitest_modes()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
+	await dev_uitest_field()
 	show_start()
 
 
@@ -12023,7 +12362,7 @@ func dev_uitest_cut_save() -> void:
 func dev_uitest_dice() -> void:
 	DB.load_custom()
 	var pack: Array = DB.pool("", "s_game_stall")
-	dev_check("夜市遊戲攤有 38 張卡，圖和動畫都在", pack.size() == 38 and pack.all(func(id: String) -> bool:
+	dev_check("夜市遊戲攤有 38 張卡，圖和動畫都在", pack.filter(func(id: String) -> bool: return not DB.is_field(id)).size() == 38 and pack.all(func(id: String) -> bool:
 		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
 	var long: Array = []
 	for id in pack:
@@ -12263,6 +12602,10 @@ func dev_uitest_dice() -> void:
 	await get_tree().create_timer(0.75).timeout
 	await shot(OS.get_user_data_dir() + "/uitest_dice.png")
 	await get_tree().create_timer(1.2).timeout
+	for i in 60:   # 等上一顆骰子的碎花都飄完再開始數
+		if fx.get_child_count() == 0:
+			break
+		await get_tree().create_timer(0.05).timeout
 	var kids := fx.get_child_count()
 	apply_fx({k = "dice", pi = 1, r = 4, v = 5, a = false})
 	await get_tree().create_timer(1.15).timeout
@@ -12272,6 +12615,235 @@ func dev_uitest_dice() -> void:
 	dev_check("連線的客人也看得到對方擲的骰子，演完會收掉", shown and fx.get_child_count() <= kids)
 	speed = slow
 	dev_dice = []
+	G.active = -1
+
+
+## 領域卡：規則、牌組限制、蓋掉、電腦、畫面。
+func dev_uitest_field() -> void:
+	DB.load_custom()
+	var cards := DB.CARDS
+	var all: Array = cards.keys().filter(func(id) -> bool: return DB.is_field(str(id)) and not DB.is_up(str(id)))
+	dev_check("有 10 張領域卡，圖和動畫都在", all.size() >= 10 and all.all(func(id) -> bool:
+		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
+	var long: Array = []
+	for id in all:
+		for k in [1.0, 2.0]:
+			var txt := card_text(cards[id])
+			if font.get_multiline_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, 108 * k, card_text_size(txt, k)).y > 49 * k:
+				long.append(cards[id].name)
+	if not long.is_empty():
+		print("說明放不下的卡：", long)
+	dev_check("領域卡的說明都放得下", long.is_empty())
+	# 牌組限制
+	var two: Array = ["fd_crowd", "fd_blackout", "cat", "fd_crowd"]
+	dev_check("整理牌組時只留第一張領域卡", clean_deck("chicken", two, false) == ["fd_crowd", "cat"])
+	dev_check("黑白切：已經有領域卡就不能再拿別張", cut_full(["fd_crowd"], "fd_blackout") and not cut_full(["cat"], "fd_blackout"))
+	var offers: Array = []
+	for i in 60:
+		offers += cut_roll_cards("chicken", ["fd_crowd"], 3)
+	dev_check("黑白切：不會再開出第二張領域卡", offers.size() == 180 and not offers.any(func(id) -> bool: return DB.is_field(str(id))))
+	var owned_before = prof.cards.get("fd_blackout", 0)
+	var deck_before: Array = prof.decks.chicken.duplicate()
+	var hero_before := edit_hero
+	prof.cards["fd_blackout"] = 2
+	prof.cards["fd_crowd"] = 2
+	edit_hero = "chicken"
+	prof.decks.chicken = deck_before.slice(0, 27)
+	prof.decks.chicken.append("fd_crowd")
+	deck_add("fd_blackout")
+	dev_check("編牌組時放不進第二張領域卡", prof.decks.chicken.size() == 28 and not prof.decks.chicken.has("fd_blackout"))
+	deck_autofill()
+	dev_check("自動補滿也只會有一張領域卡", prof.decks.chicken.filter(func(id) -> bool: return DB.is_field(str(id))).size() == 1)
+	prof.decks.chicken = deck_before
+	edit_hero = hero_before
+	if owned_before == 0:
+		prof.cards.erase("fd_blackout")
+	dev_check("普通以上的電腦也帶一張領域卡，牌組還是 30 張", range(12).all(func(i: int) -> bool:
+		var dk: Array = ai_deck(DB.HEROES.keys()[i % DB.HEROES.size()], deck_before, 1 + i % 3)
+		return dk.size() == 30 and dk.filter(func(id) -> bool: return DB.is_field(str(id))).size() == 1))
+	# 打出、蓋掉
+	new_game("chicken", "boba")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	var me := P(0)
+	var foe := P(1)
+	me.hand = [{uid = next_uid(), id = "fd_crowd"}, {uid = next_uid(), id = "fd_blackout"}, {uid = next_uid(), id = "fd_crowd"}]
+	me.coins = 30
+	me.board = []
+	foe.board = []
+	for i in MAX_BOARD:
+		summon(0, "cat")
+	var lib: int = me.deck.size()
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("場上站滿手下也能打領域，費用照扣", G.field == {id = "fd_crowd", by = 0} and me.coins == 30 - int(cards.fd_crowd.cost) and me.board.size() == MAX_BOARD)
+	dev_check("同一個領域不能再打一次", why_unplayable(0, me.hand[1].uid).contains("已經是"))
+	render()
+	await frames(2)
+	dev_check("場地上看得到領域的牌子", field_node != null and is_instance_valid(field_node))
+	await get_tree().create_timer(1.5).timeout   # 等落地和換領域的字收掉再拍
+	start_layer.visible = false
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_field.png")
+	foe.hand = [{uid = next_uid(), id = "fd_blackout"}]
+	foe.coins = 10
+	G.active = 1
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("對手蓋掉：新的生效，舊的洗回我的牌庫", G.field == {id = "fd_blackout", by = 1} and me.deck.size() == lib + 1
+		and me.deck.any(func(c: Dictionary) -> bool: return c.id == "fd_crowd"))
+	var snap := snapshot_for_guest()
+	dev_check("連線的客人看到的領域主人是反過來的", snap.field == {id = "fd_blackout", by = 0})
+	# 每一條規則
+	G.active = 0
+	me.power_used = false
+	me.hero.frozen = 0
+	dev_check("夜市大停電：不能用攤販能力", not power_ready(0))
+	G.field = {}
+	dev_check("沒有領域就能用攤販能力", power_ready(0))
+	me.board = []
+	foe.board = []
+	G.field = {id = "fd_crowd", by = 1}
+	me.hand = []
+	foe.hand = []
+	await start_turn(0)
+	var mine: int = me.hand.size()
+	await start_turn(1)
+	dev_check("人潮洶湧：雙方回合開始都多抽", mine == 1 + int(cards.fd_crowd.field.n) and foe.hand.size() == mine)
+	G.active = 0
+	var cheap := int(cards.c_fd_queue.field.n)
+	G.field = {id = "c_fd_queue", by = 1}
+	me.coins = 20
+	me["mplay"] = 0
+	me.hand = [{uid = next_uid(), id = "steak"}, {uid = next_uid(), id = "steak"}, {uid = next_uid(), id = "takeout"}]
+	var cost := int(cards.steak.cost)
+	var first_ok: bool = card_cost(0, "steak") == cost - cheap and card_cost(0, "takeout") == int(cards.takeout.cost)
+	render()
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_field_cheap.png")
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("排隊名店：每回合第一個手下比較便宜，法術和第二個不會", first_ok and me.coins == 20 - cost + cheap and card_cost(0, "steak") == cost)
+	me.hand = []
+	foe.hand = []
+	G.field = {id = "c_fd_oil", by = 0}
+	me.board = [mk_minion("steak", 0)]
+	foe.board = [mk_minion("steak", 1), mk_minion("cat", 1)]
+	var hp0: int = me.board[0].hp
+	await end_turn(0)
+	dev_check("油鍋沸騰：回合結束時雙方手下都受傷，會陣亡", me.board[0].hp == hp0 - int(cards.c_fd_oil.field.n) and foe.board.size() == 1 and foe.board[0].hp == hp0 - int(cards.c_fd_oil.field.n))
+	G.active = 0
+	G.field = {id = "c_fd_chill", by = 0}
+	me.board = []
+	foe.board = []
+	var cold = summon(0, "steak")
+	await end_turn(0)
+	await start_turn(1)
+	await end_turn(1)
+	await start_turn(0)
+	var stuck: bool = is_frozen(cold) and not can_attack(cold)
+	await end_turn(0)
+	await start_turn(1)
+	await end_turn(1)
+	await start_turn(0)
+	dev_check("急凍夜市：剛上場的手下要多凍一個回合才能動", stuck and can_attack(cold))
+	G.field = {id = "c_fd_fire", by = 1}
+	dev_check("火力全開：手下一上場就能攻擊", can_attack(summon(0, "steak")))
+	me.board = []
+	foe.board = []
+	G.active = 0
+	G.field = {id = "c_fd_strays", by = 1}
+	await end_turn(0)
+	dev_check("浪浪樂園：自己的回合結束時召喚野貓", me.board.size() == int(cards.c_fd_strays.field.n) and me.board[0].id == "cat" and foe.board.is_empty())
+	G.active = 0
+	G.field = {id = "c_fd_truck", by = 0}
+	me.board = [mk_minion("steak", 0)]
+	foe.board = [mk_minion("cat", 1), mk_minion("steak", 1)]
+	await end_turn(0)
+	dev_check("垃圾車來了：只帶走生命最低的那一個", me.board.size() == 1 and foe.board.size() == 1 and foe.board[0].id == "steak")
+	G.active = 0
+	G.field = {id = "c_fd_luck", by = 1}
+	me.board = []
+	foe.board = []
+	dev_dice = [3, 6]
+	dev_check("手氣大爆發：雙方骰子 +1，最多 6 點", await roll_die(0) == 3 + int(cards.c_fd_luck.field.n) and await roll_die(1) == 6)
+	G.field = {id = "c_fd_gamble", by = 1}
+	var bet := int(cards.c_fd_gamble.field.n)
+	me.hero.hp = 20
+	me.hand = []
+	dev_dice = [2]
+	await start_turn(0)
+	var lost: bool = me.hero.hp == 20 - bet and me.hand.size() == 1
+	dev_dice = [4]
+	await start_turn(0)
+	var drew: bool = me.hand.size() == 3
+	dev_dice = [5]
+	await start_turn(0)
+	dev_check("賭一把：1～2 受傷、3～4 抽牌、5～6 拿銅板", lost and drew and me.coins == me.max_coins + bet and dev_dice.is_empty())
+	# 電腦會看情況蓋
+	G.active = 0
+	G.field = {}
+	me.board = []
+	foe.board = [mk_minion("cat", 1), mk_minion("cat", 1), mk_minion("pearl", 1), mk_minion("cat", 1)]
+	dev_check("電腦：對手一堆小手下時，覺得油鍋很划算；自己一堆時不划算", field_gain(0, "c_fd_oil") > 2.0 and field_gain(1, "c_fd_oil") < 2.0)
+	dev_check("估價不會動到場上的領域", G.field.is_empty())
+	me.board = []
+	foe.board = []
+	me.hand = [{uid = next_uid(), id = "c_fd_strays"}]
+	me.coins = 10
+	me.power_used = true
+	await ai_turn(0)
+	dev_check("電腦會自己打出領域卡", G.field.get("id", "") == "c_fd_strays")
+	var lv: Array = DB.up_kinds("c_fd_oil")
+	dev_check("黑白切升級領域卡只會變便宜", lv == ["cost"] and int(cards[DB.upgrade("c_fd_oil", "cost")].cost) == int(cards.c_fd_oil.cost) - 1)
+	# 真的用滑鼠打、蓋掉的演出、說明
+	var o := stage.global_position
+	new_game("chicken", "boba")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	busy = false
+	me = P(0)
+	me.coins = 10
+	me.hand = [{uid = next_uid(), id = "c_fd_fire"}]
+	G.field = {id = "c_fd_chill", by = 1}
+	me.board = [mk_minion("steak", 0), mk_minion("cat", 0)]
+	P(1).board = [mk_minion("dragon", 1)]
+	render()
+	await frames(3)
+	await shot(OS.get_user_data_dir() + "/uitest_field_chill.png")
+	var slow := speed
+	speed = 1.0
+	click_hand(me.hand[0].uid)
+	await frames(2)
+	do_action("play", me.hand[0].uid, null)
+	for i in 12:
+		await get_tree().create_timer(0.16).timeout
+		if i >= 3:
+			await shot(OS.get_user_data_dir() + "/uitest_field_cover%d.png" % i)
+	await dev_wait_idle()
+	dev_check("把領域蓋掉，演完畫面換成新的", G.field.id == "c_fd_fire" and field_box.get_meta("key") == "c_fd_fire|0" and P(1).deck.any(func(c: Dictionary) -> bool: return c.id == "c_fd_chill"))
+	hide_preview()
+	await dev_mouse(o + BOARD_RECT.position + FIELD_AT.get_center())
+	await frames(3)
+	dev_check("滑鼠移到牌子上會看到說明", preview.visible)
+	await shot(OS.get_user_data_dir() + "/uitest_field_tip.png")
+	hide_preview()
+	var kids := fx.get_child_count()
+	apply_fx({k = "field", pi = 1, id = "c_fd_oil", old = {id = "c_fd_fire", by = 0}})
+	apply_fx({k = "fpulse"})
+	await get_tree().create_timer(0.3).timeout
+	var more := fx.get_child_count() > kids
+	await get_tree().create_timer(2.2).timeout
+	dev_check("連線的客人也看得到換領域的演出，演完會收掉", more and fx.get_child_count() <= kids)
+	speed = slow
+	# 每一張領域的桌面
+	for id in all:
+		G.field = {id = id, by = 0}
+		render()
+		await frames(2)
+		await shot(OS.get_user_data_dir() + "/uitest_table_%s.png" % id)
+	G.field = {}
+	render()
+	dev_check("沒有領域時桌面恢復原樣", field_box.get_child_count() == 0)
 	G.active = -1
 
 
