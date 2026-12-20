@@ -194,6 +194,46 @@ const LV_COINS := 100          # 每升一級的獎勵
 const LV_CRUMBS := 10
 const HERO_TITLES := ["", "新手攤販", "新手攤販", "熟手攤販", "熟手攤販", "人氣攤販", "人氣攤販", "排隊名店", "排隊名店", "夜市達人", "夜市傳奇"]
 
+## 熟練度解鎖的外觀（只是好看，不影響勝負）。kind：frame 頭像框、back 卡背、table 桌布、emote 喊話；n 是第幾款。
+const MASTERY := [
+	{lv = 2, kind = "emote", key = "m1"},
+	{lv = 3, kind = "frame", n = 1},
+	{lv = 4, kind = "back", n = 1},
+	{lv = 5, kind = "table", n = 1},
+	{lv = 6, kind = "emote", key = "m2"},
+	{lv = 7, kind = "frame", n = 2},
+	{lv = 8, kind = "back", n = 2},
+	{lv = 9, kind = "table", n = 2},
+	{lv = 10, kind = "frame", n = 3},
+	{lv = 10, kind = "emote", key = "m3"},
+]
+const LOOK_KINDS := {frame = "頭像框", back = "卡背", table = "桌布", emote = "喊話"}
+const FRAMES := ["沒有框", "木頭招牌框", "不鏽鋼框", "夜市傳奇金框"]
+## 每位攤販的卡背和桌布各兩款：name 名稱、a 底色、b 花紋的顏色、img 中間的圖
+const LOOKS := {
+	chicken = {
+		back = [{name = "雞排紙袋", a = "e8c48a", b = "b3261e", img = "cutlet"}, {name = "金黃酥脆", a = "c8741a", b = "ffd23f", img = "inferno"}],
+		table = [{name = "紅白格子", pat = "check", a = "7a2420", b = "b85a50", img = "cutlet"}, {name = "炭火鐵網", pat = "mesh", a = "3a2320", b = "e0702a", img = "chili"}]},
+	boba = {
+		back = [{name = "奶茶封膜", a = "d9a878", b = "6b3f2a", img = "pearl"}, {name = "女王御用", a = "7a3f8f", b = "ffd23f", img = "general"}],
+		table = [{name = "奶茶波浪", pat = "wave", a = "6b4632", b = "9c6b4a", img = "pearl"}, {name = "黑糖星空", pat = "dots", a = "2e1c3a", b = "b98a5a", img = "army"}]},
+	tofu = {
+		back = [{name = "花布包巾", a = "f0dcc8", b = "c8506a", img = "douhua"}, {name = "紅豆湯圓", a = "8f2f3f", b = "ffe9c8", img = "redbean"}],
+		table = [{name = "阿嬤的花布", pat = "dots", a = "8a3a4e", b = "c8788a", img = "douhua"}, {name = "灶腳紅磚", pat = "brick", a = "5a2a22", b = "a8604a", img = "fd_kitchen"}]},
+	ice = {
+		back = [{name = "剉冰紙碗", a = "cfeaff", b = "3a8fd0", img = "mangoice"}, {name = "萬年冰晶", a = "24508f", b = "c8f4ff", img = "icelord"}],
+		table = [{name = "清涼條紋", pat = "stripe", a = "2c5f8a", b = "5f9cc8", img = "snowball"}, {name = "極地夜空", pat = "dots", a = "14284a", b = "7fd8e8", img = "snowgiant"}]},
+	goldfish = {
+		back = [{name = "紙網十塊", a = "bfe6df", b = "e0702a", img = "papernet"}, {name = "錦鯉大旗", a = "b5341f", b = "ffd23f", img = "koi"}],
+		table = [{name = "水池磁磚", pat = "tile", a = "1f6a72", b = "4aa0a0", img = "scoopkid"}, {name = "夜光水面", pat = "wave", a = "123a4a", b = "ff9a4a", img = "koi"}]},
+	wok = {
+		back = [{name = "熱炒菜單", a = "f2d98a", b = "b3261e", img = "friedrice"}, {name = "黑鐵鍋底", a = "2c2a34", b = "ff8a3a", img = "wokking"}],
+		table = [{name = "塑膠紅桌巾", pat = "check", a = "8f2a2a", b = "c05a4a", img = "friedrice"}, {name = "大火快炒", pat = "wave", a = "33201c", b = "ff8a3a", img = "ironwok"}]},
+}
+const STAR_XP := 500      # 滿級之後，每累積這麼多經驗升一顆星
+const STAR_COINS := 100   # 每顆星的獎勵
+const STAR_CRUMBS := 20
+
 # ---- 成就：達成後到「夜市紀錄」領獎。stat 對應 main.gd 的 stat_value()
 const ACHS := [
 	{id = "win1", name = "開張大吉", text = "贏得第一場對戰", stat = "wins", goal = 1, coins = 100, crumbs = 10},
@@ -218,24 +258,33 @@ const ACHS := [
 	{id = "login7", name = "天天報到", text = "累積簽到 7 天", stat = "logins", goal = 7, coins = 300, crumbs = 30},
 	{id = "special5", name = "嚐鮮派", text = "累積打贏 5 場今日特別場", stat = "special_wins", goal = 5, coins = 300, crumbs = 30},
 	{id = "tour3", name = "逛到第三攤", text = "夜市巡迴一次過 3 攤", stat = "tour_best", goal = 3, coins = 200, crumbs = 20},
+	{id = "tale1", name = "說完一篇", text = "打完任何一篇攤販踢館故事", stat = "tales", goal = 1, coins = 300, crumbs = 30},
+	{id = "tale6", name = "夜市說書人", text = "六篇攤販踢館故事全部打完", stat = "tales", goal = 6, coins = 1000, crumbs = 100},
 	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
 ]
 
 # ---- 攤販的台詞：開場、喊話（讚、哎呀、謝謝）、血量低、打出招牌大卡、贏、輸
 const EMOTES := [["hi", "打招呼"], ["good", "讚啦"], ["oops", "哎呀"], ["thanks", "謝謝"]]
+const EMOTES_MORE := {m1 = "叫賣", m2 = "吐槽", m3 = "絕招"}   # 熟練度解鎖的喊話（台詞在 LINES）
 const LINES := {
 	chicken = {hi = "來喔來喔！現炸的雞排！", good = "這招有夠味！", oops = "哎唷，油太燙了…", thanks = "多謝捧場啦！",
-		low = "火…火快熄了…", big = "看我的招牌！", win = "下次再來光顧啊！", lose = "今天提早收攤…"},
+		low = "火…火快熄了…", big = "看我的招牌！", win = "下次再來光顧啊！", lose = "今天提早收攤…",
+		m1 = "現炸現賣，燙嘴不負責！", m2 = "你這塊還沒浮起來喔。", m3 = "四十年的老油，不是開玩笑的！"},
 	boba = {hi = "歡迎光臨，要幾分甜？", good = "這杯我請！", oops = "珍珠撒了一地…", thanks = "謝謝惠顧～",
-		low = "本宮的珍珠快用完了…", big = "見識女王的招牌！", win = "下一位～", lose = "今日售完…"},
+		low = "本宮的珍珠快用完了…", big = "見識女王的招牌！", win = "下一位～", lose = "今日售完…",
+		m1 = "全糖全冰，快樂加倍！", m2 = "這杯…搖得不夠用心。", m3 = "珍珠全軍，聽本宮號令！"},
 	tofu = {hi = "呷飽未？來碗豆花啦！", good = "乖孫，打得好！", oops = "唉唷喂呀…", thanks = "真乖，阿嬤疼你。",
-		low = "阿嬤腰有點痠…", big = "阿嬤的手路菜來囉！", win = "有空再來看阿嬤喔！", lose = "阿嬤老了啦…"},
+		low = "阿嬤腰有點痠…", big = "阿嬤的手路菜來囉！", win = "有空再來看阿嬤喔！", lose = "阿嬤老了啦…",
+		m1 = "豆花一碗，煩惱減半喔。", m2 = "囝仔，你衣服穿太少了。", m3 = "阿嬤煮過的豆花，比你走過的路還長。"},
 	ice = {hi = "要加什麼料？通通有！", good = "透心涼，讚啦！", oops = "哇，冰化掉了啦！", thanks = "謝謝光臨～",
-		low = "冰快融光了…", big = "超大碗的來囉！", win = "涼快了吧？", lose = "融化了…"},
+		low = "冰快融光了…", big = "超大碗的來囉！", win = "涼快了吧？", lose = "融化了…",
+		m1 = "今天的芒果超甜的啦！", m2 = "你是不是快融化了？", m3 = "冰到你忘記夏天！"},
 	goldfish = {hi = "來來來，一支網子十塊！", good = "哦？有兩下子嘛！", oops = "網子破了…", thanks = "撈到都算你的！",
-		low = "魚快被撈光了啦…", big = "看我的鎮店之寶！", win = "願賭服輸，哈哈！", lose = "這次算你撈到…"},
+		low = "魚快被撈光了啦…", big = "看我的鎮店之寶！", win = "願賭服輸，哈哈！", lose = "這次算你撈到…",
+		m1 = "破了沒關係，再買一支！", m2 = "你這個手勢，一看就知道會破。", m3 = "整個池子都是我的！"},
 	wok = {hi = "裡面坐！要炒什麼？", good = "夠鑊氣！", oops = "火太大，燒焦了…", thanks = "感謝啦，兄弟！",
-		low = "瓦斯快沒了…", big = "這盤招牌菜請你！", win = "吃飽再來啊！", lose = "今天鍋子不順…"},
+		low = "瓦斯快沒了…", big = "這盤招牌菜請你！", win = "吃飽再來啊！", lose = "今天鍋子不順…",
+		m1 = "大火快炒，三分鐘上菜！", m2 = "你這盤沒有鑊氣喔。", m3 = "鍋蓋一掀，通通站好！"},
 }
 ## 動態頭像旁邊飄的小粒子（見 fx.gd 的 Ambient）
 const HERO_AMBIENT := {chicken = "fire", boba = "pearl", tofu = "heart", ice = "snow", goldfish = "bubble", wok = "flame"}
@@ -272,15 +321,45 @@ static func xp_need(lv: int) -> int:
 	return 60 + lv * 40
 
 
-## 把累積的經驗換算成 {lv 等級, cur 這一級已經累積的, need 這一級總共要多少}。
+## 把累積的經驗換算成 {lv 等級, cur 這一級已經累積的, need 這一級總共要多少, star 滿級之後的星星}。
 static func hero_level(xp: int) -> Dictionary:
 	var lv := 1
 	while lv < HERO_MAX_LV and xp >= xp_need(lv):
 		xp -= xp_need(lv)
 		lv += 1
 	if lv >= HERO_MAX_LV:
-		return {lv = HERO_MAX_LV, cur = 0, need = 0}
-	return {lv = lv, cur = xp, need = xp_need(lv)}
+		return {lv = HERO_MAX_LV, cur = xp % STAR_XP, need = STAR_XP, star = floori(xp / float(STAR_XP))}
+	return {lv = lv, cur = xp, need = xp_need(lv), star = 0}
+
+
+## 「7 級」，滿級之後加上星星：「10 級 ★3」。
+static func level_text(lv: Dictionary) -> String:
+	return "%d 級" % lv.lv + (" ★%d" % int(lv.star) if int(lv.star) > 0 else "")
+
+
+## 這個等級的頭像框／卡背／桌布解鎖到第幾款。
+static func unlocked(kind: String, lv: int) -> int:
+	var n := 0
+	for m in MASTERY:
+		if m.kind == kind and m.has("n") and int(m.lv) <= lv:
+			n = maxi(n, int(m.n))
+	return n
+
+
+## 這個等級能用的喊話：[[代號, 按鈕文字]...]
+static func emotes_at(lv: int) -> Array:
+	var out: Array = EMOTES.duplicate()
+	for m in MASTERY:
+		if m.kind == "emote" and int(m.lv) <= lv:
+			out.append([m.key, EMOTES_MORE[m.key]])
+	return out
+
+
+## 這個獎勵叫什麼名字。
+static func look_name(hid: String, kind: String, n: int) -> String:
+	if kind == "frame":
+		return FRAMES[clampi(n, 0, FRAMES.size() - 1)]
+	return "原本的" + str(LOOK_KINDS[kind]) if n <= 0 else str(LOOKS[hid][kind][n - 1].name)
 
 
 static func line(hid: String, key: String) -> String:
