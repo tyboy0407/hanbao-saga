@@ -118,8 +118,8 @@ def clean(data, base):
             raise Invalid("%s的代號有問題" % what)
         ids.add(cid)
         kind = c.get("type")
-        if kind not in ("minion", "spell", "field"):
-            raise Invalid("%s的類型要是手下、法術或領域" % what)
+        if kind not in ("minion", "spell", "field", "secret", "quest"):
+            raise Invalid("%s的類型要是手下、法術、領域、暗招或任務" % what)
         out = {
             "id": cid, "series": c.get("series") if c.get("series") in seen else "base", "name": name, "type": kind,
             "cost": as_int(c.get("cost"), 0, 10, what + "的費用"), "rar": as_int(c.get("rar"), 0, len(base["rarity"]) - 1, what + "的稀有度"),
@@ -127,7 +127,19 @@ def clean(data, base):
             "text": as_text(c.get("text"), TEXT_MAX, what + "的描述"), "auto_text": bool(c.get("auto_text", True)),
             "art_desc": as_text(c.get("art_desc"), 200, what + "的卡圖描述"),
         }
-        triggers = ("play",) if kind == "spell" else ("battlecry",)
+        triggers = ("battlecry",) if kind == "field" else ("play",)
+        when = {}   # 暗招：翻開的時機，決定能用哪些效果
+        if kind == "secret":
+            f = c.get("secret") if isinstance(c.get("secret"), dict) else {}
+            when = base.get("secrets", {}).get(f.get("k"))
+            if not when:
+                raise Invalid("%s是暗招，要選一個翻開的時機" % what)
+            out["secret"] = {"k": f["k"]}
+        if kind == "quest":
+            f = c.get("quest") if isinstance(c.get("quest"), dict) else {}
+            if f.get("k") not in base.get("quests", {}):
+                raise Invalid("%s是任務，要選一個目標" % what)
+            out["quest"] = {"k": f["k"], "n": as_int(f.get("n"), 1, 40, what + "的任務次數")}
         if kind == "field":   # 領域：一條規則，加上它的數字和要召喚的手下
             f = c.get("field") if isinstance(c.get("field"), dict) else {}
             rule = base.get("fields", {}).get(f.get("k"))
@@ -166,10 +178,14 @@ def clean(data, base):
                 if not isinstance(e, dict) or e.get("op") not in ops:
                     raise Invalid("%s有不認得的效果" % what)
                 spec = ops[e["op"]]
+                if spec.get("trig") and not when.get("stop" if e["op"] == "negate" else "card"):
+                    raise Invalid("%s：這個效果要配合的暗招時機不對" % what)
+                if e["op"] == "pick" and key not in ("battlecry", "play"):
+                    raise Invalid("%s：三選一只能放在登場、法術、暗招或任務獎勵" % what)
                 if "target" in spec:
-                    if key not in ("battlecry", "play") or kind == "field":
+                    if key not in ("battlecry", "play") or kind in ("field", "quest") or (kind == "secret" and not when.get("minion")):
                         raise Invalid("%s：要指定目標的效果只能放在登場或法術" % what)
-                    targeted = True
+                    targeted = kind != "secret"
                 if e["op"] in DICE_OPS:
                     if key == "on_roll":
                         raise Invalid("%s：擲骰時的效果裡不能再擲骰子" % what)
@@ -181,6 +197,10 @@ def clean(data, base):
                     if not isinstance(e.get("id"), str) or not re.match(r"^[a-z0-9_]{2,24}$", e["id"]):
                         raise Invalid("%s要召喚的手下沒有選" % what)
                     step["id"] = e["id"]
+                if spec.get("from"):
+                    if e.get("from") not in base.get("picks", {}):
+                        raise Invalid("%s的三選一沒有選要挑哪一種" % what)
+                    step["from"] = e["from"]
                 if spec.get("cond"):
                     if e.get("cond") not in base.get("conds", {}):
                         raise Invalid("%s的條件沒有選" % what)
@@ -196,8 +216,8 @@ def clean(data, base):
                 clean_steps.append(step)
             if clean_steps:
                 out[key] = clean_steps
-        if kind == "spell" and "play" not in out:
-            raise Invalid("%s是法術，至少要有一個效果" % what)
+        if kind in ("spell", "secret", "quest") and "play" not in out:
+            raise Invalid("%s至少要有一個效果" % what)
         if targeted:
             out["target"] = c.get("target") if c.get("target") in base["targets"] else "any"
         cards.append(out)

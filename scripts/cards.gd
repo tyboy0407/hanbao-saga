@@ -19,6 +19,9 @@ const KW := {
 	luck = {name = "手氣", tip = "打出時擲一顆骰子（1～6 點）。「手氣 4」就是擲到 4 點以上才有獎。"},
 	field = {name = "領域", tip = "雙方都受影響，場上只有一個。被新的領域蓋掉就失效，洗回主人的牌庫。"},
 	doll = {name = "布偶", tip = "小布偶、大布偶、絨毛布偶都算布偶，有些卡會強化它們。"},
+	pick = {name = "三選一", tip = "亮出三張卡，挑一張放進手牌。"},
+	secret = {name = "暗招", tip = "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 3 張，同名的只能蓋一張。"},
+	quest = {name = "任務", tip = "一副牌只能帶一張，開場一定在手上。打出後開始累積，完成就拿獎勵。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
 const MINION_KW := ["taunt", "charge", "shield", "stealth", "poison", "lifesteal", "reborn"]
@@ -356,9 +359,9 @@ static func rar_of(id: String) -> int:
 	return CARDS[id].get("rar", 0)
 
 
-## 一副牌組裡，這張卡最多能放幾張（領域卡只要一張，收藏也收一張就算收滿）。
+## 一副牌組裡，這張卡最多能放幾張（領域卡和任務卡只要一張，收藏也收一張就算收滿）。
 static func limit_of(id: String) -> int:
-	if is_field(id):
+	if is_solo(id):
 		return 1
 	return RARITY[rar_of(id)].limit
 
@@ -375,9 +378,22 @@ static func field_in(deck: Array) -> String:
 	return ""
 
 
-## 這張卡是領域卡，而牌組裡已經有一張了（領域卡不管哪一張，一副牌組總共只能帶一張）。
-static func field_full(deck: Array, id: String) -> bool:
-	return is_field(id) and field_in(deck) != ""
+## 一副牌組總共只能帶一張的類型：領域和任務。
+static func is_solo(id: String) -> bool:
+	return CARDS.has(id) and ["field", "quest"].has(CARDS[id].type)
+
+
+## 這副牌組裡，類型是 type 的第一張卡（沒有就是空字串）。
+static func type_in(deck: Array, type: String) -> String:
+	for id in deck:
+		if CARDS.has(str(id)) and CARDS[str(id)].type == type:
+			return str(id)
+	return ""
+
+
+## 這張卡是領域卡（或任務卡），而牌組裡已經有一張了：不管哪一張，一副牌組總共只能帶一張。
+static func solo_full(deck: Array, id: String) -> bool:
+	return is_solo(id) and type_in(deck, CARDS[id].type) != ""
 
 
 ## 這位攤販能不能用這張卡（共用卡大家都能用，專用卡只有指定的攤販能用）。
@@ -401,9 +417,10 @@ static var SERIES: Array = [
 const PACK_COVERS := [
 	{id = "lantern", name = "憨燈籠"}, {id = "stall", name = "小吃攤"}, {id = "goldfish", name = "金魚池"},
 	{id = "ice", name = "剉冰山"}, {id = "wok", name = "快炒鍋"}, {id = "firework", name = "夜空煙火"},
-	{id = "animals", name = "動物幫"}, {id = "game", name = "遊戲攤"},
+	{id = "animals", name = "動物幫"}, {id = "game", name = "遊戲攤"}, {id = "alley", name = "暗巷"},
 ]
 const COVER_WORDS := [
+	["alley", "巷暗密"],
 	["game", "戲骰獎"],
 	["firework", "煙慶祭節"], ["goldfish", "魚撈水"], ["ice", "冰雪涼凍"], ["wok", "炒鍋辣火炸"], ["stall", "攤吃經典"], ["lantern", "燈廟"], ["animals", "動物貓狗鼠鴿"],
 ]
@@ -489,6 +506,40 @@ const OPS := {
 	buff_dolls = {args = ["a", "h"]},
 	destroy_random = {args = ["n"]},
 	destroy_enemies = {args = []},
+	pick = {args = [], from = true},
+	copy_trig = {args = [], trig = true},
+	negate = {args = [], trig = true},
+}
+## 三選一（pick）可以從哪裡挑（順序就是工作室選單的順序）。候選名單在 main.gd 的 pick_pool()。
+const PICKS := {
+	minion = "手下卡", spell = "法術卡", own = "你的攤販專用卡", foe = "對手的攤販專用卡", secret = "暗招卡",
+	cheap = "2 費以下的卡", big = "6 費以上的卡", rare = "罕見以上的卡", deck = "你牌庫裡的卡",
+}
+## 暗招：對手在他自己的回合做了什麼事，就自動翻開。trig：那件事是哪個手下或哪張牌做的（「那個手下」「那張牌」）；
+## minion 可以對「那個手下」使用指定目標的效果，card 可以複製那張牌，stop 可以讓那件事失效。發動的地方在 main.gd，找 spring(" 就看得到。
+const SECRETS := {
+	atk_hero = {label = "對手攻擊你的英雄時", minion = true, stop = true},
+	atk_minion = {label = "對手攻擊你的手下時", minion = true, stop = true},
+	foe_minion = {label = "對手打出手下時", minion = true, card = true},
+	foe_spell = {label = "對手打出法術時", card = true, stop = true},
+	foe_power = {label = "對手使用攤販能力時"},
+	foe_third = {label = "對手在一回合內打出第 3 張牌時"},
+	my_death = {label = "對手的回合，你的手下陣亡時", card = true},
+	low_hp = {label = "你的英雄要倒下時，留下 1 點生命並"},
+}
+const MAX_SECRETS := 3
+## 任務：打出之後開始累積，{n} 是要做幾次。累積的地方在 main.gd，找 quest_tick(" 就看得到。
+const QUESTS := {
+	spell = {label = "打出法術", text = "打出 {n} 張法術", unit = "張"},
+	minion = {label = "打出手下", text = "打出 {n} 個手下", unit = "個"},
+	summon = {label = "手下上場（打出或召喚都算）", text = "讓 {n} 個手下上場", unit = "個"},
+	attack = {label = "用手下攻擊", text = "用手下攻擊 {n} 次", unit = "次"},
+	face = {label = "對敵方英雄造成傷害", text = "對敵方英雄造成 {n} 點傷害", unit = "點"},
+	heal = {label = "回復生命", text = "回復 {n} 點生命", unit = "點"},
+	freeze = {label = "凍結敵人", text = "凍結 {n} 個敵人", unit = "個"},
+	steal = {label = "從對手那裡拿到牌（偷或複製）", text = "從對手那裡拿到 {n} 張牌", unit = "張"},
+	dice = {label = "擲骰子", text = "擲 {n} 次骰子", unit = "次"},
+	secret = {label = "設下暗招", text = "設下 {n} 個暗招", unit = "個"},
 }
 ## 手氣：roll 擲一顆骰子；duel 雙方各擲一顆，自己比較大或平手算 6 點、輸了算 1 點；
 ## triple 擲三顆，點數算「最多有幾顆一樣」（都不一樣 1、兩顆同點 2、三顆同點 3）。
@@ -622,9 +673,11 @@ static func add_custom(data: Dictionary) -> Array:
 				CARDS.erase(id)
 				warn.append("跳過卡片「%s」：領域要召喚的手下不存在" % d.name)
 			continue
-		if d.type == "spell" and not d.has("play"):
+		if not ["minion", "spell"].has(d.type) and d.has("play"):
+			continue   # 暗招和任務：什麼時候打出來由 main.gd 自己判斷
+		if d.type != "minion" and not d.has("play"):
 			CARDS.erase(id)
-			warn.append("跳過卡片「%s」：法術至少要有一個效果" % d.name)
+			warn.append("跳過卡片「%s」：法術、暗招和任務至少要有一個效果" % d.name)
 		else:
 			_derive_ai(d)
 	return warn
@@ -651,8 +704,8 @@ static func _build_card(c: Dictionary):
 	if cname == "":
 		return "沒有名稱"
 	var type := str(c.get("type", ""))
-	if type != "minion" and type != "spell" and type != "field":
-		return "類型要是手下、法術或領域"
+	if not ["minion", "spell", "field", "secret", "quest"].has(type):
+		return "類型要是手下、法術、領域、暗招或任務"
 	var d := {name = cname, art = "？", custom = true, type = type, series = "base",
 		cost = _int(c.get("cost"), 0, 10), rar = _int(c.get("rar"), 0, RARITY.size() - 1)}
 	var text := str(c.get("text", "")).strip_edges()
@@ -676,6 +729,20 @@ static func _build_card(c: Dictionary):
 		if FIELDS[k].has("id"):
 			d.field.id = str(raw.get("id", ""))
 		keys = ["battlecry"]   # 【登場】：只有打出來的人拿得到，不能指定目標
+	var spring := {}   # 暗招：哪一種時機，決定能用哪些效果
+	if type == "secret":
+		var raw = c.get("secret", {})
+		var k := str(raw.get("k", "")) if raw is Dictionary else ""
+		if not SECRETS.has(k):
+			return "暗招要選一個翻開的時機"
+		d.secret = {k = k}
+		spring = SECRETS[k]
+	if type == "quest":
+		var raw = c.get("quest", {})
+		var k := str(raw.get("k", "")) if raw is Dictionary else ""
+		if not QUESTS.has(k):
+			return "任務要選一個目標"
+		d.quest = {k = k, n = _int(raw.get("n"), 1, 40, 1)}
 	if type == "minion":
 		keys = ["battlecry", "deathrattle", "end_turn", "on_roll"]   # on_roll：自己每擲一次骰子
 		d.atk = _int(c.get("atk"), 0, 20)
@@ -717,16 +784,27 @@ static func _build_card(c: Dictionary):
 				if key == "on_roll":
 					continue   # 擲骰時再擲骰會沒完沒了
 				rolled = true
+			if op == "pick" and key != "battlecry" and key != "play":
+				continue   # 三選一要有人挑：只能放在登場、法術、暗招和任務獎勵
+			if spec.has("trig") and not (spring.get("stop", false) if op == "negate" else spring.get("card", false)):
+				continue
 			if spec.has("target"):
-				if (key != "battlecry" and key != "play") or type == "field":
+				if (key != "battlecry" and key != "play") or type == "field" or type == "quest":
 					continue   # 收攤和打烊發動時沒辦法讓玩家指定目標
-				if need != "minion":
+				if type == "secret":
+					if not spring.get("minion", false):
+						continue   # 暗招的目標就是「那個手下」
+				elif need != "minion":
 					need = spec.target
 			var step := {op = op}
 			for a in spec.args:
 				step[a] = _int(e.get(a), ARG_RANGE[a][0], ARG_RANGE[a][1], 1)
 			if spec.has("id"):
 				step.id = str(e.get("id", ""))
+			if spec.has("from"):
+				step.from = str(e.get("from", ""))
+				if not PICKS.has(step.from):
+					step.from = str(PICKS.keys()[0])
 			if spec.has("cond"):
 				step.cond = str(e.get("cond", ""))
 				if not CONDS.has(step.cond):
@@ -819,12 +897,22 @@ static func has_heal(d: Dictionary) -> bool:
 
 ## 這張卡跟骰子有沒有關係（會擲骰子，或會影響骰子）。
 static func has_dice(d: Dictionary) -> bool:
-	if dice_passive(d) or ["luck", "gamble"].has(d.get("field", {}).get("k", "")):
+	if dice_passive(d) or ["luck", "gamble"].has(d.get("field", {}).get("k", "")) or d.get("quest", {}).get("k", "") == "dice":
 		return true
 	for key in TRIGGER_KEYS:
 		var eff = d.get(key, [])
 		for e in (eff if eff is Array else [eff]):
 			if DICE_OPS.has(e.op) or e.op == "load_dice":
+				return true
+	return false
+
+
+## 這張卡有沒有「三選一」。
+static func has_pick(d: Dictionary) -> bool:
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e.op == "pick":
 				return true
 	return false
 
@@ -942,7 +1030,7 @@ static func _up_card(id: String, kind: String):
 			d.atk = int(d.atk) + 1
 			d.hp = int(d.hp) + 1
 		else:
-			if not d.has("play") or not d.has("text"):
+			if not d.has("play") or not d.has("text") or d.type == "quest":
 				return null
 			var list: Array = d.play if d.play is Array else [d.play]
 			var text: String = d.text

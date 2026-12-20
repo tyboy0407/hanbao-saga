@@ -170,6 +170,79 @@ class Ambient extends Control:
 		draw_rect(Rect2(p - Vector2(s, s) * 0.5, Vector2(s, s)), c)
 
 
+## 稱號的開場演出：滿場飛的圖和彩色方塊。t 從 0 走到 1.8 秒左右，位置都用時間算。
+## move：rain 從天上掉｜rise 往上飄｜burst 一朵一朵炸開｜swirl 繞著中心轉出去｜dash 整排衝過去
+class Parade extends Control:
+	var move := "rain"
+	var tex: Texture2D = null
+	var cols: Array = [Color("ffd23f")]
+	var center := Vector2(640, 360)   # swirl 和 burst 的中心（頭像那邊）
+	var dir := 1.0                    # dash 往哪邊衝：1 往右、-1 往左
+	var t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+	func _process(dt: float) -> void:
+		t += dt
+		queue_redraw()
+
+	func _pic(p: Vector2, s: float, rot: float, a: float) -> void:
+		if a <= 0.0:
+			return
+		draw_set_transform(p, rot, Vector2.ONE)
+		draw_texture_rect(tex, Rect2(-s / 2, -s / 2, s, s), false, Color(1, 1, 1, a))
+		draw_set_transform(Vector2.ZERO)
+
+	func _draw() -> void:
+		var fade := clampf(t / 0.2, 0.0, 1.0) * clampf((2.3 - t) / 0.35, 0.0, 1.0)
+		var dots := 70
+		var pics := 16 if tex != null else 0
+		for i in dots + pics:
+			var big := i >= dots
+			var h1 := Ambient._h(i, 1.0)
+			var h2 := Ambient._h(i, 2.0)
+			var h3 := Ambient._h(i, 3.0)
+			var c: Color = cols[i % cols.size()]
+			var p := Vector2.ZERO
+			var a := fade
+			var s := 5.0 + h3 * 9.0
+			var rot := (h2 - 0.5) * 5.0 * t
+			match move:
+				"rise":
+					p = Vector2(h1 * size.x + sin(t * 3.0 + i) * 16.0, size.y * (1.15 + h2 * 0.5) - t * size.y * (0.55 + h3 * 0.5))
+					s *= 1.0 + 0.3 * sin(t * 9.0 + i)
+					rot *= 0.25
+				"burst":
+					var wave := i % 5
+					var age := t - wave * 0.32
+					if age < 0.0:
+						continue
+					var mid := Vector2(size.x * (0.12 + 0.19 * ((wave * 2) % 5)), size.y * (0.2 + 0.14 * ((wave * 3) % 4)))
+					var r := (1.0 - pow(1.0 - minf(age / 0.8, 1.0), 3.0)) * (110.0 + h2 * 130.0)
+					p = mid + Vector2.from_angle(h1 * TAU) * r + Vector2(0, age * age * 60.0)
+					a *= clampf(1.3 - age, 0.0, 1.0)
+				"swirl":
+					var r2 := 60.0 + t * (150.0 + h2 * 330.0)
+					p = center + Vector2.from_angle(h1 * TAU + t * (2.6 - h3)) * Vector2(r2 * 1.25, r2 * 0.75)
+				"dash":
+					var go := t * size.x * (0.75 + h3 * 0.7) - h1 * size.x * 1.1
+					p = Vector2(go if dir > 0.0 else size.x - go, size.y * (0.08 + 0.84 * h2) + sin(t * 10.0 + i) * 10.0)
+					rot = sin(t * 10.0 + i) * 0.2
+					if not big:   # 小方塊拖成長條，看起來更快
+						draw_rect(Rect2(p - Vector2(s * 2.5, s * 0.2), Vector2(s * 5.0, s * 0.4)), Color(c, a * 0.8))
+						continue
+				_:
+					p = Vector2(h1 * size.x + sin(t * 2.0 + i) * 20.0, -size.y * (0.1 + h2 * 0.7) + t * size.y * (0.6 + h3 * 0.5))
+			if big:
+				_pic(p, 56.0 + h3 * 40.0, rot, a)
+			else:
+				draw_set_transform(p, rot, Vector2.ONE)
+				draw_rect(Rect2(-s / 2, -s / 2, s, s), Color(c, a * 0.9))
+				draw_set_transform(Vector2.ZERO)
+
+
 ## 選單背景：慢慢往上飄的燈籠光點。
 class Lanterns extends Control:
 	var count := 26

@@ -67,6 +67,8 @@ const LV_HARD := 2
 const LV_BOSS := 3
 const SOLO_LOSE := 20     # 打輸電腦的安慰獎
 const HARD_EXTRA := 3     # 困難：電腦比玩家多幾張強卡
+const AI_QUEST := 0.4    # 電腦帶任務卡的機會
+const AI_SECRET := 0.5   # 電腦帶暗招的機會
 const BOSS_HP := 45       # 引趴斯波：電腦英雄的生命
 const BOSS_CARDS := 2     # 引趴斯波：電腦起手多拿幾張牌
 # 簡單的電腦會犯的錯（每次要做那件事之前擲一次骰子）
@@ -75,6 +77,8 @@ const EASY_SKIP_POWER := 0.3      # 忘了用攤販能力
 const EASY_SKIP_ATTACK := 0.08    # 還有手下能攻擊卻不打了
 const EASY_RANDOM_ATTACK := 0.3   # 不挑目標隨便打
 # 困難的電腦幫局面打分數時的比重（用 --simlv 量過幾組，這組最會贏）
+const SECRET_C := Color("a46bff")           # 暗招的紫色
+const QUEST_AT := Rect2(392, 18, 66, 76)    # 任務進度牌：攤販能力的右邊
 const W_FACE := 0.45    # 對手英雄每一點生命
 const W_SELF := 0.3     # 自己英雄每一點生命
 const W_HAND := 1.5     # 每一張手牌
@@ -139,6 +143,18 @@ var banner_lbl: Label
 var hint_lbl: Label
 var start_layer: Control
 var mull_layer: Control
+var pick_layer: Control      # 三選一
+var intro_layer: Control     # 稱號的開場演出（點一下跳過）
+var intro_seq := 0
+var pick_nodes: Array = []   # 三選一畫面上的卡（測試用）
+var pick_cache := {}         # 三選一的候選名單
+var pick_seq := 0
+var pick_got := ""           # 玩家挑了哪一張
+var pick_sent := 0           # 訪客：已經回覆過第幾次的三選一
+var pick_peek := false       # 正在「先看一下場面」
+var bot_turn := false        # 現在是電腦在操作（它的三選一不用跳畫面）
+var trig_card := ""          # 觸發暗招的那張牌
+var trig_stop := false       # 暗招把那件事破解了
 var over_layer: Control
 var power_node: Control
 var hint_tween: Tween
@@ -375,6 +391,9 @@ var xp_gain: Dictionary = {}      # 這一局拿到的熟練度：{hero, xp, bef
 var ach_seen: Dictionary = {}     # 已經提示過「達成了」的成就
 var ach_note := ""                # 回主選單時要顯示一次的成就提示
 var rec_page := 0
+var rec_tab := "ach"             # 夜市紀錄右邊正在看：ach 成就｜collect 收藏家｜titles 稱號
+var rec_note := ""                # 領收藏獎勵之後顯示一次的提示
+var look_page := {}               # 換外觀：每一排看到第幾頁
 var peer_emote_ms := 0            # 連線對手上一次喊話的時間
 var settling := false             # 正在結算：這時完成的任務不另外跳提示
 var meta_on := true               # 任務、獎金加成算不算（開發用的測試模式預設不算，個別測試再打開）
@@ -839,6 +858,7 @@ func build_stage() -> void:
 	hint_lbl.visible = false
 
 	start_layer = overlay()
+	pick_layer = overlay()
 	mull_layer = overlay()
 	over_layer = overlay()
 	lobby_layer = overlay()
@@ -847,6 +867,10 @@ func build_stage() -> void:
 	stage.move_child(preview, -1)   # 放大的卡面要蓋在選單上面
 	tut_layer = plain(stage, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)   # 教學進行中，底下的畫面看得到、點不到
 	tut_layer.visible = false
+
+	intro_layer = plain(stage, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)
+	intro_layer.visible = false
+	intro_layer.gui_input.connect(_intro_skip)
 
 	rotate_lbl = label(self, Rect2(0, 0, 100, 100), "請把手機轉成橫向\n畫面會比較大", 80, PICK, true)
 	rotate_lbl.visible = false
@@ -871,8 +895,11 @@ func new_profile() -> Dictionary:
 		cut = {on = false},   # 夜市黑白切的進度（開始時用 cut_blank() 填滿）
 		stats = {games = 0, wins = 0, losses = 0, hard_wins = 0, boss_wins = 0, online_games = 0, packs = 0, legends = 0,
 			quests_done = 0, best_streak = 0, logins = 0, special_wins = 0, tour_best = 0, tour_clears = 0,
-			cut_best = 0, cut_runs = 0, cut_clears = 0, cut_spice = 0},   # cut_spice：黑白切全破過的最高辣度＋1
+			cut_best = 0, cut_runs = 0, cut_clears = 0, cut_spice = 0,
+			quest_cards = 0, secret_flips = 0, picks = 0, season_best = 0},   # cut_spice：黑白切全破過的最高辣度＋1
 		hero_xp = {}, hero_wins = {}, hero_games = {}, ach = {},
+		title = "", season = {id = "", pts = 0, lv = 0},   # 掛著的稱號；這個月的夜市季：積分、領到第幾級
+		extras = {},   # 另外拿到的外觀和稱號：「back:112」「title:s12」「title:c_系列」，「half:系列」是收集一半的獎勵領過了
 		books = {},   # 每位攤販的牌組本 {at, list [{name, deck}…]}，正在用的那一副在 decks
 		looks = {}, look_seen = {}, star_paid = {},   # 每位攤販換上的外觀 {frame, back, table}；看過幾級的獎勵；領過幾顆星的獎金
 		story = {done = {}, fails = {}}}   # 攤販踢館：每篇過了幾關；每一關（「攤販:關」）輸了幾次
@@ -1004,6 +1031,15 @@ func load_extras(data: Dictionary) -> void:
 				prof.story.fails[str(k)] = _num(tale.fails[k])
 	for id in _keys(data.get("ach")):
 		prof.ach[str(id)] = true
+	for k in _keys(data.get("extras")):
+		prof.extras[str(k)] = true
+	var sea = data.get("season")
+	if sea is Dictionary:
+		prof.season = {id = str(sea.get("id", "")), pts = maxi(0, _num(sea.get("pts"))), lv = maxi(0, _num(sea.get("lv")))}
+	if data.get("title") is String:
+		prof.title = str(data.title)
+	elif spice_done() > 0:   # 以前黑白切全破會自動掛稱號：幫他留著
+		prof.title = "spice%d" % spice_done()
 	var qs = data.get("quests")
 	if qs is Dictionary and qs.get("list") is Array:
 		var list: Array = []
@@ -1143,7 +1179,7 @@ func hero_fancy(hid: String) -> bool:
 
 ## 帶進對戰的外觀：{hero 頭像會不會動, cards 哪些卡面會動}。連線時對手也看得到。
 func my_cos(hid: String = my_hero) -> Dictionary:
-	return {hero = hero_fancy(hid), cards = prof.fancy.cards.duplicate() if prof.opt.anim else {}, look = look_of(hid)}
+	return {hero = hero_fancy(hid), cards = prof.fancy.cards.duplicate() if prof.opt.anim else {}, look = look_of(hid), title = my_title()}
 
 
 ## 這位攤販現在換上的外觀（還沒解鎖的不算）：{frame, back, table 各是第幾款, star 滿級後的星星}
@@ -1153,7 +1189,26 @@ func look_of(hid: String) -> Dictionary:
 	var out := {star = int(lv.star)}
 	for k in ["frame", "back", "table"]:
 		var n := int(on.get(k, 0))
-		out[k] = n if n <= META.unlocked(k, int(lv.lv)) else 0
+		out[k] = n if look_open(hid, k, n) else 0
+	return out
+
+
+## 這一款外觀能不能用：前幾款看熟練度，其他的（夜市季、收藏家）要另外拿到，拿到了每位攤販都能用。
+func look_open(hid: String, kind: String, n: int) -> bool:
+	if n > 100:
+		return prof.extras.has("%s:%d" % [kind, n]) and not META.look_extra(kind, n).is_empty()
+	return n <= META.unlocked(kind, int(hero_lv(hid).lv))
+
+
+## 另外拿到的外觀有哪幾款。
+func look_extras(kind: String) -> Array:
+	var out: Array = []
+	for key in prof.extras:
+		if str(key).begins_with(kind + ":"):
+			var n := int(str(key).get_slice(":", 1))
+			if not META.look_extra(kind, n).is_empty():
+				out.append(n)
+	out.sort()
 	return out
 
 
@@ -1163,11 +1218,15 @@ func cos_look(pi: int) -> Dictionary:
 
 ## 檢查對手送來的外觀資料。
 func clean_cos(v) -> Dictionary:
-	var out := {hero = false, cards = {}, look = {}}
+	var out := {hero = false, cards = {}, look = {}, title = ""}
 	if v is Dictionary and v.get("look") is Dictionary:
-		out.look = {frame = clampi(_num(v.look.get("frame")), 0, 3), back = clampi(_num(v.look.get("back")), 0, 2),
-			table = clampi(_num(v.look.get("table")), 0, 2), star = clampi(_num(v.look.get("star")), 0, 999)}
+		out.look = {star = clampi(_num(v.look.get("star")), 0, 999)}
+		for k in ["frame", "back", "table"]:
+			var n := _num(v.look.get(k))
+			out.look[k] = n if not META.look_extra(k, n).is_empty() else clampi(n, 0, 3 if k == "frame" else 2)
 	if v is Dictionary:
+		if not META.title(str(v.get("title", ""))).is_empty():
+			out.title = str(v.title)
 		out.hero = v.get("hero", false) == true
 		var cs = v.get("cards")
 		if cs is Dictionary:
@@ -1225,7 +1284,7 @@ func clean_deck(hid: String, arr: Array, need_owned: bool = true) -> Array:
 	var cnt := {}
 	for x in arr:
 		var id := str(x)
-		if out.size() >= DB.DECK_SIZE or not DB.usable(id, hid) or DB.field_full(out, id):
+		if out.size() >= DB.DECK_SIZE or not DB.usable(id, hid) or DB.solo_full(out, id):
 			continue
 		var cap: int = DB.limit_of(id)
 		if need_owned:
@@ -1509,6 +1568,8 @@ func refresh_screen() -> void:
 			render_crumbs()
 		"records":
 			render_records()
+		"season":
+			render_season()
 		"solo":
 			render_solo()
 		"tour":
@@ -1550,7 +1611,8 @@ func screen_begin(id: String, title: String, back: Callable = Callable(), back_t
 		var t := label(start_layer, Rect2(0, 10, W, 58), title, 40, PICK, true)
 		t.add_theme_constant_override("outline_size", 12)
 		t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
-	coin_chip(start_layer, Vector2(1064, 18))
+	if id != "crumbs":   # 兌換所的分頁排到最右邊，金幣放不下
+		coin_chip(start_layer, Vector2(1064, 18))
 	if id in ["menu", "shop", "solo", "online", "prep", "tour", "normal", "special", "cut", "looks", "story", "tale"]:
 		crumb_chip(start_layer, Vector2(908, 18))
 	if back.is_valid():
@@ -1645,9 +1707,11 @@ func render_menu() -> void:
 			render_prep.call_deferred())
 	if int(prof.streak) >= 1:
 		label(start_layer, Rect2(92, 516, 250, 22), "電腦對戰 %d 連勝中，下一場獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)], 13, MONEY, true)
-	if spice_done() > 0:
-		var tl := label(start_layer, Rect2(127, 540, 180, 28), spice_title(spice_done()), 15, INK, true)
-		tl.add_theme_stylebox_override("normal", sb(SPICE_C[clampi(spice_done(), 1, 4) - 1], INK, 2, 12))
+	var tb := mk_button(start_layer, Rect2(112, 542, 210, 34), "選一個稱號" if my_title() == "" else "", 14, open_records.bind("titles"))
+	style_button(tb, Color("c9c2dd"))
+	if my_title() != "":
+		title_plate(tb, Rect2(3, 3, 204, 28), my_title(), 15)
+	tb.tooltip_text = "稱號：對戰時掛在名字下面，對手看得到"
 	# 「夜市服務處」右邊的小齒輪：設定
 	var gear := mk_button(start_layer, Rect2(890, MENU_Y + 3 * MENU_STEP + 9, 52, 52), "", 14, show_options)
 	style_button(gear, Color("c9c2dd"))
@@ -1656,7 +1720,7 @@ func render_menu() -> void:
 	# 右：每日任務（點了跳出視窗）、夜市紀錄
 	var side := [
 		["每日任務", quest_summary(), Color("9fe0d8"), show_quests],
-		["夜市紀錄", "戰績、收藏和成就", Color("ffe9a8"), render_records],
+		["夜市紀錄", "成就、收藏家、選稱號", Color("ffe9a8"), open_records],
 	]
 	for i in side.size():
 		var sbn := mk_button(start_layer, Rect2(938, 170.0 + i * 79.0, 290, 70), "", 20, side[i][3])
@@ -1666,12 +1730,13 @@ func render_menu() -> void:
 	var quest_n := quests_ready()
 	if quest_n > 0:
 		badge(start_layer, Vector2(1222, 176), 14, str(quest_n), HP_C, Color.WHITE, 15)
-	var ready_n := ach_ready()
+	var ready_n := ach_ready() + col_ready()
 	if ready_n > 0:
 		badge(start_layer, Vector2(1222, 255), 14, str(ready_n), HP_C, Color.WHITE, 15)
 	var got_first: bool = prof.first_win == META.today()
 	label(start_layer, Rect2(938, 331, 290, 22), "今日首勝加碼 +%d 金幣%s" % [META.FIRST_WIN_BONUS, "（已領）" if got_first else ""], 13,
 		Color("8a8296") if got_first else MONEY, true)
+	season_button(Rect2(950, 362, 278, 104))
 	# 左下角：教學（第一次玩會自動開始，之後想再看按這裡）
 	style_button(mk_button(start_layer, Rect2(20, 638, 160, 62), "教學", 24, tut_start), Color("9be38a"))
 	# 右下角：圖鑑
@@ -2087,14 +2152,20 @@ func look_new(hid: String) -> bool:
 	return int(hero_lv(hid).lv) > int(prof.look_seen.get(hid, 1))
 
 
+func _look_turn(kind: String, pg: int) -> void:
+	look_page[kind] = pg
+	refresh_screen.call_deferred()
+
+
 func open_looks(hid: String, from: String = "prep") -> void:
+	look_page = {}
 	look_hero = hid
 	look_from = from
 	render_looks()
 
 
 func set_look(kind: String, n: int) -> void:
-	if n > META.unlocked(kind, int(hero_lv(look_hero).lv)):
+	if not look_open(look_hero, kind, n):
 		return
 	if not prof.looks.has(look_hero):
 		prof.looks[look_hero] = {frame = 0, back = 0, table = 0}
@@ -2110,7 +2181,7 @@ func render_looks() -> void:
 	if look_new(hid):
 		prof.look_seen[hid] = int(lv.lv)
 		save_profile()
-	screen_begin("looks", "熟練度獎勵", render_records if look_from == "records" else render_prep)
+	screen_begin("looks", "換外觀", {records = render_records, season = render_season}.get(look_from, render_prep))
 	var ids: Array = DB.HEROES.keys()
 	for i in ids.size():   # 上面一排：換看哪位攤販
 		var h2 := str(ids[i])
@@ -2136,15 +2207,22 @@ func render_looks() -> void:
 	label(lp, Rect2(0, 338, 320, 24), "%s　%s" % [META.level_text(lv), META.HERO_TITLES[lv.lv]], 17, PICK, true)
 	bar(lp, Rect2(40, 370, 240, 12), float(lv.cur) / float(lv.need), COIN)
 	label(lp, Rect2(0, 386, 320, 22), "再 %d 經驗%s" % [int(lv.need) - int(lv.cur), "多一顆星" if int(lv.lv) >= META.HERO_MAX_LV else "升級"], 13, CREAM)
-	wrap_label(lp, Rect2(20, 414, 280, 138), "用這位攤販打完一場就有經驗，打贏比較多。\n每升一級 +%d 金幣、+%d 屑屑。\n10 級之後每 %d 經驗多一顆星：+%d 金幣、+%d 屑屑，星星會掛在金框上。" % [
+	wrap_label(lp, Rect2(20, 414, 280, 138), "用這位攤販打完一場就有經驗，打贏比較多。\n每升一級 +%d 金幣、+%d 屑屑。\n10 級之後每 %d 經驗多一顆星：+%d 金幣、+%d 屑屑，星星會掛在發光的框上。\n夜市季和收藏家的外觀，每位攤販都能用。" % [
 		META.LV_COINS, META.LV_CRUMBS, META.STAR_XP, META.STAR_COINS, META.STAR_CRUMBS], 14, Color("d8cfee"))
 	# 右：每一種外觀，點一下換上
 	var y := 138.0
 	for kind in ["frame", "back", "table"]:
 		panel(start_layer, Rect2(374, y, 866, 144), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.35), 2, 14))
 		label(start_layer, Rect2(378, y, 84, 144), META.LOOK_KINDS[kind], 18, CREAM, true)
-		for n in (4 if kind == "frame" else 3):
-			look_tile(Rect2(466.0 + n * 192.0, y + 8, 184, 128), hid, kind, n, int(lv.lv), int(look[kind]) == n)
+		var all: Array = range(4 if kind == "frame" else 3) + look_extras(kind)
+		var pages := ceili(all.size() / 4.0)
+		var pg: int = clampi(int(look_page.get(kind, floori(maxi(0, all.find(int(look[kind]))) / 4.0))), 0, pages - 1)
+		for i in range(pg * 4, mini(all.size(), pg * 4 + 4)):
+			look_tile(Rect2(466.0 + (i - pg * 4) * 192.0, y + 8, 184, 128), hid, kind, int(all[i]), int(lv.lv), int(look[kind]) == int(all[i]))
+		if pages > 1:
+			label(start_layer, Rect2(378, y + 88, 84, 18), "%d / %d" % [pg + 1, pages], 12, CREAM)
+			mk_button(start_layer, Rect2(382, y + 108, 36, 28), "<", 14, _look_turn.bind(kind, posmod(pg - 1, pages)))
+			mk_button(start_layer, Rect2(422, y + 108, 36, 28), ">", 14, _look_turn.bind(kind, posmod(pg + 1, pages)))
 		y += 150.0
 	panel(start_layer, Rect2(374, y, 866, 112), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.35), 2, 14))
 	label(start_layer, Rect2(378, y, 84, 112), "喊話", 18, CREAM, true)
@@ -2166,7 +2244,7 @@ func look_tile(rect: Rect2, hid: String, kind: String, n: int, lv: int, on: bool
 	for m in META.MASTERY:
 		if m.kind == kind and int(m.get("n", 0)) == n:
 			need = int(m.lv)
-	var open := lv >= need
+	var open := lv >= need or n > 100
 	var b := mk_button(start_layer, rect, "", 14, set_look.bind(kind, n))
 	style_button(b, Color("d6f5c8") if on else (PAPER if open else Color("5a5470")))
 	b.disabled = not open
@@ -3143,16 +3221,17 @@ func cut_count(deck: Array, id: String) -> int:
 
 ## 這副牌組還能不能再放這張卡（張數上限，加上領域卡總共只能一張）。
 func cut_full(deck: Array, id: String) -> bool:
-	return cut_count(deck, id) >= DB.limit_of(id) or DB.field_full(deck, id)
+	return cut_count(deck, id) >= DB.limit_of(id) or DB.solo_full(deck, id)
 
 
 ## 隨機幾張卡：先照抽卡包的機率抽稀有度，再從那個稀有度裡挑一張（專用卡機會比較大）。放滿上限的卡不會再出現，也不會重複。
+## 任務卡不會出現：要整副牌配合才做得完，隨機選牌時只會佔掉選項（實測第二段的過關率會從 38% 掉到 32%）。
 func cut_roll_cards(hid: String, deck: Array, count: int) -> Array:
 	var by_rar: Array = []
 	for r in DB.RARITY.size():
 		by_rar.append([])
 	for id in DB.pool():
-		if DB.usable(id, hid) and not cut_full(deck, id):
+		if DB.CARDS[id].type != "quest" and DB.usable(id, hid) and not cut_full(deck, id):
 			by_rar[DB.rar_of(id)].append(id)
 	var out: Array = []
 	for guard in 30 * count:
@@ -3682,7 +3761,7 @@ func start_solo(level: int = -1, special: bool = false) -> void:
 ## 困難：比玩家再多 HARD_EXTRA 張強卡。引趴斯波：整副完整牌組。領域卡是另外多的，不算在這些張數裡。
 func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
 	if level >= LV_BOSS:
-		return ai_field(hid, DB.deck_of(hid))
+		return ai_tricks(hid, ai_field(hid, DB.deck_of(hid)))
 	var strong := 0
 	for id in player_deck:
 		if DB.rar_of(id) >= 2:
@@ -3694,12 +3773,35 @@ func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
 	var deck: Array = DB.starter_of(hid)
 	var ups: Array = DB.deck_of(hid).filter(func(id: String) -> bool: return DB.rar_of(id) >= 2)
 	if strong >= ups.size():
-		return ai_field(hid, DB.deck_of(hid))   # 強卡全換上去了：直接用它設計好的完整牌組
+		return ai_tricks(hid, ai_field(hid, DB.deck_of(hid)))   # 強卡全換上去了：直接用它設計好的完整牌組
 	deck.shuffle()
 	ups.shuffle()
 	for i in mini(strong, mini(ups.size(), deck.size())):
 		deck[i] = ups[i]
-	return deck if level == 0 else ai_field(hid, deck)
+	return deck if level == 0 else ai_tricks(hid, ai_field(hid, deck))
+
+
+## 電腦有時候會帶自己攤販的任務，和一、兩張暗招（一樣換掉稀有度最低的，強度才不會變太多）。
+## 牌組裡沒有罕見以上的卡時（新手對上普通的電腦）不帶任務，暗招只帶普通和稀有的。
+func ai_tricks(hid: String, deck: Array) -> Array:
+	if sim and OS.get_cmdline_user_args().has("--notricks"):   # 量難度時比較用：電腦不帶任務和暗招
+		return deck
+	var strong: bool = deck.any(func(x: String) -> bool: return DB.rar_of(x) >= 2 and not DB.is_field(x))
+	var add: Array = []
+	if strong and DB.type_in(deck, "quest") == "" and randf() < AI_QUEST:
+		add += DB.pool().filter(func(id: String) -> bool: return DB.CARDS[id].type == "quest" and DB.usable(id, hid)).slice(0, 1)
+	if randf() < AI_SECRET:
+		var sly: Array = DB.pool().filter(func(id: String) -> bool: return DB.CARDS[id].type == "secret" and DB.usable(id, hid) and not deck.has(id) and (strong or DB.rar_of(id) <= 1))
+		sly.shuffle()
+		add += sly.slice(0, 1 + randi() % 2)
+	for id in add:
+		var rest: Array = deck.filter(func(x: String) -> bool: return not DB.is_solo(x) and not add.has(x))
+		if rest.is_empty():
+			break
+		var low: int = rest.map(func(x: String) -> int: return DB.rar_of(x)).min()
+		deck.erase(rest.filter(func(x: String) -> bool: return DB.rar_of(x) == low).pick_random())
+		deck.append(id)
+	return deck
 
 
 ## 電腦也帶一張領域卡（普通以上的難度），換掉牌組裡稀有度最低的一張：拿強卡去換的話電腦會變弱，巡迴全破率會從 10% 升到 15%。
@@ -4256,10 +4358,11 @@ func filter_ok(id: String) -> bool:
 func draw_filters(n: int) -> void:
 	filter_btns = {}
 	var all: bool = pick_types.is_empty() and pick_costs.is_empty()
-	var kinds := [["minion", "手下", Color("ffd9a0")], ["spell", "法術", Color("c9a7ff")], ["field", "領域", Color("8fd8a0")]]
+	var kinds := [["minion", "手下", Color("ffd9a0")], ["spell", "法術", Color("c9a7ff")], ["secret", "暗招", Color("a98be0")], ["field", "領域", Color("8fd8a0")],
+		["quest", "任務", Color("f3cf6a")]]
 	for i in kinds.size():
 		var k: String = kinds[i][0]
-		var b := mk_button(start_layer, Rect2(22.0 + i * 90.0, 663, 84, 38), kinds[i][1], 16, _toggle_filter.bind(pick_types, k))
+		var b := mk_button(start_layer, Rect2(22.0 + i * 55.0, 663, 52, 38), kinds[i][1], 15, _toggle_filter.bind(pick_types, k))
 		style_button(b, kinds[i][2] if pick_types.is_empty() or pick_types.has(k) else Color("6f6888"))
 		filter_btns[k] = b
 	for i in 7:
@@ -4382,7 +4485,7 @@ func draw_deck_list() -> void:
 	var curve: Array = [0, 0, 0, 0, 0, 0, 0]   # 0～1、2、3、4、5、6、7 以上
 	var cost_sum := 0
 	var minions := 0
-	var field_n := 0
+	var others := {}   # 領域、暗招、任務各有幾張
 	for id in deck:
 		cnt[id] = cnt.get(id, 0) + 1
 		var cost: int = DB.CARDS[id].cost
@@ -4390,8 +4493,9 @@ func draw_deck_list() -> void:
 		cost_sum += cost
 		if DB.CARDS[id].type == "minion":
 			minions += 1
-		elif DB.is_field(id):
-			field_n += 1
+		elif DB.CARDS[id].type != "spell":
+			var kind: String = DB.CARDS[id].type
+			others[kind] = int(others.get(kind, 0)) + 1
 	label(start_layer, Rect2(x0, 72, 322, 28), "牌組 %d／%d" % [deck.size(), DB.DECK_SIZE], 20, GREEN if full else PICK, true)
 	# 銅板曲線：每個花費有幾張牌，一眼看出牌組偏快還是偏慢
 	var top: int = maxi(1, int(curve.max()))
@@ -4404,7 +4508,8 @@ func draw_deck_list() -> void:
 			label(start_layer, Rect2(bx, 102, 34, 18), str(curve[i]), 11, Color.WHITE, true).add_theme_constant_override("outline_size", 4)
 		label(start_layer, Rect2(bx, 139, 34, 16), ["0-1", "2", "3", "4", "5", "6", "7+"][i], 11, Color("d8cfee"))
 	if not deck.is_empty():
-		label(start_layer, Rect2(x0, 155, 322, 16), "手下 %d　法術 %d%s　平均 %.1f 銅板" % [minions, deck.size() - minions - field_n, "　領域 1" if field_n > 0 else "", float(cost_sum) / deck.size()], 11, CREAM)
+		label(start_layer, Rect2(x0, 155, 322, 16), "手下 %d　法術 %d%s　平均 %.1f 銅板" % [minions, deck.size() - minions - others.values().reduce(func(a, b): return a + b, 0),
+			"".join([["secret", "暗招"], ["field", "領域"], ["quest", "任務"]].map(func(k: Array) -> String: return "　%s %d" % [k[1], others[k[0]]] if others.has(k[0]) else "")), float(cost_sum) / deck.size()], 11, CREAM)
 	var ids: Array = cnt.keys()
 	ids.sort_custom(func(a, b): return [DB.CARDS[a].cost, a] < [DB.CARDS[b].cost, b])
 	deck_rows.clear()
@@ -4445,10 +4550,11 @@ func deck_add(id: String) -> void:
 		toast("這位攤販不能用這張卡。")
 	elif have == 0:
 		toast("還沒抽到這張卡，到「夜市服務處」試試手氣。")
-	elif deck.count(id) >= DB.limit_of(id) and not DB.is_field(id):
+	elif deck.count(id) >= DB.limit_of(id) and not DB.is_solo(id):
 		toast("這張卡在牌組裡最多放 %d 張。" % DB.limit_of(id))
-	elif DB.field_full(deck, id):
-		toast("一副牌組只能帶一張領域卡，先拿掉【%s】。" % DB.CARDS[DB.field_in(deck)].name)
+	elif DB.solo_full(deck, id):
+		var kind: String = DB.CARDS[id].type
+		toast("一副牌組只能帶一張%s卡，先拿掉【%s】。" % ["領域" if kind == "field" else "任務", DB.CARDS[DB.type_in(deck, kind)].name])
 	elif deck.count(id) >= have:
 		toast("你只有 %d 張，已經都放進去了。" % have)
 	elif deck.size() >= DB.DECK_SIZE:
@@ -4484,7 +4590,7 @@ func deck_autofill() -> void:
 	for c in cand:
 		if deck.size() >= DB.DECK_SIZE:
 			break
-		if not DB.field_full(deck, c[1]):
+		if not DB.solo_full(deck, c[1]):
 			deck.append(c[1])
 	save_profile()
 	refresh_screen.call_deferred()
@@ -5050,6 +5156,7 @@ func show_net_error(msg: String, how: String = "refund") -> void:
 	press = {}
 	busy = false
 	mull_layer.visible = false
+	pick_layer.visible = false
 	over_layer.visible = false
 	hide_preview()
 	show_lobby("msg", msg)
@@ -5249,7 +5356,9 @@ func player_view(p: Dictionary, own: bool) -> Dictionary:
 	var deck: Array = []
 	deck.resize(p.deck.size())                                       # 牌庫只給張數
 	return {pi = 1 - p.pi, hero_id = p.hero_id, hero = hero, coins = p.coins, max_coins = p.max_coins,
-		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), tplay = int(p.get("tplay", 0)), cos = p.get("cos", {})}
+		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), tplay = int(p.get("tplay", 0)), cos = p.get("cos", {}),
+		secrets = secrets_of(p.pi).map(func(c: Dictionary) -> Dictionary: return c.duplicate() if own else {uid = 0, id = ""}),   # 對手的暗招只給張數
+		quest = p.get("quest", {}).duplicate(), qdone = int(p.get("qdone", 0)), cplay = int(p.get("cplay", 0))}
 
 
 func snapshot_for_guest() -> Dictionary:
@@ -5260,11 +5369,16 @@ func snapshot_for_guest() -> Dictionary:
 		e.pi = 1 - e.pi
 		if not e.tgt.is_empty():
 			e.tgt.owner = 1 - e.tgt.owner
+		if e.get("hide", false) and e.pi == 1:   # 房主設下的暗招：不能讓訪客知道是哪一張
+			e.merge({img = "", card = "", name = "暗招", bg = "3b2163"}, true)
 		hist.append(e)
 	var fd: Dictionary = G.get("field", {})
+	var of: Dictionary = G.get("offer", {})
+	if not of.is_empty():
+		of = {pi = 0, ids = of.ids.duplicate(), n = of.n, from = of.from} if int(of.pi) == 1 else {pi = 1, ids = [], n = of.n, from = ""}
 	return {
 		active = (1 - G.active) if G.active >= 0 else -1, turn = G.turn, phase = G.phase, over = flip[G.over],
-		field = {} if fd.is_empty() else {id = fd.id, by = 1 - int(fd.by)},
+		field = {} if fd.is_empty() else {id = fd.id, by = 1 - int(fd.by)}, offer = of,
 		first = 1 - G.first, history = hist, hist_n = G.hist_n, log = [], busy = busy, ack = peer_act_n,
 		mull_done = [G.mull_done[1], G.mull_done[0]], stake = G.stake, roll = G.roll,
 		tally = [G.tally[1], G.tally[0]] if G.has("tally") else [{}, {}],
@@ -5287,6 +5401,12 @@ func push_snapshot(force: bool = false) -> void:
 
 ## 房主：執行訪客送來的動作（先檢查合不合法；不合法就把正確局面再傳一次）。
 func remote_action(k: String, u: int, x: int) -> void:
+	if k == "pick":   # 回覆三選一：這時候房主正停在 ask_pick() 等
+		var of: Dictionary = G.get("offer", {})
+		if not of.is_empty() and int(of.pi) == 1 and int(of.n) == x and u >= 0 and u < of.ids.size():
+			pick_got = str(of.ids[u])
+		push_snapshot(true)
+		return
 	if G.is_empty() or G.phase != "play" or G.active != 1 or busy or G.over != "":
 		push_snapshot(true)
 		return
@@ -5349,10 +5469,12 @@ func apply_snapshot(g: Dictionary) -> void:
 		p.hero.hit_at = now if p.hero.get("hit", false) else -9999
 		for m in p.board:
 			m.hit_at = now if m.get("hit", false) else -9999
+	var was := "" if G.is_empty() else str(G.phase)
 	G = g
 	busy = g.busy if acked else true
 	if not joined:
 		joined = true
+		pick_sent = 0
 		settled = false
 		result_note = ""
 		pay_stake(int(G.get("stake", 0)))   # 加入對局：付押注
@@ -5376,6 +5498,14 @@ func apply_snapshot(g: Dictionary) -> void:
 			show_mulligan()
 	else:
 		mull_layer.visible = false
+		if was == "mulligan" and int(G.turn) <= 1:
+			title_intro()   # 訪客這邊自己演一次
+	var of: Dictionary = G.get("offer", {})
+	if of.is_empty() or int(of.pi) != 0 or int(of.n) == pick_sent:
+		pick_layer.visible = false
+	elif not pick_layer.visible:
+		pick_peek = false
+		show_pick()
 	render()
 	if G.over != "" and not over_shown:
 		over_shown = true
@@ -5406,6 +5536,17 @@ func apply_fx(m: Dictionary) -> void:
 		"field":
 			if DB.is_field(str(m.get("id", ""))):
 				field_fx(clampi(int(m.get("pi", 1)), 0, 1), str(m.id), m.old if m.get("old") is Dictionary else {}, null)
+		"secret":
+			var spi := clampi(int(m.get("pi", 1)), 0, 1)
+			secret_set_fx(spi, str(m.get("id", "")), hand_origin(spi, 0))
+		"flip":
+			var tpi := clampi(int(m.get("pi", 1)), 0, 1)
+			trick_stat(tpi, "secret_flips")
+			trick_show(tpi, str(m.get("id", "")), "暗招發動！", SECRET_C, secret_spot(tpi, 0))
+		"qdone":
+			var qpi := clampi(int(m.get("pi", 1)), 0, 1)
+			trick_stat(qpi, "quest_cards")
+			trick_show(qpi, str(m.get("id", "")), "任務完成！", GOLD, (hero_boxes[qpi] as Control).position + QUEST_AT.get_center())
 		"fpulse":
 			field_pulse()
 		"die":
@@ -5486,6 +5627,7 @@ func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 		pi = pi, hero_id = hero_id,
 		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999, frozen = 0},
 		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0, loaded = 0, mplay = 0, tplay = 0,
+		secrets = [], quest = {}, qdone = 0, cplay = 0,   # 蓋著的暗招；進行中的任務 {id, n}；完成過幾個任務；這回合打了幾張牌
 	}
 
 
@@ -5803,6 +5945,7 @@ func freeze(t) -> void:
 	var turns := 2 if (G.active == t.owner and spent and not is_frozen(t)) else 1
 	t.frozen = maxi(int(t.get("frozen", 0)), turns)
 	float_text(t.uid, "凍結", ICE, "freeze")
+	quest_tick(1 - t.owner, "freeze")
 
 
 ## 回合結束時解凍。
@@ -5826,6 +5969,7 @@ func steal(pi: int, from_deck: bool) -> bool:
 	var c = src.pick_random()
 	erase_uid(src, c.uid)
 	float_text(en.hero.uid, "被偷走一張牌！", Color("c9a6ff"), "steal")   # 不寫是哪一張：對手不該看到
+	quest_tick(pi, "steal")
 	if my.hand.size() >= MAX_HAND:
 		log_msg("%s偷到【%s】，但手牌滿了，只好丟掉" % [who(pi), DB.CARDS[c.id].name])
 		return true
@@ -5911,6 +6055,13 @@ func why_unplayable(pi: int, uid: int) -> String:
 		return "場上已經是【%s】了" % d.name
 	if d.type == "minion" and p.board.size() >= MAX_BOARD:
 		return "場上已經滿了！"
+	if d.type == "secret":
+		if secrets_of(pi).any(func(s: Dictionary) -> bool: return DB.base_of(str(s.id)) == DB.base_of(c.id)):
+			return "已經蓋著一張【%s】了" % d.name
+		if secrets_of(pi).size() >= DB.MAX_SECRETS:
+			return "最多只能蓋 %d 個暗招" % DB.MAX_SECRETS
+	if d.type == "quest" and not p.get("quest", {}).is_empty():
+		return "先完成手上的任務"
 	if d.type == "spell" and d.has("target") and valid_targets(pi, d.target).is_empty():
 		return "沒有可以指定的目標"
 	return ""
@@ -5947,6 +6098,8 @@ func damage(t, n: int, src = null) -> int:
 			heal(P(src.owner).hero, n)
 	if t.is_hero:
 		tally(1 - t.owner, "face", n)
+		if G.active == 1 - t.owner:
+			quest_tick(1 - t.owner, "face", n)
 	if G.active == 1 - t.owner:
 		tally(G.active, "big", n, true)
 	if t.is_hero and t.owner == 0 and not dry and t.hp <= 10 and t.hp + n > 10 and t.hp > 0:
@@ -5976,6 +6129,7 @@ func heal(t, n: int) -> int:
 	if v > 0:
 		t.hp += v
 		float_text(t.uid, "+%d" % v, Color("7dff8f"), "heal")
+		quest_tick(t.owner, "heal", v)
 	return v
 
 
@@ -6002,6 +6156,7 @@ func summon(pi: int, id: String):
 		return null
 	var m := mk_minion(id, pi)
 	p.board.append(m)
+	quest_tick(pi, "summon")
 	return m
 
 
@@ -6063,6 +6218,7 @@ func roll_die(pi: int) -> int:
 			raw = raw_die()
 			v = clampi(raw + field_sum(pi, "luck_up") - field_sum(1 - pi, "luck_down") + fld("luck"), 1, 6)
 		log_msg("%s%s %d 點" % [who(pi), "重擲，擲出" if again else "擲出", v])
+		quest_tick(pi, "dice")
 		await dice_fx(pi, raw, v, again)
 		for m in P(pi).board.duplicate():
 			if m.hp > 0 and DB.CARDS[m.id].has("on_roll"):
@@ -6094,7 +6250,405 @@ func roll_shots(list: Array, from: int, roll: int, pi: int, me, target) -> void:
 		await effect_fx(pi, hits, char_pos(me.uid) if me != null else DICE_AT[pi], target, me.uid if me != null else 0)
 
 
-## 執行一串效果。roll：已經擲出來的點數（0 是還沒擲）。只有遇到擲骰子才會停下來等演出，其他效果都是馬上完成。
+# ---- 三選一：亮出三張卡，挑一張放進手牌 ----
+
+## 可以挑的卡（代號）。from 是 cards.gd 的 PICKS。任務卡開場就要在手上，挑不到。
+func pick_pool(pi: int, from: String) -> Array:
+	var my := P(pi)
+	if from == "deck":
+		var mine: Array = []
+		for c in my.deck:
+			if not mine.has(c.id) and DB.CARDS[c.id].type != "quest":
+				mine.append(c.id)
+		return mine
+	var hid := str(my.hero_id)
+	var foe := str(P(1 - pi).hero_id)
+	var key := "%s|%s|%s|%d" % [from, hid, foe, DB.CARDS.size()]
+	if not pick_cache.has(key):
+		pick_cache[key] = DB.pool().filter(func(id: String) -> bool:
+			var d: Dictionary = DB.CARDS[id]
+			if d.type == "quest":
+				return false
+			if from == "foe":
+				return d.get("cls", "") == foe
+			if not DB.usable(id, hid):
+				return false
+			match from:
+				"own":
+					return d.get("cls", "") == hid
+				"cheap":
+					return int(d.cost) <= 2
+				"big":
+					return int(d.cost) >= 6
+				"rare":
+					return DB.rar_of(id) >= 2
+			return d.type == from)
+	return pick_cache[key]
+
+
+## 電腦怎麼挑：稀有、費用高的比較強，但太貴、短時間出不了的要扣分。
+func pick_score(pi: int, id: String) -> float:
+	var d: Dictionary = DB.CARDS[id]
+	var late := maxi(0, int(d.cost) - int(P(pi).max_coins) - 2)
+	return DB.rar_of(id) * 0.9 + minf(d.cost, 7.0) * 0.55 - late * 0.8 - (2.0 if d.type == "field" else 0.0) + randf() * 0.5
+
+
+## 這次的三選一是不是由真人來挑。對手的回合（例如暗招翻開時）不等人，直接幫忙挑。
+func pick_by_hand(pi: int) -> bool:
+	if dry or fast_sim or bot_turn or G.active != pi or G.phase != "play":
+		return false
+	return pi == 0 or net_mode == "host"
+
+
+func do_pick(pi: int, from: String) -> void:
+	var my := P(pi)
+	var ids: Array = pick_pool(pi, from).duplicate()
+	if ids.is_empty() or my.hand.size() >= MAX_HAND:
+		float_text(my.hero.uid, "沒有卡可以挑" if ids.is_empty() else "手牌滿了", CREAM)
+		return
+	var got: String = ids.pick_random()
+	if not dry:
+		ids.shuffle()
+		ids = ids.slice(0, 3)
+		if ids.size() > 1 and pick_by_hand(pi):
+			got = await ask_pick(pi, ids, from)
+		else:
+			got = ids[0]
+			for id in ids:
+				if pick_score(pi, id) > pick_score(pi, got):
+					got = id
+	var card: Dictionary = {uid = next_uid(), id = got}
+	if from == "deck":
+		for c in my.deck:
+			if c.id == got:
+				card = c
+				break
+		erase_uid(my.deck, card.uid)
+	my.hand.append(card)
+	float_text(my.hero.uid, "挑到一張牌", PICK, "steal")
+	log_msg("%s從三張卡裡挑了一張" % who(pi))
+
+
+## 停下來等這一邊挑一張。對局被放棄的話，流程就停在這裡。
+func ask_pick(pi: int, ids: Array, from: String) -> String:
+	var gid := game_id
+	pick_seq += 1
+	pick_got = ""
+	pick_peek = false
+	G["offer"] = {pi = pi, ids = ids, n = pick_seq, from = from}
+	render()
+	if pi == 0:
+		show_pick()
+	while pick_got == "":
+		await get_tree().process_frame
+		if gid != game_id or G.is_empty():
+			await never
+		if G.over != "":
+			pick_got = ids[0]
+	G.erase("offer")
+	pick_layer.visible = false
+	snap_dirty = true
+	return pick_got
+
+
+## 挑第 i 張。連線的訪客要把選擇傳給房主。
+## 累積「翻開幾次暗招、完成幾張任務、三選一幾次」（成就和稱號用）。
+func trick_stat(pi: int, key: String) -> void:
+	if pi == 0 and meta_on and not dry and not sim and not bot_turn:
+		prof.stats[key] = int(prof.stats[key]) + 1
+
+
+func choose_pick(i: int) -> void:
+	var of: Dictionary = G.get("offer", {})
+	if of.is_empty() or int(of.pi) != 0 or i < 0 or i >= of.ids.size():
+		return
+	snd("card_pick")
+	pick_layer.visible = false
+	if net_mode == "guest":
+		pick_sent = int(of.n)
+		act_seq += 1
+		pending_ms = Time.get_ticks_msec()
+		pending_act = {t = "act", n = act_seq, k = "pick", u = i, x = int(of.n)}
+		net_send(pending_act.duplicate())
+	else:
+		pick_got = str(of.ids[i])
+	trick_stat(0, "picks")
+
+
+func _pick_peek() -> void:
+	pick_peek = not pick_peek
+	show_pick()
+
+
+func show_pick() -> void:
+	var of: Dictionary = G.get("offer", {})
+	if of.is_empty() or int(of.pi) != 0:
+		pick_layer.visible = false
+		return
+	clear_keep_bg(pick_layer)
+	(pick_layer.get_child(0) as ColorRect).color.a = 0.0 if pick_peek else 0.86
+	style_button(mk_button(pick_layer, Rect2(W / 2 - 110, 560, 220, 52), "回來挑卡" if pick_peek else "先看一下場面", 19, _pick_peek),
+		COIN if pick_peek else Color("c9c2dd"))
+	pick_layer.visible = true
+	if pick_peek:
+		return
+	label(pick_layer, Rect2(0, 92, W, 60), "三選一", 48, PICK, true)
+	label(pick_layer, Rect2(0, 152, W, 28), "%s：點一張放進手牌" % DB.PICKS.get(str(of.get("from", "")), "挑一張卡"), 18, CREAM)
+	var k := 1.85
+	var sz := CARD_SIZE * k
+	var n: int = of.ids.size()
+	var x := (W - n * sz.x - (n - 1) * 44.0) / 2
+	pick_nodes.clear()
+	for i in n:
+		var id := str(of.ids[i])
+		var card := make_card(id, k, NO_COLOR, fancy_in_game(id))
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		pick_layer.add_child(card)
+		card.position = Vector2(x, 204)
+		pick_nodes.append(card)
+		card.mouse_entered.connect(func() -> void:
+			snd("card_hover", 0.6)
+			card.scale = Vector2(1.06, 1.06))
+		card.mouse_exited.connect(func() -> void: card.scale = Vector2.ONE)
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				choose_pick.call_deferred(i))
+		if speed > 0.0 and not sim:
+			card.modulate.a = 0.0
+			var tw := card.create_tween().set_parallel(true)
+			tw.tween_property(card, "modulate:a", 1.0, 0.2).set_delay(i * 0.08)
+			tw.tween_property(card, "position:y", 204.0, 0.28).from(250.0).set_delay(i * 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		x += sz.x + 44.0
+
+
+# ---- 暗招：P(pi).secrets = [{uid, id}]，蓋著放，輪到對手時才會翻開 ----
+
+func secrets_of(pi: int) -> Array:
+	return P(pi).get("secrets", [])
+
+
+## 現在輪到的人做了 k 這件事：另一邊有對應的暗招就翻開。trig 是做這件事的手下（沒有就是 null），card 是那張牌。
+## 回傳這件事有沒有被破解。翻開之後的陣亡由呼叫的地方結算。電腦在心裡試打時不會翻（它不知道有什麼）。
+func spring(k: String, trig = null, card: String = "") -> bool:
+	if dry or G.is_empty() or G.over != "" or G.phase != "play" or int(G.active) < 0:
+		return false
+	var pi: int = 1 - int(G.active)
+	var stopped := false
+	for s in secrets_of(pi).duplicate():
+		var d: Dictionary = DB.CARDS[s.id]
+		if d.secret.k != k:
+			continue
+		if stopped or G.over != "" or (trig != null and (trig.hp <= 0 or find_char(trig.uid) == null)):
+			break
+		erase_uid(P(pi).secrets, s.uid)
+		trick_stat(pi, "secret_flips")
+		log_msg("%s的暗招【%s】翻開了" % [who(pi), d.name])
+		add_history({pi = pi, kind = "flip", img = s.id, card = s.id, bg = DB.CLS_COLOR[d.get("cls", "neutral")], name = d.name, tgt = target_desc(trig)})
+		render()
+		net_fx({k = "flip", pi = 1 - pi, id = s.id})
+		await trick_show(pi, s.id, "暗招發動！", SECRET_C, secret_spot(pi, 0))
+		trig_stop = false
+		trig_card = card
+		await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), trig)
+		await run_effect(d.play, pi, null, trig)
+		stopped = stopped or trig_stop
+		trig_stop = false
+		render()
+		await wait(0.4)
+	return stopped
+
+
+## 英雄要倒下的時候，有對應的暗招就先留 1 點生命。
+func last_stand() -> void:
+	if dry or G.phase != "play" or int(G.active) < 0:
+		return
+	var pi: int = 1 - int(G.active)
+	if P(pi).hero.hp <= 0 and secrets_of(pi).any(func(s: Dictionary) -> bool: return DB.CARDS[s.id].secret.k == "low_hp"):
+		P(pi).hero.hp = 1
+		await spring("low_hp")
+
+
+## 暗招的小圓牌在畫面上的位置。
+func secret_spot(pi: int, i: int) -> Vector2:
+	return (hero_boxes[pi] as Control).position + Vector2(161.0 - i * 34.0, 19.0)
+
+
+func secret_set_fx(pi: int, id: String, from: Vector2) -> void:
+	net_fx({k = "secret", pi = 1 - pi, id = id if pi == 1 else ""})   # 對手設下的不告訴他是哪一張
+	if quiet():
+		return
+	snd("card_play", 0.9, 0.8, 0.06)
+	var to := secret_spot(pi, maxi(0, secrets_of(pi).size() - 1))
+	if pi == 0 and DB.CARDS.has(id):
+		var card := fly_card(id, from, 1.0)
+		await move_card(card, SHOW_RECT.get_center(), 1.4, 0.2)
+		await wait(0.25)
+		card.create_tween().tween_property(card, "modulate:a", 0.0, 0.1 * speed).set_delay(0.2 * speed)
+		await move_card(card, to, 0.25, 0.28)
+		if is_instance_valid(card):
+			card.queue_free()
+	else:
+		var back := card_back(fx, from - Vector2(29, 42))
+		back.z_index = 30
+		var tw := back.create_tween().set_parallel(true)
+		tw.tween_property(back, "position", to - Vector2(29, 42), 0.45 * speed).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(back, "scale", Vector2(0.4, 0.4), 0.45 * speed)
+		tw.tween_property(back, "rotation", TAU, 0.45 * speed)
+		await wait(0.45)
+		if is_instance_valid(back):
+			back.queue_free()
+	ring(to, SECRET_C, 10.0, 60.0, 0.35, 6.0)
+	burst(to, SECRET_C, 10, 160.0, 0.5, 5.0, 60.0)
+	fx_note("%s設下一個暗招" % who(pi), hero_boxes[pi].position.y + (-44.0 if pi == 0 else 116.0), Color("d9c2ff"))
+
+
+## 畫面中間一行會自己消失的字。
+func fx_note(text: String, y: float, col: Color) -> void:
+	var note := label(fx, Rect2(0, y, W, 34), text, 22, col, true)
+	note.add_theme_constant_override("outline_size", 10)
+	note.add_theme_color_override("font_outline_color", Color("1a1020"))
+	note.z_index = 31
+	var tw := note.create_tween()
+	tw.tween_interval(0.9 * maxf(speed, 0.2))
+	tw.tween_property(note, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(note.queue_free)
+
+
+## 暗招翻開、任務完成的大畫面：卡片從 from 飛到中間，標題蹦出來。
+func trick_show(pi: int, id: String, title_text: String, col: Color, from: Vector2) -> void:
+	if quiet() or not DB.CARDS.has(id):
+		return
+	var mid := Vector2(W / 2, H / 2 - 6)
+	var veil := ColorRect.new()
+	veil.color = Color(0.03, 0.02, 0.08, 0.0)
+	veil.size = Vector2(W, H)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx.add_child(veil)
+	veil.create_tween().tween_property(veil, "color:a", 0.6, 0.2 * speed)
+	snd("legend_enter", 0.8)
+	var card := fly_card(id, from, 0.25)
+	card.rotation = -0.6
+	card.create_tween().tween_property(card, "rotation", 0.0, 0.35 * speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await move_card(card, mid, 1.7, 0.35, Tween.TRANS_BACK)
+	flash(col, 0.3, 0.3)
+	ring(mid, col, 60.0, 420.0, 0.5, 12.0)
+	burst(mid, col, 24, 460.0, 0.9, 8.0, 220.0)
+	shake_screen(5.0)
+	var title := label(fx, Rect2(0, mid.y - 234, W, 60), title_text, 44, col.lightened(0.35), true)
+	var sub := label(fx, Rect2(0, mid.y + 160, W, 40), "%s的【%s】" % [who(pi), DB.CARDS[id].name], 25, CREAM, true)
+	for l in [title, sub]:
+		l.add_theme_constant_override("outline_size", 13)
+		l.add_theme_color_override("font_outline_color", Color("1a1020"))
+		l.z_index = 31
+	title.pivot_offset = Vector2(W / 2, 30)
+	title.scale = Vector2(1.6, 1.6)
+	title.create_tween().tween_property(title, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await wait(1.0)
+	for n in [title, sub, veil, card]:
+		fade_free(n)
+
+
+# ---- 任務：P(pi).quest = {id, n 累積了多少}；完成的次數記在 qdone ----
+
+func quest_goal(id: String) -> int:
+	return int(DB.CARDS[id].quest.n)
+
+
+## pi 做了 n 次 k 這件事。獎勵等動作結算時（resolve_deaths）再發。
+func quest_tick(pi: int, k: String, n: int = 1) -> void:
+	var q: Dictionary = P(pi).get("quest", {})
+	if n <= 0 or q.is_empty() or DB.CARDS[q.id].quest.k != k:
+		return
+	q.n = mini(int(q.n) + n, quest_goal(q.id))
+
+
+func quest_pay() -> void:
+	for i in 2:
+		var pi: int = i if int(G.active) <= 0 else 1 - i   # 輪到的人先
+		var q: Dictionary = P(pi).get("quest", {})
+		if q.is_empty() or int(q.n) < quest_goal(q.id) or G.over != "":
+			continue
+		var d: Dictionary = DB.CARDS[q.id]
+		P(pi)["quest"] = {}
+		P(pi)["qdone"] = int(P(pi).get("qdone", 0)) + 1
+		if not dry:
+			trick_stat(pi, "quest_cards")
+			log_msg("%s完成任務【%s】" % [who(pi), d.name])
+			add_history({pi = pi, kind = "quest", img = q.id, card = q.id, bg = DB.CLS_COLOR[d.get("cls", "neutral")], name = d.name, tgt = {}})
+			render()
+			net_fx({k = "qdone", pi = 1 - pi, id = q.id})
+			await trick_show(pi, q.id, "任務完成！", GOLD, (hero_boxes[pi] as Control).position + QUEST_AT.get_center())
+			await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), null)
+		await run_effect(d.play, pi, null, null)
+		render()
+		await wait(0.4)
+
+
+## 開場的手牌裡一定有任務卡：牌庫裡有的話，換到手牌的第一張。
+func quest_to_hand(pi: int) -> void:
+	var p := P(pi)
+	if p.hand.is_empty() or DB.type_in(p.hand.map(func(c: Dictionary) -> String: return str(c.id)), "quest") != "":
+		return
+	for i in p.deck.size():
+		if DB.CARDS[p.deck[i].id].type == "quest":
+			var c: Dictionary = p.deck[i]
+			p.deck[i] = p.hand[0]
+			p.hand[0] = c
+			return
+
+
+## 電腦怎麼估自己的暗招和任務：蓋著的暗招大概值它的費用再多一點；任務做得越多越值錢。
+func trick_value(pi: int) -> float:
+	var v := 0.0
+	for s in secrets_of(pi):
+		v += 1.7 + 1.15 * int(DB.CARDS[s.id].cost) if DB.CARDS.has(s.id) else 3.5
+	var q: Dictionary = P(pi).get("quest", {})
+	if not q.is_empty():
+		v += 3.0 + 6.0 * int(q.n) / float(quest_goal(q.id))
+	return v + 9.0 * int(P(pi).get("qdone", 0))
+
+
+## 攤販頭像左邊的暗招、能力右邊的任務進度。
+func render_tricks(pi: int, box: Control) -> void:
+	var list: Array = secrets_of(pi)
+	for i in list.size():
+		var id := str(list[i].id)
+		var known: bool = DB.CARDS.has(id)
+		var c := plain(box, Rect2(146.0 - i * 34.0, 4, 30, 30), Control.MOUSE_FILTER_STOP)
+		panel(c, Rect2(0, 0, 30, 30), sb(Color("3b2163"), SECRET_C, 3, 15, Color(SECRET_C, 0.6), 6))
+		if known:
+			art_node(c, Rect2(4, 4, 22, 22), id, "", 12)
+		else:
+			label(c, Rect2(0, -1, 30, 30), "?", 20, Color("ecdcff"), true)
+		var tip := func() -> void:
+			if known:
+				show_preview(id, c, "side", NO_COLOR, "你設下的暗招")
+			else:
+				show_tip(c, "對手的暗招", "蓋著的，看不到是哪一張。你做了那件事它就會翻開。")
+		c.mouse_entered.connect(tip)
+		c.mouse_exited.connect(hide_preview)
+		c.gui_input.connect(func(ev: InputEvent) -> void:
+			if touch_mode and ev is InputEventMouseButton and ev.pressed:
+				tip.call())
+	var q: Dictionary = P(pi).get("quest", {})
+	if q.is_empty() or not DB.CARDS.has(str(q.id)):
+		return
+	var goal := quest_goal(q.id)
+	var t := plain(box, QUEST_AT, Control.MOUSE_FILTER_STOP)
+	panel(t, Rect2(Vector2.ZERO, QUEST_AT.size), sb(Color("f3dfa8"), Color("b8860b"), 3, 8, Color(0, 0, 0, 0.45), 5))
+	art_node(t, Rect2(11, 4, 44, 44), q.id, "", 26)
+	bar(t, Rect2(7, 49, QUEST_AT.size.x - 14, 6), float(q.n) / goal, Color("3fa34d"))
+	label(t, Rect2(0, 54, QUEST_AT.size.x, 20), "%d/%d" % [int(q.n), goal], 13, INK, true)
+	var show_q := func() -> void: show_preview(str(q.id), t, "side", NO_COLOR, "%s的任務　%d／%d" % [who(pi), int(q.n), goal])
+	t.mouse_entered.connect(show_q)
+	t.mouse_exited.connect(hide_preview)
+	t.gui_input.connect(func(ev: InputEvent) -> void:
+		if touch_mode and ev is InputEventMouseButton and ev.pressed:
+			show_q.call())
+
+
+## 執行一串效果。roll：已經擲出來的點數（0 是還沒擲）。只有擲骰子和三選一會停下來等，其他效果都是馬上完成。
 func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 	var list: Array = eff if eff is Array else [eff]
 	var my := P(pi)
@@ -6186,6 +6740,17 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 				for m in en.board:
 					if m.hp > 0:
 						destroy(m)
+			"pick":
+				await do_pick(pi, str(e.get("from", "minion")))
+				render()
+			"copy_trig":
+				if DB.CARDS.has(trig_card) and my.hand.size() < MAX_HAND:
+					my.hand.append({uid = next_uid(), id = trig_card})
+					float_text(my.hero.uid, "複製了一張牌", Color("c9a6ff"), "steal")
+					quest_tick(pi, "steal")
+			"negate":
+				trig_stop = true
+				float_text(target.uid if target != null else en.hero.uid, "沒效！", Color("d9c2ff"), "block")
 			"max_coins":
 				if my.max_coins < mini(n, MAX_COINS):
 					my.max_coins = mini(n, MAX_COINS)
@@ -6287,6 +6852,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 						break
 					my.hand.append({uid = next_uid(), id = en.deck.pick_random().id})
 					float_text(my.hero.uid, "撈到一張牌", Color("c9a6ff"), "steal")
+					quest_tick(pi, "steal")
 					log_msg("%s複製了%s牌庫裡的一張牌" % [who(pi), who(1 - pi)])
 			"freeze_target":
 				freeze(target)
@@ -6303,6 +6869,8 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 
 func resolve_deaths() -> void:
 	for guard in 20:
+		await last_stand()
+		await quest_pay()
 		var dead: Array = []
 		for m in all_minions():
 			if m.hp <= 0:
@@ -6338,6 +6906,9 @@ func resolve_deaths() -> void:
 		for m in dead:
 			if m.get("reborn", false):
 				revive(m, spots[m.uid])
+		for m in dead:
+			if m.owner != G.active:
+				await spring("my_death", null, str(m.id))
 	render()
 	check_over()
 
@@ -6389,22 +6960,36 @@ func play_card(pi: int, uid: int, target) -> void:
 	if d.type == "minion":
 		p["mplay"] = int(p.get("mplay", 0)) + 1
 	erase_uid(p.hand, uid)
-	log_msg("%s打出【%s】" % [who(pi), d.name])
+	var sly: bool = d.type == "secret"   # 暗招：不能讓對手知道是哪一張
+	log_msg("對手設下一個暗招" if sly and pi == 1 else "%s打出【%s】" % [who(pi), d.name])
 	add_history({pi = pi, kind = "play", img = card.id, card = card.id, bg = DB.CLS_COLOR[d.get("cls", "neutral")],
-		name = d.name, tgt = target_desc(target)})
+		name = d.name, tgt = target_desc(target), hide = sly})
 	if pi == 0:
 		meta_event(d.type)   # minion／spell 有每日任務，field 沒有
 		coach_done("play")
 	if card.id != "coin":
 		tally(pi, "cards", 1)
+		p["cplay"] = int(p.get("cplay", 0)) + 1
+	if sly:
+		p.secrets.append({uid = next_uid(), id = card.id})
+		quest_tick(pi, "secret")
+		await secret_set_fx(pi, card.id, from)
+		render()
+		await wait(0.3)
+		await after_play(pi, card.id)
+		return
 	render()
 	net_fx({k = "play", id = card.id, pi = 1 - pi})
 	if pi == 1 and d.get("rar", 0) >= 3:
 		ai_say("big")
 	var flying = await show_play(pi, card.id, from)
+	var landed = null   # 這次上場的手下
 	if d.type == "minion":
 		var m := mk_minion(card.id, pi)
+		landed = m
 		p.board.append(m)
+		quest_tick(pi, "minion")
+		quest_tick(pi, "summon")
 		seen[m.uid] = true   # 落地的演出由 land() 負責，不用再彈一次
 		render()
 		await land(m, flying)
@@ -6421,6 +7006,17 @@ func play_card(pi: int, uid: int, target) -> void:
 			await run_effect(d.battlecry, pi, m, target)
 			render()
 			await wait(0.4)
+	elif d.type == "quest":
+		p["quest"] = {id = card.id, n = 0}
+		if flying != null and is_instance_valid(flying):
+			snd("quest_done", 0.8)
+			flying.create_tween().tween_property(flying, "modulate:a", 0.0, 0.12 * speed).set_delay(0.22 * speed)
+			await move_card(flying, (hero_boxes[pi] as Control).position + QUEST_AT.get_center(), 0.3, 0.32)
+			if is_instance_valid(flying):
+				flying.queue_free()
+			fx_note("%s接下任務：%s" % [who(pi), DB.QUESTS[d.quest.k].text.replace("{n}", str(d.quest.n))], hero_boxes[pi].position.y + (-44.0 if pi == 0 else 116.0), PICK)
+		render()
+		await wait(0.3)
 	elif d.type == "field":
 		var old: Dictionary = G.get("field", {})
 		set_field(pi, card.id)
@@ -6435,6 +7031,17 @@ func play_card(pi: int, uid: int, target) -> void:
 		var src := SHOW_RECT.get_center()
 		if flying != null and is_instance_valid(flying):
 			src = center_of(flying)
+		if card.id != "coin":
+			quest_tick(pi, "spell")
+			if await spring("foe_spell", null, card.id):   # 被破解了：牌和銅板照樣花掉
+				fade_free(flying)
+				log_msg("【%s】沒有效果" % d.name)
+				render()
+				await resolve_deaths()
+				await after_play(pi, card.id)
+				return
+			if G.over != "":
+				return
 		await effect_fx(pi, d.play, src, target, 0, true)
 		fade_free(flying)
 		await run_effect(d.play, pi, null, target)
@@ -6444,6 +7051,17 @@ func play_card(pi: int, uid: int, target) -> void:
 		render()
 		await wait(0.45)
 	await resolve_deaths()
+	if landed != null and landed.hp > 0 and find_char(landed.uid) != null:
+		await spring("foe_minion", landed, card.id)
+		await resolve_deaths()
+	await after_play(pi, card.id)
+
+
+## 一張牌完全結算之後：看看是不是這回合的第 3 張。
+func after_play(_pi: int, id: String) -> void:
+	if G.over == "" and id != "coin" and int(P(_pi).get("cplay", 0)) == 3:
+		await spring("foe_third")
+		await resolve_deaths()
 
 
 func attack(att: Dictionary, tgt: Dictionary) -> void:
@@ -6458,6 +7076,14 @@ func attack(att: Dictionary, tgt: Dictionary) -> void:
 	add_history({pi = att.owner, kind = "attack", img = att.id, img2 = char_img(tgt), card = "", bg = DB.CLS_COLOR[DB.CARDS[att.id].get("cls", "neutral")],
 		name = DB.CARDS[att.id].name, tgt = target_desc(tgt)})
 	render()
+	if not secrets_of(1 - att.owner).is_empty() and not dry:
+		var stopped: bool = await spring("atk_hero" if tgt.is_hero else "atk_minion", att, str(att.id))
+		await resolve_deaths()
+		# 攻擊的人不在了、動不了，或目標不在了：這次攻擊就算了
+		if G.over != "" or stopped or att.hp <= 0 or find_char(att.uid) == null or is_frozen(att) or find_char(tgt.uid) == null:
+			render()
+			return
+	quest_tick(att.owner, "attack")
 	await lunge(att.uid, tgt.uid)
 	var back: int = 0 if tgt.is_hero else tgt.atk
 	var dealt := damage(tgt, att.atk, att)
@@ -6492,6 +7118,8 @@ func use_power(pi: int, target) -> void:
 	render()
 	await wait(0.45)
 	await resolve_deaths()
+	await spring("foe_power")
+	await resolve_deaths()
 
 
 func start_turn(pi: int) -> void:
@@ -6507,6 +7135,7 @@ func start_turn(pi: int) -> void:
 	p.power_used = false
 	p["mplay"] = 0
 	p["tplay"] = 0
+	p["cplay"] = 0
 	for m in p.board:
 		m.sick = false
 		m.attacks_left = 1
@@ -6586,6 +7215,12 @@ func brain(pi: int) -> int:
 
 
 func ai_turn(pi: int) -> void:
+	bot_turn = true
+	await ai_moves(pi)
+	bot_turn = false
+
+
+func ai_moves(pi: int) -> void:
 	await wait(0.6)
 	var lv := brain(pi)
 	if lv >= LV_HARD:
@@ -6793,6 +7428,7 @@ func eval_state(pi: int) -> float:
 	if is_frozen(en.hero):
 		v += 1.0
 	v += field_value(pi)
+	v += trick_value(pi)
 	v += mini(int(my.get("loaded", 0)), 3) * W_LOADED - mini(int(en.get("loaded", 0)), 3) * W_LOADED
 	return v
 
@@ -6947,6 +7583,8 @@ func ai_pick_card(pi: int):
 		var d: Dictionary = DB.CARDS[c.id]
 		if card_cost(pi, c.id) > p.coins:
 			continue
+		if (d.type == "secret" or d.type == "quest") and why_unplayable(pi, c.uid) != "":
+			continue
 		if d.type == "field":   # 換上去之後對自己比較好才打
 			if why_unplayable(pi, c.uid) != "" or field_gain(pi, c.id) < 2.0:
 				continue
@@ -6972,7 +7610,7 @@ func ai_pick_card(pi: int):
 				target = ai_target(pi, d.get("ai", {}), v, d.type == "minion")
 				if target == null:
 					continue
-		cands.append({uid = c.uid, target = target, score = d.cost + (0.5 if d.type == "minion" else 0.0), cost = d.cost})
+		cands.append({uid = c.uid, target = target, score = 50.0 if d.type == "quest" else d.cost + (0.5 if d.type == "minion" else 0.0), cost = d.cost})
 	var best = null
 	for c in cands:
 		if best == null or c.score > best.score:
@@ -7132,6 +7770,8 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 	sel = {}
 	press = {}
 	busy = false
+	bot_turn = false
+	pick_layer.visible = false
 	log_count = -1
 	over_shown = false
 	last_snap_hash = 0
@@ -7171,6 +7811,8 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 		P(1)["cos"] = {all = true, look = {frame = 3, back = 2, table = 2}}   # 引趴斯波的電腦全身都是動態卡面（讓人眼饞）
 	elif net_mode == "" and level == LV_HARD:
 		P(1)["cos"] = {look = {frame = 2, back = 1, table = 1}}   # 困難的電腦也有一套外觀
+	if net_mode == "" and level >= LV_HARD and not opts.has("alias") and not str(G.mode) in ["cut", "story"]:
+		P(1).cos["title"] = "ai_boss" if boss else "ai_hard"
 	music("music_boss" if boss else "music_battle")
 	if boss:   # 引趴斯波：電腦生命比較多、銅板永遠多一枚、起手多拿幾張
 		P(1).hero.hp = BOSS_HP
@@ -7202,6 +7844,8 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 		n += boon(pi, "card")
 		for i in mini(n, P(pi).deck.size()):
 			P(pi).hand.append(P(pi).deck.pop_back())
+	quest_to_hand(0)
+	quest_to_hand(1)
 	log_msg("%s 對上 %s" % [hero_name(0), hero_name(1)])
 	log_msg("你是先手" if G.first == 0 else "對手先手，你多拿一張牌和紅包")
 	start_layer.visible = false
@@ -7277,8 +7921,12 @@ func show_mulligan() -> void:
 		mark.add_theme_constant_override("outline_size", 12)
 		mark.add_theme_color_override("font_outline_color", Color.WHITE)
 		mark.visible = false
+		if DB.CARDS[c.id].type == "quest":
+			label(card, Rect2(0, -34, cw, 28), "任務一定在手上", 15, INK, true).add_theme_stylebox_override("normal", sb(GOLD, INK, 2, 10))
 		card.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				if DB.CARDS[c.id].type == "quest":
+					return
 				if mull_set.has(c.uid):
 					mull_set.erase(c.uid)
 				else:
@@ -7299,10 +7947,10 @@ func clear_keep_bg(layer: Control) -> void:
 
 func do_mulligan(pi: int, swap: Dictionary) -> void:
 	var p := P(pi)
-	var out: Array = p.hand.filter(func(c): return swap.has(c.uid))
+	var out: Array = p.hand.filter(func(c): return swap.has(c.uid) and DB.CARDS[c.id].type != "quest")   # 任務卡一定留在手上
 	if out.is_empty():
 		return
-	p.hand = p.hand.filter(func(c): return not swap.has(c.uid))
+	p.hand = p.hand.filter(func(c): return not out.has(c))
 	var fresh: Array = []
 	for i in out.size():
 		fresh.append(p.deck.pop_back())
@@ -7361,6 +8009,7 @@ func begin_play() -> void:
 		summon(1, str(id))
 	busy = true
 	render()
+	await title_intro()
 	ai_say("hi")
 	await start_turn(G.first)
 	if G.first == 1 and G.over == "" and net_mode != "host":
@@ -7417,8 +8066,10 @@ func tips_for(d: Dictionary) -> Array:
 	for k in ["battlecry", "deathrattle", "end_turn", "spell_power"]:
 		if d.has(k):
 			out.append(DB.KW[k])
-	if d.type == "field":
-		out.append(DB.KW.field)
+	if ["field", "secret", "quest"].has(d.type):
+		out.append(DB.KW[d.type])
+	if DB.has_pick(d):
+		out.append(DB.KW.pick)
 	if DB.has_freeze(d):
 		out.append(DB.KW.freeze)
 	if DB.has_dice(d):
@@ -7440,7 +8091,9 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var spell: bool = d.type == "spell"
 	var land_card: bool = d.type == "field"   # 領域：淡綠色的底、方正的金框
-	var paper := Color("e3efd2") if land_card else PAPER
+	var sly: bool = d.type == "secret"       # 暗招：紫色的底
+	var task: bool = d.type == "quest"       # 任務：黃色的訂單紙
+	var paper := Color("e3efd2") if land_card else Color("e6d8f7") if sly else Color("f9e7b0") if task else PAPER
 	var body_style := sb(paper, INK, roundi(3 * k), roundi(12 * k), Color(0, 0, 0, 0.45), 6)
 	if glow.a > 0.0:
 		body_style = sb(paper, INK, roundi(3 * k), roundi(12 * k), glow, 14)
@@ -7451,7 +8104,7 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	if land_card:
 		cls_col = Color("#" + str(DB.FIELDS[d.field.k].color)).lightened(0.25)
 	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col.lerp(Color("fff1b8"), 0.45) if fancy else cls_col,
-		Color("b8860b") if fancy or land_card else INK, roundi((3 if fancy or land_card else 2) * k), roundi((34 if spell else 2 if land_card else 8) * k)))
+		Color("b8860b") if fancy or land_card else INK, roundi((3 if fancy or land_card else 2) * k), roundi((34 if spell or sly else 2 if land_card or task else 8) * k)))
 	art_node(c, Rect2(30 * k, 19 * k, 64 * k, 64 * k), id, d.art, roundi(36 * k), "star" if fancy else "")
 	# 卡名不用 label()：clip_text 要在放文字之前就開，不然名字長的標籤會被撐得比卡面寬，字就偏到右邊去
 	var name_lbl := Label.new()
@@ -7477,6 +8130,9 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	elif land_card:
 		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("2f7a4a"), INK, maxi(1, roundi(1.5 * k)), roundi(3 * k)))
 		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "領域", roundi(10 * k), Color.WHITE, true)
+	elif sly or task:
+		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("3b2163") if sly else Color("b07a10"), INK, maxi(1, roundi(1.5 * k)), roundi((8 if sly else 3) * k)))
+		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "暗招" if sly else "任務", roundi(10 * k), Color.WHITE, true)
 	else:
 		badge(c, Vector2(11, 165) * k, 15 * k, str(d.atk), ATK_C, Color.WHITE, roundi(18 * k), false)
 		badge(c, Vector2(113, 165) * k, 15 * k, str(d.hp), HP_C, Color.WHITE, roundi(18 * k))
@@ -7635,8 +8291,10 @@ func render() -> void:
 		board_tip.text = "等待對手換牌…"
 		board_tip.visible = true
 	else:
-		board_tip.text = "▼ 點一下場地，把牌打出去"
-		board_tip.visible = sel.get("type", "") == "card" and sel.get("targets") == null
+		var of: Dictionary = G.get("offer", {})
+		var waiting: bool = not of.is_empty() and int(of.pi) == 1
+		board_tip.text = "對手正在三選一…" if waiting else "▼ 點一下場地，把牌打出去"
+		board_tip.visible = waiting or (sel.get("type", "") == "card" and sel.get("targets") == null)
 	arrow.queue_redraw()
 	snap_dirty = true
 	coach()
@@ -7764,6 +8422,10 @@ func render_hero(pi: int) -> void:
 	var name_lbl := label(box, Rect2(0, 40, 168 if int(cos_look(pi).get("frame", 0)) > 0 else 176, 28), hero_name(pi), 17, CREAM, true, HORIZONTAL_ALIGNMENT_RIGHT)
 	name_lbl.add_theme_constant_override("outline_size", 6)
 	name_lbl.add_theme_color_override("font_outline_color", Color("160f30"))
+	var tt := title_on(pi)
+	if not tt.is_empty():
+		var tw := 22.0 + str(tt.name).length() * 13.0 + (14.0 if tt.has("show") else 0.0)
+		title_plate(box, Rect2(174 - tw, 70, tw, 22), str(tt.id), 12)
 	if pi == 0 and G.phase == "play" and G.over == "":
 		style_button(mk_button(box, Rect2(18, 38, 62, 32), "喊話", 14, toggle_emotes), Color("ffe9a8"))
 	# 頭像
@@ -7806,6 +8468,7 @@ func render_hero(pi: int) -> void:
 		pix_icon(lead, Vector2(6, 6), "dice", 2.0)
 		label(lead, Rect2(24, 0, 26, 30), "×%d" % int(p.loaded), 14, GOLD, true)
 		lead.tooltip_text = "灌鉛骰子：接下來 %d 次一定擲出 6 點" % int(p.loaded)
+	render_tricks(pi, box)
 	nodes[p.hero.uid] = port
 	port.gui_input.connect(_on_char_input.bind(p.hero.uid))
 	if Time.get_ticks_msec() - p.hero.hit_at < 350:
@@ -7863,7 +8526,7 @@ func render_info(pi: int) -> void:
 func card_back(parent: Node, pos: Vector2, hid: String = "", n: int = 0) -> Control:
 	var b := plain(parent, Rect2(pos, Vector2(58, 84)))
 	b.pivot_offset = Vector2(29, 42)
-	var look: Dictionary = META.LOOKS[hid].back[n - 1] if n > 0 and META.LOOKS.has(hid) else {}
+	var look: Dictionary = META.look_data(hid, "back", n)
 	panel(b, Rect2(0, 0, 58, 84), sb(Color(str(look.get("a", "b3261e"))), INK, 3, 8, Color(0, 0, 0, 0.4), 3))
 	var inner := sb(NO_COLOR, Color(str(look.b)) if not look.is_empty() else Color(GOLD, 0.8), 2, 5)
 	inner.draw_center = false
@@ -7888,12 +8551,14 @@ func card_back(parent: Node, pos: Vector2, hid: String = "", n: int = 0) -> Cont
 
 ## 頭像框：1 木頭、2 不鏽鋼、3 金色。star：滿級之後的星星，掛在金框的上面。
 func draw_frame(port: Control, sz: float, n: int, star: int = 0) -> void:
-	if n <= 0:
+	var ex: Dictionary = META.look_extra("frame", n)
+	if n <= 0 or (n > 3 and ex.is_empty()):
 		return
-	var main: Color = [Color("a5683a"), Color("b4c2cf"), Color("ffc83d")][n - 1]
-	var lite: Color = [Color("d9a06a"), Color("f4fbff"), Color("fff2b0")][n - 1]
+	var main: Color = Color(str(ex.a)) if n > 3 else [Color("a5683a"), Color("b4c2cf"), Color("ffc83d")][n - 1]
+	var lite: Color = Color(str(ex.b)) if n > 3 else [Color("d9a06a"), Color("f4fbff"), Color("fff2b0")][n - 1]
+	var gem: Color = Color(str(ex.gem)) if n > 3 else Color("ff5a6a")
 	var r := roundi(sz * 0.2)
-	var rim := sb(NO_COLOR, INK, 2, r + 5, Color(main, 0.75) if n == 3 else NO_COLOR, 10 if n == 3 else 0)
+	var rim := sb(NO_COLOR, INK, 2, r + 5, Color(main, 0.75) if n >= 3 else NO_COLOR, 10 if n >= 3 else 0)
 	rim.draw_center = false
 	panel(port, Rect2(-5, -5, sz + 10, sz + 10), rim)
 	var body := sb(NO_COLOR, main, 6, r + 3)
@@ -7905,11 +8570,11 @@ func draw_frame(port: Control, sz: float, n: int, star: int = 0) -> void:
 	var d := sz * 0.13   # 角落的釘子（木頭、鋼）或寶石（金）；右下角留給生命的數字
 	for q in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1)]:
 		var nail := panel(port, Rect2(Vector2(q.x * sz, q.y * sz) + Vector2(1 - 2 * q.x, 1 - 2 * q.y) * sz * 0.05 - Vector2(d, d) / 2, Vector2(d, d)),
-			sb(Color("ff5a6a") if n == 3 else lite, INK, 2, 3 if n == 3 else roundi(d / 2)))
-		if n == 3:
+			sb(gem if n >= 3 else lite, INK, 2, 3 if n >= 3 else roundi(d / 2)))
+		if n >= 3:
 			nail.pivot_offset = Vector2(d, d) / 2
 			nail.rotation = PI / 4
-	if star > 0 and n == 3:
+	if star > 0 and n >= 3:
 		var t := "★%d" % star
 		var w := 26.0 + t.length() * 8.0
 		label(port, Rect2((sz - w) / 2, -14, w, 20), t, 13, INK, true).add_theme_stylebox_override("normal", sb(GOLD, INK, 2, 9))
@@ -7931,9 +8596,9 @@ func render_table() -> void:
 
 ## 畫一塊桌布。motifs：上面淡淡地印幾個圖案。
 func draw_cloth(parent: Control, rect: Rect2, hid: String, n: int, motifs: int) -> void:
-	if n <= 0 or not META.LOOKS.has(hid):
+	var look: Dictionary = META.look_data(hid, "table", n)
+	if look.is_empty():
 		return
-	var look: Dictionary = META.LOOKS[hid].table[n - 1]
 	var c := plain(parent, rect)
 	c.clip_contents = true
 	panel(c, Rect2(Vector2.ZERO, rect.size), sb(Color(str(look.a)), NO_COLOR, 0, 9))
@@ -8010,7 +8675,11 @@ func render_history() -> void:
 		var h: Dictionary = items[i]
 		var tile := plain(history_box, Rect2(0, i * 67.0, 64, 64), Control.MOUSE_FILTER_STOP)
 		panel(tile, Rect2(0, 0, 64, 64), sb(Color(h.bg), Color("69d86f") if h.pi == 0 else Color("ff6b6b"), 3, 10))
-		art_node(tile, Rect2(0, 0, 64, 64), h.img, "?", 30)
+		if h.get("hide", false) and h.pi == 1:   # 對手設下的暗招
+			panel(tile, Rect2(0, 0, 64, 64), sb(Color("3b2163"), SECRET_C, 3, 10))
+			label(tile, Rect2(0, 0, 64, 62), "?", 36, Color("ecdcff"), true)
+		else:
+			art_node(tile, Rect2(0, 0, 64, 64), h.img, "?", 30)
 		if h.has("img2"):
 			panel(tile, Rect2(33, 33, 34, 34), sb(Color("2a2438"), INK, 2, 8))
 			art_node(tile, Rect2(34, 34, 32, 32), h.img2, "", 14)
@@ -8030,9 +8699,14 @@ func _on_history_hover(h: Dictionary, tile: Control) -> void:
 	var body := ""
 	if not h.tgt.is_empty():
 		body = "目標：" + (("你的英雄" if h.tgt.owner == 0 else "對手的英雄") if h.tgt.hero else "【%s】" % h.tgt.name)
+	if h.get("hide", false) and h.pi == 1:
+		show_tip(tile, "對手設下一個暗招", "蓋著的，看不到是哪一張。你做了那件事它就會翻開。")
+		return
 	match h.kind:
 		"play":
-			show_preview(h.card, tile, "side", NO_COLOR, who_s + "打出" + ("　" + body if body != "" else ""))
+			show_preview(h.card, tile, "side", NO_COLOR, who_s + ("設下" if h.get("hide", false) else "打出") + ("　" + body if body != "" else ""))
+		"flip", "quest":
+			show_preview(h.card, tile, "side", NO_COLOR, who_s + ("的暗招翻開了" if h.kind == "flip" else "完成任務"))
 		"attack":
 			show_tip(tile, "%s的【%s】攻擊" % [who_s, h.name], body)
 		_:
@@ -8717,7 +9391,7 @@ func grand_entrance(card: Control, id: String, pi: int) -> void:
 	ring(mid, rc, 60.0, 540.0, 0.6, 14.0)
 	burst(mid, rc, 44 if top else 28, 540.0, 1.0, 9.0, 260.0)
 	burst(mid, Color.WHITE, 16, 380.0, 0.8, 5.0, 200.0)
-	var title := label(fx, Rect2(0, mid.y - 252, W, 64), RAR_TITLE[rar].replace("憨包", "領域") if DB.is_field(id) else RAR_TITLE[rar], 46, rc, true)
+	var title := label(fx, Rect2(0, mid.y - 252, W, 64), RAR_TITLE[rar].replace("憨包", {field = "領域", quest = "任務"}.get(d.type, "憨包")), 46, rc, true)
 	title.add_theme_constant_override("outline_size", 14)
 	title.add_theme_color_override("font_outline_color", Color("1a1020"))
 	title.pivot_offset = Vector2(W / 2, 32)
@@ -9648,6 +10322,544 @@ func _crumb_need_toggle() -> void:
 	render_crumbs.call_deferred()
 
 
+# ============================================================ 每月夜市季（主題和獎勵在 meta.gd 的 SEASONS）
+
+## 換月份就換季：積分歸零。每次回主選單、打完一場、打開夜市季畫面都會檢查。
+func ensure_season() -> void:
+	var sid: String = META.season_id()
+	if str(prof.season.id) != sid:
+		prof.season = {id = sid, pts = 0, lv = 0}
+
+
+func season_lv() -> int:
+	return int(prof.season.lv)
+
+
+func extra_key(kind: String, m: int) -> String:
+	return "title:s%02d" % m if kind == "title" else "%s:%d" % [kind, 100 + m]
+
+
+## 加積分，升級的獎勵直接入帳。回傳這次拿到的東西（文字）。
+func season_gain(pts: int) -> Array:
+	ensure_season()
+	var m: int = META.season_month(str(prof.season.id))
+	prof.season.pts = int(prof.season.pts) + pts
+	var got: Array = []
+	var coins := 0
+	var crumbs := 0
+	while int(prof.season.pts) >= (season_lv() + 1) * META.SEASON_STEP:
+		prof.season.lv = season_lv() + 1
+		var r: Dictionary = META.SEASON_REWARDS[season_lv() - 1] if season_lv() <= META.SEASON_MAX else META.SEASON_OVER
+		if r.has("look") or r.has("title"):
+			var kind := str(r.get("look", "title"))
+			var key := extra_key(kind, m)
+			if prof.extras.has(key):
+				r = META.SEASON_AGAIN
+			else:
+				prof.extras[key] = true
+				got.append(season_item(kind, m))
+		coins += int(r.get("coins", 0))
+		crumbs += int(r.get("crumbs", 0))
+	prof.stats.season_best = maxi(int(prof.stats.season_best), mini(season_lv(), META.SEASON_MAX))
+	if coins + crumbs > 0:
+		got.push_front(reward_text({coins = coins, crumbs = crumbs}))
+		prof.crumbs = int(prof.crumbs) + crumbs
+		add_coins(coins)
+	return got
+
+
+func season_item(kind: String, m: int) -> String:
+	if kind == "title":
+		return "稱號「%s」" % META.season(m).title
+	return "%s「%s」" % [META.LOOK_KINDS[kind], META.season(m)[kind].name]
+
+
+## 打完一場的積分：輸贏、難度，用本月主打的攤販多五成。
+func season_points(won: bool, hid: String, solo: bool) -> int:
+	var p: int = META.SEASON_PTS.win if won else (META.SEASON_PTS.draw if G.over == "draw" else META.SEASON_PTS.lose)
+	p += game_level() * int(META.SEASON_PTS.level) if solo else int(META.SEASON_PTS.online)
+	if META.season(META.season_month(META.season_id())).hero == hid:
+		p = roundi(p * META.SEASON_HERO)
+	return p
+
+
+## 主選單右邊的夜市季小招牌。
+func season_button(rect: Rect2) -> void:
+	ensure_season()
+	var m: int = META.season_month(str(prof.season.id))
+	var s: Dictionary = META.season(m)
+	var b := mk_button(start_layer, rect, "", 20, render_season)
+	style_button(b, Color(str(s.col)).lerp(Color.WHITE, 0.35))
+	art_node(b, Rect2(12, (rect.size.y - 72) / 2, 72, 72), "sn_%02d" % m, "", 40, "plain" if prof.opt.anim else "")
+	label(b, Rect2(92, 8, rect.size.x - 100, 20), "%s夜市季" % META.MONTHS[m - 1], 13, Color(INK, 0.85), true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(b, Rect2(92, 26, rect.size.x - 100, 34), s.name, 23, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var lv := season_lv()
+	bar(b, Rect2(92, 66, rect.size.x - 116, 10), season_frac(), COIN)
+	label(b, Rect2(92, 78, rect.size.x - 116, 20), "第 %d 級　還有 %d 天" % [lv, META.season_left()], 12, Color(INK, 0.85), true, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func season_frac() -> float:
+	return clampf((int(prof.season.pts) - season_lv() * META.SEASON_STEP) / float(META.SEASON_STEP), 0.0, 1.0)
+
+
+func render_season() -> void:
+	ensure_season()
+	screen_begin("season", "", render_menu)
+	var m: int = META.season_month(str(prof.season.id))
+	var s: Dictionary = META.season(m)
+	var tint := Color(str(s.col))
+	crumb_chip(start_layer, Vector2(908, 18))
+	label(start_layer, Rect2(156, 14, 560, 50), "%s夜市季・%s" % [META.MONTHS[m - 1], s.name], 30, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	# 左：這個月的主題
+	var lp := plain(start_layer, Rect2(40, 84, 330, 616))
+	panel(lp, Rect2(0, 0, 330, 616), sb(Color(tint.lerp(Color("100a1e"), 0.72), 0.95), Color(tint.lerp(Color.WHITE, 0.3), 0.8), 3, 18))
+	art_node(lp, Rect2(85, 18, 160, 160), "sn_%02d" % m, "", 90, "star" if prof.opt.anim else "")
+	label(lp, Rect2(0, 184, 330, 40), s.name, 30, Color.WHITE, true)
+	wrap_label(lp, Rect2(24, 226, 282, 62), s.text, 15, CREAM)
+	label(lp, Rect2(0, 294, 330, 30), "第 %d 級" % season_lv(), 24, PICK, true)
+	bar(lp, Rect2(40, 330, 250, 14), season_frac(), COIN)
+	label(lp, Rect2(0, 348, 330, 22), "再 %d 分升級　這個月還有 %d 天" % [(season_lv() + 1) * META.SEASON_STEP - int(prof.season.pts), META.season_left()], 13, CREAM)
+	panel(lp, Rect2(20, 384, 290, 68), sb(Color(0, 0, 0, 0.35), Color(GOLD, 0.4), 2, 14))
+	panel(lp, Rect2(30, 392, 52, 52), sb(Color(DB.CLS_COLOR[s.hero]), INK, 3, 12))
+	art_node(lp, Rect2(33, 395, 46, 46), "hero_" + str(s.hero), "", 26)
+	label(lp, Rect2(94, 392, 210, 26), "本月主打：%s" % DB.HEROES[s.hero].name, 16, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(lp, Rect2(94, 418, 210, 24), "用這位攤販，積分多五成", 13, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
+	wrap_label(lp, Rect2(22, 464, 286, 140), "每打完一場都有積分：贏 %d、輸 %d，難度越高越多，連線再 +%d。每日任務領獎 +%d。\n獎勵升級時直接入帳，全部免費。\n過了這個月，沒拿到的限定品會放進「屑屑兌換所」。" % [
+		META.SEASON_PTS.win, META.SEASON_PTS.lose, META.SEASON_PTS.online, META.SEASON_PTS.quest], 13, Color("d8cfee"))
+	# 右：十級獎勵
+	for i in META.SEASON_MAX:
+		var r: Dictionary = META.SEASON_REWARDS[i]
+		var rect := Rect2(386.0 + (i % 5) * 172.0, 84.0 + floorf(i / 5.0) * 262.0, 164, 252)
+		var done := season_lv() > i
+		var next := season_lv() == i
+		var c := plain(start_layer, rect)
+		panel(c, Rect2(Vector2.ZERO, rect.size), sb(PAPER if done or next else Color("cfc6da"), PICK if next else INK, 4 if next else 3, 16, Color(PICK, 0.6) if next else Color(0, 0, 0, 0.4), 10 if next else 4))
+		label(c, Rect2(0, 8, 164, 24), "第 %d 級" % (i + 1), 16, INK, true)
+		var pic := plain(c, Rect2(0, 38, 164, 124))
+		var note := ""
+		if r.has("look") or r.has("title"):
+			var kind := str(r.get("look", "title"))
+			season_pic(pic, kind, m, my_hero)
+			note = str(s.title if kind == "title" else s[kind].name)
+			label(c, Rect2(0, 164, 164, 20), "限定稱號" if kind == "title" else "限定" + str(META.LOOK_KINDS[kind]), 12, Color("a03a5a"), true)
+			if kind == "title":
+				style_button(mk_button(c, Rect2(32, 112, 100, 32), "看演出", 14, title_demo.bind("s%02d" % m)), Color("ffb3d1"))
+		elif int(r.get("coins", 0)) > 0:
+			badge(pic, Vector2(82, 62), 34, "金", COIN, Color.WHITE, 34)
+			note = "%d 金幣" % int(r.coins)
+		else:
+			badge(pic, Vector2(82, 62), 34, "屑", CRUMB, INK, 34)
+			note = "%d 屑屑" % int(r.crumbs)
+		label(c, Rect2(4, 184, 156, 26), note, 16, INK, true)
+		label(c, Rect2(22, 216, 120, 26), "已入帳" if done else ("下一個" if next else "%d 分" % ((i + 1) * META.SEASON_STEP)), 13, INK if done or next else Color(INK, 0.6), true).add_theme_stylebox_override(
+			"normal", sb(GREEN if done else (COIN if next else Color("b4aac4")), INK, 2, 10))
+	label(start_layer, Rect2(386, 610, 560, 24), "10 級之後，每多 %d 分 +%d 金幣" % [META.SEASON_STEP, META.SEASON_OVER.coins], 14, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(start_layer, Rect2(386, 634, 560, 24), "拿到的外觀每一位攤販都能用，到「換外觀」換上。", 14, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
+	style_button(mk_button(start_layer, Rect2(842, 620, 124, 56), "換外觀", 18, open_looks.bind(my_hero, "season")), Color("9be38a"))
+	style_button(mk_button(start_layer, Rect2(976, 620, 124, 56), "選稱號", 18, open_records.bind("titles")), Color("ffe9a8"))
+	style_button(mk_button(start_layer, Rect2(1110, 620, 130, 56), "過季商品", 18, _open_old_seasons), Color("ffb3d1"))
+
+
+func _open_old_seasons() -> void:
+	crumb_tab = "season"
+	grid_page = 0
+	render_crumbs()
+
+
+## 季節限定品的小圖：桌布、卡背、頭像框、稱號牌。
+func season_pic(pic: Control, kind: String, m: int, hid: String) -> void:
+	var w := pic.size.x
+	var n := 100 + m
+	match kind:
+		"frame":
+			var p := plain(pic, Rect2(w / 2 - 38, 22, 76, 76))
+			panel(p, Rect2(0, 0, 76, 76), sb(Color(DB.CLS_COLOR[hid]), INK, 2, 14))
+			art_node(p, Rect2(8, 8, 60, 60), "hero_" + hid, "", 30)
+			draw_frame(p, 76, n)
+		"back":
+			var cb := card_back(pic, Vector2(w / 2 - 29, 18), hid, n)
+			cb.scale = Vector2(1.25, 1.25)
+		"table":
+			panel(pic, Rect2(10, 14, w - 20, 96), sb(Color("5c1b28"), INK, 2, 8))
+			draw_cloth(pic, Rect2(13, 17, w - 26, 90), hid, n, 1)
+		_:
+			title_plate(pic, Rect2(6, 26, w - 12, 36), "s%02d" % m, 15)
+
+
+## 屑屑兌換所的「過季商品」分頁：過了的月份可以換，還沒輪到的先看看。
+func render_old_seasons() -> void:
+	var now: int = META.season_month(META.season_id())
+	var past: Array = META.seasons_past(META.season_id())
+	var kinds := ["table", "title", "back", "frame"]
+	var per := 3
+	var order: Array = past.duplicate()
+	order.reverse()   # 剛過的排最前面
+	for k in 12:
+		var m2 := (now - 1 + k) % 12 + 1
+		if not order.has(m2):
+			order.append(m2)
+	var pages := ceili(order.size() / float(per))
+	grid_page = clampi(grid_page, 0, pages - 1)
+	for i in range(grid_page * per, mini(order.size(), (grid_page + 1) * per)):
+		var m: int = order[i]
+		var s: Dictionary = META.season(m)
+		var y := 78.0 + (i - grid_page * per) * 190.0
+		var can := past.has(m)
+		var tint := Color(str(s.col))
+		panel(start_layer, Rect2(64, y, 1152, 180), sb(Color(tint.lerp(Color("100a1e"), 0.72), 0.95), Color(tint.lerp(Color.WHITE, 0.3), 0.7), 2, 16))
+		art_node(start_layer, Rect2(84, y + 14, 84, 84), "sn_%02d" % m, "", 50)
+		label(start_layer, Rect2(64, y + 100, 190, 28), s.name, 19, Color.WHITE, true)
+		label(start_layer, Rect2(64, y + 128, 190, 36), "%s・%s" % [META.MONTHS[m - 1], "過季，可以換" if can else ("本季進行中" if m == now else "還沒輪到")], 13, GREEN if can else CREAM, can)
+		for j in kinds.size():
+			var kind: String = kinds[j]
+			var x := 262.0 + j * 238.0
+			var have: bool = prof.extras.has(extra_key(kind, m))
+			panel(start_layer, Rect2(x, y + 10, 228, 160), sb(PAPER if can or have else Color("8f88a8"), INK, 3, 12))
+			var pic := plain(start_layer, Rect2(x, y + 6, 124, 124))
+			season_pic(pic, kind, m, my_hero)
+			var nm := str(s.title if kind == "title" else s[kind].name)
+			label(start_layer, Rect2(x + 8, y + 138, 212, 26), nm, 15, INK, true)
+			wrap_label(start_layer, Rect2(x + 126, y + 18, 96, 24), "稱號" if kind == "title" else str(META.LOOK_KINDS[kind]), 13, Color("7a3a5a"))
+			if kind == "title":
+				style_button(mk_button(start_layer, Rect2(x + 130, y + 44, 88, 34), "看演出", 13, title_demo.bind("s%02d" % m)), Color("ffb3d1"))
+			if have:
+				label(start_layer, Rect2(x + 130, y + 88, 88, 38), "已擁有", 14, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 2, 10))
+			else:
+				var cost := int(META.SEASON_PRICE[kind])
+				var b := mk_button(start_layer, Rect2(x + 130, y + 88, 88, 42), "%d 屑屑" % cost, 14, buy_season.bind(kind, m))
+				b.disabled = not can or int(prof.crumbs) < cost
+				style_button(b, CRUMB)
+	wrap_label(start_layer, Rect2(226, 658, 560, 46), "每個月的限定品，當月打「夜市季」免費拿；過了那個月就放來這裡，隨時可以用屑屑換。", 13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT)
+	var prev := mk_button(start_layer, Rect2(866, 660, 110, 38), "上一頁", 16, _grid_turn.bind(-1))
+	prev.disabled = grid_page == 0
+	label(start_layer, Rect2(980, 660, 90, 38), "%d / %d" % [grid_page + 1, pages], 17, CREAM, true)
+	var nxt := mk_button(start_layer, Rect2(1076, 660, 110, 38), "下一頁", 16, _grid_turn.bind(1))
+	nxt.disabled = grid_page >= pages - 1
+
+
+func buy_season(kind: String, m: int) -> void:
+	var cost := int(META.SEASON_PRICE.get(kind, 0))
+	var key := extra_key(kind, m)
+	if cost <= 0 or prof.extras.has(key) or not META.seasons_past(META.season_id()).has(m) or int(prof.crumbs) < cost:
+		return
+	prof.crumbs = int(prof.crumbs) - cost
+	prof.extras[key] = true
+	save_profile()
+	_after_fancy.call_deferred("換到%s！" % season_item(kind, m))
+
+
+# ============================================================ 收藏家
+
+## 一個系列收集了幾種：[有的, 全部]
+func col_count(sid: String) -> Array:
+	var ids: Array = DB.pool("", sid)
+	return [ids.filter(func(id: String) -> bool: return owned(id) > 0).size(), ids.size()]
+
+
+## 這個系列現在可以領什麼：「half」「full」，或空的。sid 是「*」代表全部系列。
+func col_can(sid: String) -> String:
+	if sid == "*":
+		var all: Array = DB.open_series()
+		return "full" if not prof.extras.has("title:master") and all.all(func(s: Dictionary) -> bool: return prof.extras.has("title:c_" + str(s.id))) else ""
+	var c := col_count(sid)
+	if int(c[1]) == 0:
+		return ""
+	if int(c[0]) >= int(c[1]) and not prof.extras.has("title:c_" + sid):
+		return "full"
+	return "half" if int(c[0]) * 2 >= int(c[1]) and not prof.extras.has("half:" + sid) else ""
+
+
+func col_ready() -> int:
+	var n := 1 if col_can("*") != "" else 0
+	for s in DB.open_series():
+		if col_can(str(s.id)) != "":
+			n += 1
+	return n
+
+
+func claim_col(sid: String) -> void:
+	var what := col_can(sid)
+	if what == "":
+		return
+	if sid == "*":
+		prof.extras["title:master"] = true
+		prof.extras["frame:%d" % META.MASTER_N] = true
+		give_reward(META.COL_MASTER)
+		rec_note = "全部收集齊全！拿到頭像框「%s」和稱號「行走的圖鑑」" % META.MASTER_FRAME.name
+	elif what == "full":
+		prof.extras["title:c_" + sid] = true
+		prof.extras["back:%d" % META.col_n(sid)] = true
+		if not prof.extras.has("half:" + sid):   # 一口氣收齊：一半的獎勵一起給
+			prof.extras["half:" + sid] = true
+			give_reward(META.COL_HALF)
+		give_reward(META.COL_FULL)
+		rec_note = "收集齊全！拿到%s和稱號「%s」" % [META.look_name(my_hero, "back", META.col_n(sid)), META.title("c_" + sid).name]
+	else:
+		prof.extras["half:" + sid] = true
+		give_reward(META.COL_HALF)
+		rec_note = "收集到一半了，拿到 %s" % reward_text(META.COL_HALF)
+	save_profile()
+	snd("coins_many", 0.8)
+	refresh_screen.call_deferred()
+
+
+func render_collect(rp: Control) -> void:
+	var all: Array = DB.open_series()
+	var per := 5
+	var pages := maxi(1, ceili(all.size() / float(per)))
+	rec_page = clampi(rec_page, 0, pages - 1)
+	for i in range(rec_page * per, mini(all.size(), (rec_page + 1) * per)):
+		var s: Dictionary = all[i]
+		var sid := str(s.id)
+		var y := 50.0 + (i - rec_page * per) * 86.0
+		var c := col_count(sid)
+		var can := col_can(sid)
+		var done: bool = prof.extras.has("title:c_" + sid)
+		panel(rp, Rect2(12, y, 756, 80), sb(Color(1, 1, 1, 0.16 if can != "" else 0.07), Color(GOLD, 0.5) if can != "" else NO_COLOR, 2 if can != "" else 0, 12))
+		var cb := card_back(rp, Vector2(20, y - 2), my_hero, META.col_n(sid))
+		cb.scale = Vector2(0.84, 0.84)
+		if not done:
+			cb.modulate = Color(0.6, 0.6, 0.65)
+		label(rp, Rect2(86, y + 4, 330, 26), s.name, 17, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+		bar(rp, Rect2(86, y + 36, 250, 12), float(c[0]) / maxf(1.0, float(c[1])), GREEN if int(c[0]) >= int(c[1]) else COIN)
+		panel(rp, Rect2(210, y + 33, 3, 18), sb(Color.WHITE, NO_COLOR, 0, 1))   # 一半的地方
+		label(rp, Rect2(346, y + 30, 80, 24), "%d／%d 種" % c, 13, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(rp, Rect2(86, y + 54, 340, 20), "一半：%s%s" % [reward_text(META.COL_HALF), "（已領）" if prof.extras.has("half:" + sid) else ""], 12, MONEY, false, HORIZONTAL_ALIGNMENT_LEFT)
+		label(rp, Rect2(430, y + 6, 230, 22), "收齊：%s" % reward_text(META.COL_FULL), 12, MONEY, false, HORIZONTAL_ALIGNMENT_LEFT)
+		label(rp, Rect2(430, y + 27, 230, 22), META.look_name(my_hero, "back", META.col_n(sid)), 13, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+		label(rp, Rect2(430, y + 49, 230, 22), "稱號「%s」" % META.title("c_" + sid).name, 13, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+		if can != "":
+			style_button(mk_button(rp, Rect2(670, y + 18, 88, 44), "領取", 17, claim_col.bind(sid)), Color("9be38a"))
+		elif done:
+			label(rp, Rect2(670, y + 22, 88, 36), "已收齊", 14, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 2, 12))
+		else:
+			label(rp, Rect2(664, y + 22, 100, 36), "還差 %d 種" % (int(c[1]) - int(c[0])), 13, Color("b4aac4"), true)
+	# 最下面：每個系列都收齊
+	var y2 := 486.0
+	var have: int = all.filter(func(s: Dictionary) -> bool: return prof.extras.has("title:c_" + str(s.id))).size()
+	var got: bool = prof.extras.has("title:master")
+	panel(rp, Rect2(12, y2, 756, 78), sb(Color("3a1a4a"), GOLD, 2, 12))
+	var port := plain(rp, Rect2(28, y2 + 12, 54, 54))
+	panel(port, Rect2(0, 0, 54, 54), sb(Color(DB.CLS_COLOR[my_hero]), INK, 2, 10))
+	art_node(port, Rect2(5, 5, 44, 44), "hero_" + my_hero, "", 24)
+	draw_frame(port, 54, META.MASTER_N)
+	label(rp, Rect2(104, y2 + 6, 320, 26), "圖鑑大師", 18, PICK, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(rp, Rect2(104, y2 + 32, 320, 20), "每一個系列都領到收齊的獎勵（%d／%d）" % [have, all.size()], 13, CREAM, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(rp, Rect2(104, y2 + 52, 320, 20), reward_text(META.COL_MASTER), 12, MONEY, false, HORIZONTAL_ALIGNMENT_LEFT)
+	label(rp, Rect2(430, y2 + 10, 150, 24), "頭像框「%s」" % META.MASTER_FRAME.name, 13, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(rp, Rect2(430, y2 + 36, 150, 24), "稱號「行走的圖鑑」", 13, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	style_button(mk_button(rp, Rect2(586, y2 + 18, 76, 42), "看演出", 13, title_demo.bind("master")), Color("ffb3d1"))
+	if col_can("*") != "":
+		style_button(mk_button(rp, Rect2(670, y2 + 17, 88, 44), "領取", 17, claim_col.bind("*")), Color("9be38a"))
+	elif got:
+		label(rp, Rect2(670, y2 + 21, 88, 36), "已達成", 14, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 2, 12))
+	rec_pager(rp, pages)
+
+
+func rec_pager(rp: Control, pages: int) -> void:
+	if pages <= 1:
+		return
+	var prev := mk_button(rp, Rect2(250, 570, 100, 38), "上一頁", 15, _rec_turn.bind(-1))
+	prev.disabled = rec_page == 0
+	label(rp, Rect2(350, 570, 80, 38), "%d / %d" % [rec_page + 1, pages], 16, CREAM, true)
+	var next := mk_button(rp, Rect2(430, 570, 100, 38), "下一頁", 15, _rec_turn.bind(1))
+	next.disabled = rec_page >= pages - 1
+
+
+# ============================================================ 稱號
+
+func title_have(t: Dictionary) -> bool:
+	if t.is_empty() or META.AI_TITLES.has(str(t.id)):
+		return false
+	if t.get("extra", false):
+		return prof.extras.has("title:" + str(t.id))
+	if t.has("hero"):
+		return int(hero_lv(str(t.hero)).lv) >= META.HERO_MAX_LV
+	return stat_value(str(t.stat)) >= int(t.goal)
+
+
+## 現在掛著的稱號（沒掛、或條件不見了就是空字串）。
+func my_title() -> String:
+	var id := str(prof.title)
+	return id if id != "" and title_have(META.title(id)) else ""
+
+
+func set_title(id: String) -> void:
+	if id != "" and not title_have(META.title(id)):
+		return
+	prof.title = id
+	save_profile()
+	snd("buff")
+	refresh_screen.call_deferred()
+
+
+## 某一邊掛的稱號（對戰中）。
+func title_on(pi: int) -> Dictionary:
+	var id := str(P(pi).get("cos", {}).get("title", ""))
+	return META.AI_TITLES[id] if META.AI_TITLES.has(id) else META.title(id)
+
+
+func title_how(t: Dictionary) -> String:
+	return "%s的熟練度到 %d 級" % [DB.HEROES[t.hero].name, META.HERO_MAX_LV] if t.has("hero") else str(t.get("how", ""))
+
+
+## 稱號牌：特殊稱號是金色亮框，普通的是紙色。
+func title_plate(parent: Node, rect: Rect2, id: String, fsize: int, dim: bool = false) -> Label:
+	var t: Dictionary = META.AI_TITLES[id] if META.AI_TITLES.has(id) else META.title(id)
+	var showy := t.has("show")
+	var col := Color(str(t.show.cols[0])) if showy else Color("e8dcc4")
+	var l := label(parent, rect, ("★ " if showy else "") + str(t.get("name", "")), fsize, Color(INK, 0.5) if dim else INK, true)
+	l.add_theme_stylebox_override("normal", sb(Color("8f88a8") if dim else col.lerp(Color.WHITE, 0.25), INK, 2, roundi(rect.size.y / 2), Color(col, 0.7) if showy and not dim else NO_COLOR, 6 if showy and not dim else 0))
+	return l
+
+
+func open_records(tab: String = "ach") -> void:
+	rec_tab = tab
+	rec_page = 0
+	render_records()
+
+
+func render_titles(rp: Control) -> void:
+	var ids: Array = META.title_ids()
+	var open: Array = ids.filter(func(id: String) -> bool: return title_have(META.title(id)))
+	var order: Array = [""] + open + ids.filter(func(id: String) -> bool: return not open.has(id))
+	var per := 10
+	var pages := ceili(order.size() / float(per))
+	rec_page = clampi(rec_page, 0, pages - 1)
+	var now := my_title()
+	for i in range(rec_page * per, mini(order.size(), (rec_page + 1) * per)):
+		var id: String = order[i]
+		var j := i - rec_page * per
+		var x := 12.0 + (j % 2) * 380.0
+		var y := 48.0 + floorf(j / 2.0) * 103.0
+		var t: Dictionary = META.title(id)
+		var have: bool = id == "" or open.has(id)
+		var on := id == now
+		panel(rp, Rect2(x, y, 374, 96), sb(Color(1, 1, 1, 0.18 if on else 0.07), Color(GREEN, 0.8) if on else NO_COLOR, 2 if on else 0, 12))
+		if id == "":
+			label(rp, Rect2(x + 14, y + 12, 250, 32), "不掛稱號", 18, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+			label(rp, Rect2(x + 14, y + 52, 250, 24), "名字下面什麼都不寫", 13, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
+		else:
+			title_plate(rp, Rect2(x + 12, y + 12, 246, 34), id, 17, not have)
+			wrap_label(rp, Rect2(x + 14, y + 52, 250, 40), title_how(t), 13, Color("d8cfee"), HORIZONTAL_ALIGNMENT_LEFT)
+		if t.has("show"):
+			style_button(mk_button(rp, Rect2(x + 274, y + 8, 88, 34), "看演出", 13, title_demo.bind(id)), Color("ffb3d1"))
+		if on:
+			label(rp, Rect2(x + 274, y + 50, 88, 36), "使用中", 14, INK, true).add_theme_stylebox_override("normal", sb(GREEN, INK, 2, 12))
+		elif have:
+			style_button(mk_button(rp, Rect2(x + 274, y + 48, 88, 40), "掛上", 16, set_title.bind(id)), Color("9be38a"))
+		elif t.has("goal") and int(t.goal) > 1:
+			label(rp, Rect2(x + 274, y + 50, 88, 36), "%d／%d" % [mini(stat_value(str(t.stat)), int(t.goal)), int(t.goal)], 14, Color("b4aac4"), true)
+		else:
+			label(rp, Rect2(x + 274, y + 50, 88, 36), "還沒拿到", 13, Color("b4aac4"), true)
+	rec_pager(rp, pages)
+
+
+## 在選單裡先看一次演出。
+func title_demo(id: String) -> void:
+	title_play([{side = 0, img = "hero_" + my_hero, hero = my_hero, name = DB.HEROES[my_hero].name, title = id, frame = int(look_of(my_hero).frame)}])
+
+
+## 對戰開始前：兩邊有特殊稱號的人輪流登場（先攻的先）。
+func title_intro() -> void:
+	if quiet() or sim or G.is_empty():
+		return
+	var acts: Array = []
+	for k in 2:
+		var pi: int = int(G.first) if k == 0 else 1 - int(G.first)
+		var t := title_on(pi)
+		if t.has("show"):
+			acts.append({side = pi, img = hero_img(pi), hero = str(P(pi).hero_id), name = hero_name(pi), title = str(t.id), frame = int(cos_look(pi).get("frame", 0))})
+	if not acts.is_empty():
+		await title_play(acts)
+
+
+## 一段一段演：底色壓暗、滿場飛的東西、頭像滑進來、稱號蓋下去、一句台詞。點一下跳過。
+func title_play(acts: Array) -> void:
+	intro_seq += 1
+	var token := intro_seq
+	var gid := game_id
+	for a in acts:
+		clear(intro_layer)
+		intro_layer.visible = true
+		var left: bool = int(a.side) == 0
+		var t: Dictionary = META.AI_TITLES[a.title] if META.AI_TITLES.has(a.title) else META.title(a.title)
+		var show: Dictionary = t.show
+		var main := Color(str(show.cols[0]))
+		var k := clampf(speed, 0.4, 1.0) * (0.75 if prof.opt.fast else 1.0)
+		var bg := ColorRect.new()
+		bg.color = Color(0.04, 0.02, 0.09, 0.0)
+		bg.size = Vector2(W, H)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		intro_layer.add_child(bg)
+		var band := panel(intro_layer, Rect2(-20, 220, W + 40, 280), sb(Color(main.lerp(Color("1a0f2e"), 0.72), 0.95), main, 6, 0))
+		band.pivot_offset = Vector2(W / 2 + 20, 140)
+		band.scale.y = 0.0
+		var cx := 270.0 if left else W - 270.0
+		var rays := FX.Rays.new()
+		rays.color = Color(main, 0.4)
+		rays.position = Vector2(cx, 360)
+		rays.length = 560.0
+		intro_layer.add_child(rays)
+		var par := FX.Parade.new()
+		par.move = str(show.move)
+		par.tex = art_tex(str(show.img)) if str(show.img) != "" else null
+		par.cols = show.cols.map(func(c: String) -> Color: return Color(c))
+		par.center = Vector2(cx, 360)
+		par.dir = 1.0 if left else -1.0
+		par.size = Vector2(W, H)
+		intro_layer.add_child(par)
+		var port := plain(intro_layer, Rect2(cx - 110, 250, 220, 220))
+		panel(port, Rect2(0, 0, 220, 220), sb(Color(DB.CLS_COLOR[a.hero]), INK, 6, 40, Color(main, 0.8), 24))
+		art_node(port, Rect2(14, 14, 192, 192), str(a.img), "", 90, "plain")
+		draw_frame(port, 220, int(a.frame))
+		var tx := 430.0 if left else 70.0
+		var nm := label(intro_layer, Rect2(tx, 246, 780, 40), str(a.name), 27, CREAM, true)
+		nm.add_theme_constant_override("outline_size", 8)
+		nm.add_theme_color_override("font_outline_color", INK)
+		var big := label(intro_layer, Rect2(tx, 286, 780, 110), str(t.name), 84 if str(t.name).length() <= 6 else 72, main.lerp(Color.WHITE, 0.35), true)
+		big.add_theme_constant_override("outline_size", 22)
+		big.add_theme_color_override("font_outline_color", Color("2a0f1e"))
+		big.pivot_offset = Vector2(390, 55)
+		var line := label(intro_layer, Rect2(tx + 90, 416, 600, 50), "「%s」" % str(t.say), 22, INK, true)
+		line.add_theme_stylebox_override("normal", sb(PAPER, INK, 3, 22))
+		label(intro_layer, Rect2(0, H - 44, W, 26), "點一下跳過", 14, Color(CREAM, 0.6))
+		snd("legend_enter", 0.8)
+		if speed > 0.0:
+			big.modulate.a = 0.0
+			line.modulate.a = 0.0
+			nm.modulate.a = 0.0
+			var off := -420.0 if left else 420.0
+			port.position.x += off
+			var tw := intro_layer.create_tween().set_parallel(true)
+			tw.tween_property(bg, "color:a", 0.82, 0.15 * k)
+			tw.tween_property(band, "scale:y", 1.0, 0.18 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(port, "position:x", cx - 110, 0.35 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(nm, "modulate:a", 1.0, 0.2 * k).set_delay(0.3 * k)
+			tw.tween_property(big, "modulate:a", 1.0, 0.1 * k).set_delay(0.42 * k)
+			tw.tween_property(big, "scale", Vector2.ONE, 0.26 * k).from(Vector2(2.4, 2.4)).set_delay(0.42 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(line, "modulate:a", 1.0, 0.2 * k).set_delay(0.85 * k)
+		var left_t := 2.3 * k if speed > 0.0 else 0.6
+		while left_t > 0.0 and token == intro_seq and gid == game_id:   # 點一下就換成別的 token，馬上跳出來
+			await get_tree().process_frame
+			left_t -= get_process_delta_time()
+		if gid != game_id:
+			if token == intro_seq:
+				intro_layer.visible = false
+			await never
+		if token != intro_seq:
+			return
+	clear(intro_layer)
+	intro_layer.visible = false
+
+
+func _intro_skip(ev: InputEvent) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+		intro_seq += 1
+		clear(intro_layer)
+		intro_layer.visible = false
+
+
 ## 屑屑兌換所：用食物屑屑換還沒有的卡，或把攤販頭像、卡面換成「會動的」版本（動態版純收藏展示，不影響對戰）。
 func render_crumbs() -> void:
 	screen_begin("crumbs", "", render_shop)
@@ -9655,11 +10867,14 @@ func render_crumbs() -> void:
 	var tabs: Array = [["heroes", "攤販頭像"], ["neutral", "共用卡"]]
 	for hid in DB.HEROES:
 		tabs.append([hid, DB.HEROES[hid].name])
+	tabs.append(["season", "過季商品"])
 	for i in tabs.size():
-		var tb := mk_button(start_layer, Rect2(318.0 + i * 118.0, 18, 113, 42), tabs[i][1], 14, _set_crumb_tab.bind(tabs[i][0]))
+		var tb := mk_button(start_layer, Rect2(318.0 + i * 105.0, 18, 101, 42), tabs[i][1], 13, _set_crumb_tab.bind(tabs[i][0]))
 		style_button(tb, COIN if crumb_tab == tabs[i][0] else Color("8f88a8"))
 	crumb_chip(start_layer, Vector2(64, 660))
-	if crumb_tab == "heroes":
+	if crumb_tab == "season":
+		render_old_seasons()
+	elif crumb_tab == "heroes":
 		var cw := 190.0
 		var x0 := (W - (DB.HEROES.size() * cw + (DB.HEROES.size() - 1) * 14.0)) / 2
 		var hi := 0
@@ -9906,6 +11121,7 @@ func claim_quest(i: int) -> void:
 		return
 	q.got = true
 	prof.stats.quests_done = int(prof.stats.quests_done) + 1
+	season_gain(META.SEASON_PTS.quest)
 	give_reward(def)
 	check_achs()
 	snd("coins_many", 0.8)
@@ -10008,6 +11224,8 @@ func stat_value(stat: String) -> int:
 				if tale_done(str(hid)) >= STORY.stages(str(hid)).size():
 					t += 1
 			return t
+		"spice":
+			return spice_done()
 		"max_hero_lv":
 			var best := 1
 			for hid in DB.HEROES:
@@ -10065,13 +11283,19 @@ func bar(parent: Node, rect: Rect2, frac: float, color: Color) -> void:
 
 
 ## 夜市紀錄：戰績、每位攤販的熟練度、成就。
+func _set_rec_tab(tab: String) -> void:
+	rec_tab = tab
+	rec_page = 0
+	render_records.call_deferred()
+
+
 func render_records() -> void:
 	screen_begin("records", "夜市紀錄", render_menu)
 	crumb_chip(start_layer, Vector2(908, 18))
 	var st: Dictionary = prof.stats
 	var lp := plain(start_layer, Rect2(40, 84, 400, 616))
 	panel(lp, Rect2(0, 0, 400, 616), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
-	label(lp, Rect2(0, 10, 400, 26), "戰績" + (("　稱號：" + spice_title(spice_done())) if spice_done() > 0 else ""), 17, CREAM, true)
+	label(lp, Rect2(0, 10, 400, 26), "戰績" + (("　稱號：" + str(META.title(my_title()).name)) if my_title() != "" else ""), 17, CREAM, true)
 	var games: int = int(st.games)
 	var rows: Array = [
 		["對戰場數", str(games)], ["勝場", str(int(st.wins))],
@@ -10107,6 +11331,21 @@ func render_records() -> void:
 	# 右：成就（可以領的排最前面，領過的排最後）
 	var rp := plain(start_layer, Rect2(460, 84, 780, 616))
 	panel(rp, Rect2(0, 0, 780, 616), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	var tabs := [["ach", "成就　%d／%d" % [prof.ach.size(), META.ACHS.size()], ach_ready()], ["collect", "收藏家", col_ready()], ["titles", "稱號", 0]]
+	for i in tabs.size():
+		var tb := mk_button(rp, Rect2(12.0 + i * 254.0, 6, 248, 36), tabs[i][1], 16, _set_rec_tab.bind(tabs[i][0]))
+		style_button(tb, COIN if rec_tab == tabs[i][0] else Color("8f88a8"))
+		if int(tabs[i][2]) > 0:
+			badge(rp, Vector2(12.0 + i * 254.0 + 240, 8), 11, str(tabs[i][2]), HP_C, Color.WHITE, 13)
+	if rec_note != "":
+		toast(rec_note)
+		rec_note = ""
+	if rec_tab == "collect":
+		render_collect(rp)
+		return
+	if rec_tab == "titles":
+		render_titles(rp)
+		return
 	var list: Array = META.ACHS.duplicate()
 	var rank := func(a: Dictionary) -> int:
 		if prof.ach.has(a.id):
@@ -10117,7 +11356,6 @@ func render_records() -> void:
 		for a in list:
 			if rank.call(a) == want:
 				order.append(a)
-	label(rp, Rect2(0, 10, 780, 26), "成就　%d／%d" % [prof.ach.size(), order.size()], 17, CREAM, true)
 	var per := 10
 	var pages := maxi(1, ceili(order.size() / float(per)))
 	rec_page = clampi(rec_page, 0, pages - 1)
@@ -10125,7 +11363,7 @@ func render_records() -> void:
 		var a: Dictionary = order[i]
 		var j := i - rec_page * per
 		var x := 12.0 + (j % 2) * 380.0
-		var y := 44.0 + floorf(j / 2.0) * 104.0
+		var y := 48.0 + floorf(j / 2.0) * 103.0
 		var val: int = stat_value(a.stat)
 		var got: bool = prof.ach.has(a.id)
 		var ok: bool = val >= int(a.goal)
@@ -10139,12 +11377,7 @@ func render_records() -> void:
 			label(rp, Rect2(x + 290, y + 30, 70, 36), "已領", 15, Color("8a8296"), true)
 		elif ok:
 			style_button(mk_button(rp, Rect2(x + 284, y + 28, 78, 42), "領取", 17, claim_ach.bind(a.id)), Color("9be38a"))
-	if pages > 1:
-		var prev := mk_button(rp, Rect2(250, 568, 100, 38), "上一頁", 15, _rec_turn.bind(-1))
-		prev.disabled = rec_page == 0
-		label(rp, Rect2(350, 568, 80, 38), "%d / %d" % [rec_page + 1, pages], 16, CREAM, true)
-		var next := mk_button(rp, Rect2(430, 568, 100, 38), "下一頁", 15, _rec_turn.bind(1))
-		next.disabled = rec_page >= pages - 1
+	rec_pager(rp, pages)
 
 
 ## 一局結束時的長期進度：連勝加成、每日首勝、任務、攤販熟練度、紀錄。base 是這一局本來的獎金；回傳額外多給的金幣。
@@ -10161,6 +11394,10 @@ func meta_settle(base: int) -> int:
 	var hid: String = str(P(0).hero_id)
 	var st: Dictionary = prof.stats
 	var today: String = META.today()
+	var had := {}   # 打之前就有的稱號
+	for id in META.title_ids():
+		if title_have(META.title(id)):
+			had[id] = true
 	var done_before: Array = []
 	for q in prof.quests.list:
 		done_before.append(int(q.n) >= int(META.QUESTS[q.id].goal))
@@ -10238,6 +11475,12 @@ func meta_settle(base: int) -> int:
 		extra += stars * META.STAR_COINS
 		prof.crumbs = int(prof.crumbs) + stars * META.STAR_CRUMBS
 		result_lines.append(["%s升到 ★%d　+%d 金幣＋%d 屑屑" % [DB.HEROES[hid].name, after.star, stars * META.STAR_COINS, stars * META.STAR_CRUMBS], MONEY])
+	var sp := season_points(won, hid, solo)
+	var sgot := season_gain(sp)
+	result_lines.append(["夜市季 +%d 分" % sp + ("" if sgot.is_empty() else "，升到 %d 級：%s" % [season_lv(), "、".join(sgot)]), PICK if not sgot.is_empty() else CREAM])
+	var tnew: Array = META.title_ids().filter(func(id: String) -> bool: return not had.has(id) and title_have(META.title(id)))
+	if not tnew.is_empty():
+		result_lines.append(["新稱號：%s（到「夜市紀錄」掛上）" % "、".join(tnew.map(func(id: String) -> String: return str(META.title(id).name))), GREEN])
 	var fresh := check_achs(true)
 	if not fresh.is_empty():
 		result_lines.append(["成就達成：%s（到「夜市紀錄」領獎）" % ("、".join(fresh) if fresh.size() <= 3 else "%s 等 %d 個" % ["、".join(fresh.slice(0, 3)), fresh.size()]), PICK])
@@ -11021,6 +12264,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_field()
+			elif OS.get_cmdline_user_args().has("--only=alley"):   # 只跑三選一、暗招、任務、夜市季、收藏家、稱號那一段
+				sim = true
+				await frames(3)
+				await dev_uitest_alley()
 			elif OS.get_cmdline_user_args().has("--only=story"):   # 只跑篩選、熟練度獎勵、攤販踢館那一段
 				sim = true
 				await frames(3)
@@ -11257,6 +12504,10 @@ func dev_simcut(count: int, lv: int = 2, spice: int = 0) -> void:
 	var boss_hp: Array = [0, 0, 0]
 	var boss_n: Array = [0, 0, 0]
 	var died_in: Array = [0, 0, 0]
+	var skip := ""   # --simskip=quest（或 secret、系列代號）：選牌時盡量不拿這種卡，看它對難度的影響
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--simskip="):
+			skip = a.get_slice("=", 1)
 	var ids: Array = DB.HEROES.keys()
 	for run in count:
 		prof.cut = cut_blank(str(ids[run % ids.size()]))
@@ -11269,6 +12520,8 @@ func dev_simcut(count: int, lv: int = 2, spice: int = 0) -> void:
 			var best_s := -99.0
 			for id in c0.offer:
 				var sc: float = DB.rar_of(id) + randf() * 1.2 + (0.8 if int(DB.CARDS[id].cost) <= 3 and cheap < 14 else 0.0)
+				if skip != "" and (str(DB.CARDS[id].type) == skip or str(DB.CARDS[id].get("series", "")) == skip):
+					sc -= 50.0
 				if sc > best_s:
 					best_s = sc
 					best = id
@@ -11525,8 +12778,8 @@ func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 			var deck: Array = DB.deck_of(hid) if own != "" else dev_series_deck(hid, id.get_slice("@", 1)) if id.contains("@") else random_deck(hid)
 			if card != "":
 				deck.shuffle()
-				if copies == 0 and DB.is_field(card):
-					deck = deck.filter(func(x: String) -> bool: return not DB.is_field(x))
+				if DB.is_solo(card):
+					deck = deck.filter(func(x: String) -> bool: return DB.CARDS[x].type != DB.CARDS[card].type)
 				deck = deck.slice(0, DB.DECK_SIZE - maxi(1, copies))
 				for k in maxi(1, copies):
 					deck.append(card)
@@ -11572,7 +12825,7 @@ func dev_series_deck(hid: String, series: String) -> Array:
 	deck.shuffle()
 	deck = clean_deck(hid, deck, false)
 	for c in random_deck(hid):
-		if deck.size() < DB.DECK_SIZE and not DB.field_full(deck, c):
+		if deck.size() < DB.DECK_SIZE and not DB.solo_full(deck, c):
 			deck.append(c)
 	return deck
 
@@ -11590,7 +12843,7 @@ func dev_dumpdb(path: String) -> void:
 	for hid in DB.HEROES:
 		heroes.append({id = str(hid), name = DB.HEROES[hid].name, color = DB.CLS_COLOR[hid]})
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
-		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS,
+		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS, picks = DB.PICKS, secrets = DB.SECRETS, quests = DB.QUESTS,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -11613,7 +12866,7 @@ func random_deck(hid: String) -> Array:
 	var out: Array = []
 	while out.size() < DB.DECK_SIZE:
 		var id: String = ids.pick_random()
-		if out.count(id) < DB.limit_of(id) and not DB.field_full(out, id):
+		if out.count(id) < DB.limit_of(id) and not DB.solo_full(out, id):
 			out.append(id)
 	return out
 
@@ -13399,6 +14652,7 @@ func dev_uitest() -> void:
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
+	await dev_uitest_alley()
 	show_start()
 
 
@@ -13597,6 +14851,11 @@ func dev_uitest_cut() -> void:
 	var uid := mid + "~more"
 	dev_check("升級成加量版：+1/+1、名字多一個＋、扣零錢", c.deck.has(uid) and int(DB.CARDS[uid].atk) == int(DB.CARDS[mid].atk) + 1
 		and int(DB.CARDS[uid].hp) == int(DB.CARDS[mid].hp) + 1 and str(DB.CARDS[uid].name).ends_with("＋") and int(c.change) == ch3 - META.CUT_UP)
+	var no_quest := true
+	for i in 60:
+		for id in cut_roll_cards("ice", [], 4):
+			no_quest = no_quest and str(DB.CARDS[id].type) != "quest"
+	dev_check("黑白切選牌和攤子上不會出現任務卡", no_quest)
 	dev_check("升級過的卡不會跑進卡包和圖鑑，連線用的卡牌指紋也不變", not DB.pool().has(uid) and DB.signature() == sig0)
 	dev_check("升級過的卡用原本那張的圖", art_tex(uid) == art_tex(mid) and art_tex(mid) != null)
 	var cheap: String = DB.upgrade(mid, "cost")
@@ -14713,6 +15972,323 @@ func dev_story_at(hid: String, i: int) -> void:
 		await get_tree().process_frame
 
 
+## 三選一、暗招、任務卡，以及夜市季、收藏家、稱號（--uitest --only=alley）。
+func dev_uitest_alley() -> void:
+	DB.load_custom()
+	var dir := OS.get_user_data_dir()
+	var cards := DB.CARDS
+	var keep: Dictionary = prof
+	var keep_meta := meta_on
+	var keep_sim := sim
+	var keep_hero := my_hero
+	var keep_speed := speed
+	save_enabled = false
+	prof = new_profile()
+	prof.login = {day = META.today(), n = 1}
+	prof.tutor = true
+	meta_on = false
+	my_hero = "chicken"
+	var all: Array = cards.keys().filter(func(id) -> bool: return str(cards[id].get("series", "")) == "s_alley" and not DB.is_up(str(id)))
+	dev_check("夜市暗巷有 24 張卡，圖和動畫都在", all.size() == 24 and all.all(func(id) -> bool:
+		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
+	var long: Array = []
+	for id in all:
+		for k in [1.0, 2.0]:
+			var txt := card_text(cards[id])
+			if font.get_multiline_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, 108 * k, card_text_size(txt, k)).y > 49 * k:
+				long.append(cards[id].name)
+	if not long.is_empty():
+		print("說明放不下的卡：", long)
+	dev_check("暗巷的說明都放得下", long.is_empty())
+	dev_check("每位攤販都有自己的任務卡", DB.HEROES.keys().all(func(h) -> bool: return cards.has("c_al_q_" + str(h)) and cards["c_al_q_" + str(h)].cls == str(h)))
+	# ---- 牌組限制和起手
+	dev_check("一副牌只能放一張任務", clean_deck("chicken", ["c_al_q_chicken", "cat", "c_al_q_chicken"], false) == ["c_al_q_chicken", "cat"] and DB.limit_of("c_al_q_chicken") == 1)
+	var dq: Array = DB.deck_of("chicken").slice(0, 29) + ["c_al_q_chicken"]
+	var always := true
+	for i in 12:
+		new_game("chicken", "boba", dq, [])
+		always = always and P(0).hand.any(func(c: Dictionary) -> bool: return c.id == "c_al_q_chicken")
+		for c in P(0).hand:
+			mull_set[c.uid] = true
+		do_mulligan(0, mull_set)
+		always = always and P(0).hand.filter(func(c: Dictionary) -> bool: return c.id == "c_al_q_chicken").size() == 1
+	dev_check("任務卡一定在起手，換牌也換不掉", always)
+	show_mulligan()
+	await frames(3)
+	await shot(dir + "/uitest_alley_mull.png")
+	dev_check("電腦的牌組還是 30 張、最多一張任務", range(40).all(func(i: int) -> bool:
+		var hk := str(DB.HEROES.keys()[i % 6])
+		var dk: Array = ai_deck(hk, DB.deck_of("chicken"), 1 + i % 3)
+		var one: bool = dk.filter(func(x) -> bool: return cards[x].type == "quest").size() <= 1
+		return dk.size() == 30 and one and dk.all(func(x) -> bool: return DB.usable(x, hk) and dk.count(x) <= DB.limit_of(x))))
+	# ---- 三選一
+	var me := dev_alley_game()
+	var foe := P(1)
+	me.hand = [{uid = next_uid(), id = "c_al_sampler"}]
+	play_card(0, me.hand[0].uid, null)
+	await dev_until(func() -> bool: return pick_layer.visible)
+	var of: Dictionary = G.get("offer", {})
+	dev_check("三選一：跳出三張不一樣的卡", pick_layer.visible and of.ids.size() == 3 and of.ids[0] != of.ids[1] and of.ids[1] != of.ids[2] and of.ids[0] != of.ids[2])
+	dev_check("三選一：都是 2 費以下的卡", of.ids.all(func(x) -> bool: return int(cards[x].cost) <= 2))
+	await pause(0.7)
+	await shot(dir + "/uitest_alley_pick.png")
+	_pick_peek()
+	await frames(3)
+	await shot(dir + "/uitest_alley_peek.png")
+	dev_check("可以先看一下場面", pick_layer.visible and pick_peek)
+	_pick_peek()
+	await frames(3)
+	var want := str(of.ids[1])
+	await dev_click((pick_nodes[1] as Control).get_global_rect().get_center())
+	await dev_until(func() -> bool: return not G.has("offer") and me.hand.size() == 1)
+	dev_check("點中間那張就拿到那張", me.hand.size() == 1 and me.hand[0].id == want and not pick_layer.visible)
+	await pause(0.6)
+	var offer_view := {}
+	G["offer"] = {pi = 1, ids = ["cat", "bao", "sage"], n = 7, from = "cheap"}
+	offer_view = snapshot_for_guest().offer
+	dev_check("連線：輪到對手挑的時候對手看得到三張", int(offer_view.pi) == 0 and offer_view.ids.size() == 3)
+	G["offer"] = {pi = 0, ids = ["cat", "bao", "sage"], n = 8, from = "cheap"}
+	offer_view = snapshot_for_guest().offer
+	dev_check("連線：我在挑的時候對手看不到", int(offer_view.pi) == 1 and offer_view.ids.is_empty())
+	G.erase("offer")
+	foe.hand = [{uid = next_uid(), id = "c_al_menu"}]
+	foe.coins = 10
+	G.active = 1
+	bot_turn = true
+	await play_card(1, foe.hand[0].uid, null)
+	bot_turn = false
+	dev_check("電腦自己挑，不會停下來等", foe.hand.size() == 1 and cards[foe.hand[0].id].get("cls", "") == str(foe.hero_id))
+	# ---- 暗招
+	me = dev_alley_game()
+	foe = P(1)
+	me.hand = [{uid = next_uid(), id = "c_al_peel"}, {uid = next_uid(), id = "c_al_peel"}, {uid = next_uid(), id = "c_al_fake"}, {uid = next_uid(), id = "c_al_amulet"}, {uid = next_uid(), id = "c_al_tip"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("暗招蓋在桌上，同名的不能再蓋", me.secrets.size() == 1 and why_unplayable(0, me.hand[0].uid).contains("已經蓋著"))
+	await play_card(0, me.hand[1].uid, null)
+	await play_card(0, me.hand[1].uid, null)
+	dev_check("最多蓋三個", me.secrets.size() == 3 and why_unplayable(0, me.hand[1].uid).contains("最多"))
+	var sv: Dictionary = snapshot_for_guest()
+	dev_check("連線：對手只看得到幾個，看不到是哪一張", sv.players[1].secrets.size() == 3 and sv.players[1].secrets.all(func(c: Dictionary) -> bool: return c.id == "")
+		and not JSON.stringify(sv).contains("c_al_peel"))
+	summon(0, "big_doll")
+	summon(1, "big_doll")
+	render()
+	await pause(1.0)
+	await shot(dir + "/uitest_alley_secret.png")
+	G.active = 1
+	var att: Dictionary = foe.board[0]
+	var mine: Dictionary = me.board[0]
+	att.attacks_left = 1
+	await attack(att, mine)
+	dev_check("香蕉皮：攻擊取消、對手的手下被凍結", is_frozen(att) and mine.hp == 3 and att.hp == 3 and me.secrets.size() == 2)
+	foe.coins = 10
+	var hp0: int = me.hero.hp
+	foe.hand = [{uid = next_uid(), id = "sparks"}]
+	var n_deck: int = me.deck.size()
+	await play_card(1, foe.hand[0].uid, me.hero if cards.sparks.has("target") else null)
+	dev_check("假鈔識破：法術失效、銅板照扣", me.hero.hp == hp0 and me.secrets.size() == 1 and foe.coins < 10 and me.deck.size() == n_deck)
+	damage(me.hero, 99, null)
+	await resolve_deaths()
+	dev_check("平安符：快倒下時留一口氣再回血", G.over == "" and me.hero.hp == 11 and me.secrets.is_empty())
+	damage(me.hero, 99, null)
+	await resolve_deaths()
+	dev_check("沒有平安符就真的輸了", G.over == "lose")
+	# 其他幾種時機
+	me = dev_alley_game()
+	foe = P(1)
+	me.secrets = [{uid = next_uid(), id = "c_al_recipe"}, {uid = next_uid(), id = "c_al_tip"}, {uid = next_uid(), id = "c_al_third"}]
+	me.hand = []
+	G.active = 1
+	foe.coins = 20
+	foe.hand = [{uid = next_uid(), id = "bao"}, {uid = next_uid(), id = "bao"}, {uid = next_uid(), id = "bao"}]
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("偷學手藝：複製對手打出的手下", me.hand.size() == 1 and me.hand[0].id == "bao")
+	await play_card(1, foe.hand[0].uid, null)
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("滿三送一：第三張牌才翻開", me.board.any(func(m: Dictionary) -> bool: return m.id == "big_doll") and me.secrets.size() == 1)
+	var h1: int = me.hand.size()
+	await spring("foe_power")
+	dev_check("小費罐：對手用攤販能力就抽牌", me.hand.size() == h1 + 2 and me.secrets.is_empty())
+	# ---- 任務
+	me = dev_alley_game()
+	foe = P(1)
+	sim = false
+	meta_on = true
+	var q0 := stat_value("quest_cards")
+	me.hand = [{uid = next_uid(), id = "c_al_q_chicken"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("任務接下來，掛在攤販旁邊", me.quest.id == "c_al_q_chicken" and int(me.quest.n) == 0)
+	summon(1, "big_doll")
+	var goal: int = int(cards.c_al_q_chicken.quest.n)
+	var fh: int = foe.hero.hp
+	me.hand = [{uid = next_uid(), id = "coin"}, {uid = next_uid(), id = "sparks"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("紅包不算法術", int(me.quest.n) == 0)
+	quest_tick(0, "spell", goal - 1)
+	me.coins = 10
+	render()
+	await pause(0.8)
+	await shot(dir + "/uitest_alley_quest.png")
+	await play_card(0, me.hand[0].uid, foe.hero if cards.sparks.has("target") else null)
+	dev_check("打完法術就完成任務，所有敵人受傷", me.quest.is_empty() and foe.hero.hp <= fh - int(cards.c_al_q_chicken.play[0].n) and foe.board.is_empty())
+	dev_check("完成任務會記到成就裡", stat_value("quest_cards") == q0 + 1)
+	meta_on = false
+	# ---- 夜市季
+	show_start()
+	prof.crumbs = 0
+	prof.coins = 1000
+	prof.season = {id = META.season_id(), pts = 0, lv = 0}
+	prof.extras = {}
+	var m: int = META.season_month(META.season_id())
+	dev_check("99 分還沒升級", season_gain(99).is_empty() and season_lv() == 0)
+	season_gain(1)
+	dev_check("100 分升到 1 級，金幣直接入帳", season_lv() == 1 and prof.coins == 1000 + int(META.SEASON_REWARDS[0].coins))
+	var got := season_gain(400)
+	dev_check("升到 5 級拿到桌布和稱號", season_lv() == 5 and prof.extras.has("table:%d" % (100 + m)) and prof.extras.has("title:s%02d" % m) and got.size() == 3)
+	meta_on = true
+	render_season()
+	await frames(3)
+	await shot(dir + "/uitest_season.png")
+	render_menu()
+	await frames(3)
+	await shot(dir + "/uitest_season_menu.png")
+	await dev_click(stage.get_global_transform() * Vector2(1083, 410))
+	dev_check("主選單的夜市季招牌打得開", screen == "season")
+	season_gain(700)
+	dev_check("滿 10 級拿到卡背和頭像框，之後繼續給金幣", season_lv() == 12 and prof.extras.has("back:%d" % (100 + m)) and prof.extras.has("frame:%d" % (100 + m)) and stat_value("season_best") == 10)
+	prof.season.id = "2020-01"
+	ensure_season()
+	dev_check("換月份積分歸零，拿過的東西還在", season_lv() == 0 and int(prof.season.pts) == 0 and prof.extras.has("back:%d" % (100 + m)))
+	var cr0: int = prof.crumbs
+	season_gain(300)
+	dev_check("明年同一季再拿到桌布就改給屑屑", int(prof.crumbs) == cr0 + 20 + int(META.SEASON_AGAIN.crumbs))
+	dev_check("過季的月份算得對", META.seasons_past("2026-12").is_empty() and META.seasons_past("2027-02") == [12, 1] and META.seasons_past("2028-05").size() == 11
+		and META.season_left("2026-12-20") == 12 and META.season_left("2027-02-28") == 1)
+	var past: Array = META.seasons_past(META.season_id())
+	prof.crumbs = 5000
+	var other := m % 12 + 1
+	buy_season("frame", other)
+	dev_check("還沒過季的換不到，過季的換得到", prof.extras.has("frame:%d" % (100 + other)) == past.has(other))
+	crumb_tab = "season"
+	grid_page = 0
+	render_crumbs()
+	await frames(3)
+	await shot(dir + "/uitest_season_old.png")
+	# 換上夜市季的外觀
+	for k in 12:
+		for kind in ["frame", "back", "table"]:
+			prof.extras["%s:%d" % [kind, 101 + k]] = true
+	open_looks("boba", "season")
+	look_hero = "boba"
+	set_look("frame", 100 + m)
+	set_look("back", 100 + m)
+	set_look("table", 100 + m)
+	await frames(3)
+	await shot(dir + "/uitest_season_looks.png")
+	dev_check("夜市季的外觀每位攤販都能換上", look_of("boba").frame == 100 + m and look_of("boba").back == 100 + m and look_of("boba").table == 100 + m)
+	set_look("frame", META.MASTER_N)
+	dev_check("沒拿到的外觀換不上", look_of("boba").frame == 100 + m)
+	var cc := clean_cos({look = {frame = 100 + m, back = META.col_n("s_alley"), table = 999, star = 2}, title = "s%02d" % m})
+	dev_check("對手傳來的夜市季外觀和稱號會檢查", cc.look.frame == 100 + m and cc.look.back == META.col_n("s_alley") and cc.look.table == 2 and cc.title == "s%02d" % m
+		and clean_cos({title = "ai_boss"}).title == "" and clean_cos({title = "亂寫"}).title == "")
+	# ---- 收藏家
+	prof.extras.erase("title:c_s_alley")
+	dev_check("還沒收集就不能領", col_can("s_alley") == "")
+	for i in 12:
+		prof.cards[str(all[i])] = 1
+	dev_check("收集到一半可以領一半的獎勵", col_can("s_alley") == "half" and col_ready() >= 1)
+	claim_col("s_alley")
+	dev_check("一半的獎勵只能領一次", col_can("s_alley") == "")
+	for id in all:
+		prof.cards[str(id)] = 1
+	open_records("collect")
+	await frames(3)
+	await shot(dir + "/uitest_collect.png")
+	claim_col("s_alley")
+	dev_check("收齊拿到卡背和稱號", prof.extras.has("title:c_s_alley") and prof.extras.has("back:%d" % META.col_n("s_alley")) and title_have(META.title("c_s_alley")))
+	dev_check("只收齊一個系列還不是圖鑑大師", col_can("*") == "")
+	for id in DB.pool():
+		prof.cards[id] = 1
+	for ser in DB.open_series():
+		claim_col(str(ser.id))
+	claim_col("*")
+	dev_check("全部收齊拿到大師框和稱號", prof.extras.has("title:master") and look_open("chicken", "frame", META.MASTER_N))
+	await frames(3)
+	await shot(dir + "/uitest_collect_done.png")
+	# ---- 稱號
+	prof.extras.erase("title:s%02d" % other)
+	set_title("s%02d" % other)
+	dev_check("沒拿到的稱號掛不上", my_title() == "")
+	set_title("master")
+	dev_check("拿到的稱號掛得上", my_title() == "master" and my_cos().title == "master")
+	open_records("titles")
+	await frames(3)
+	await shot(dir + "/uitest_titles.png")
+	dev_check("每個稱號都有名字和拿法", META.title_ids().all(func(x: String) -> bool: return str(META.title(x).name) != "" and title_how(META.title(x)) != ""))
+	dev_check("特殊稱號的演出圖都在", (META.TITLES + META.AI_TITLES.values() + META.SEASONS).all(func(t) -> bool:
+		return not t.has("show") or (str(t.say) != "" and (str(t.show.img) == "" or ResourceLoader.exists("res://art/%s.png" % t.show.img)))))
+	speed = 1.0
+	for id in ["master", "s12", "s01", "h_wok", "boss", "spice4"]:
+		title_demo(id)
+		await pause(1.25)
+		await shot(dir + "/uitest_show_%s.png" % id)
+		await dev_until(func() -> bool: return not intro_layer.visible)
+	title_demo("master")
+	await pause(0.3)
+	await dev_click(stage.get_global_transform() * Vector2(640, 600))
+	dev_check("演出點一下就跳過", not intro_layer.visible)
+	prof.looks["chicken"] = {frame = META.MASTER_N, back = META.col_n("s_alley"), table = 112}
+	new_game("chicken", "boba", [], [], 0, 0, LV_BOSS)
+	confirm_mulligan()
+	await frames(5)
+	dev_check("開打前自動演出", intro_layer.visible and G.phase == "play" and int(G.turn) == 0)
+	await dev_until(func() -> bool: return not intro_layer.visible and not busy and G.active == 0, 2400)
+	dev_check("演完照常開打", int(G.turn) >= 1 and G.over == "")
+	await pause(0.5)
+	await shot(dir + "/uitest_title_battle.png")
+	new_game("chicken", "boba", [], [], 0, 0, LV_BOSS)
+	confirm_mulligan()
+	await frames(5)
+	show_start()
+	await pause(0.4)
+	dev_check("演到一半離開，不會卡住", not intro_layer.visible and G.is_empty() and screen == "menu")
+	# ---- 存檔
+	var js: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	prof = new_profile()
+	load_extras(js)
+	dev_check("夜市季、收藏、稱號都存得起來", prof.title == "master" and prof.extras.has("title:c_s_alley") and season_lv() == 3 and int(prof.season.pts) == 300)
+	prof = new_profile()
+	load_extras({stats = {cut_clears = 2, cut_spice = 3}})
+	dev_check("以前黑白切拿到的稱號會留著", my_title() == "spice3")
+	prof = keep
+	meta_on = keep_meta
+	sim = keep_sim
+	my_hero = keep_hero
+	speed = keep_speed
+	show_start()
+
+
+## 測試用：開一局空場地、輪到我、銅板很多。
+func dev_alley_game() -> Dictionary:
+	new_game("chicken", "boba")
+	mull_layer.visible = false
+	G.phase = "play"
+	G.active = 0
+	G.turn = 5
+	for pi in 2:
+		P(pi).hand = []
+		P(pi).board = []
+		P(pi).coins = 30
+	return P(0)
+
+
+## 測試用：等到條件成立（最多 n 格）。
+func dev_until(ok: Callable, n: int = 900) -> void:
+	while n > 0 and not ok.call():
+		n -= 1
+		await get_tree().process_frame
+
+
 ## 領域卡：規則、牌組限制、蓋掉、電腦、畫面。
 func dev_uitest_field() -> void:
 	DB.load_custom()
@@ -15061,6 +16637,22 @@ func dev_bot_step() -> void:
 func dev_net(code: String) -> void:
 	speed = 0.15
 	var stall_ms := 30000
+	var tricks := OS.get_cmdline_user_args().has("--nettricks")   # 兩邊都帶任務、暗招、三選一和特殊稱號
+	var seen_n := {pick = 0, flip = 0, quest = 0, intro = 0}
+	if tricks:
+		DB.load_custom()
+		for hid in DB.HEROES:
+			var dk: Array = ["c_al_q_" + str(hid)]
+			for id in DB.pool("", "s_alley"):
+				if DB.usable(id, str(hid)) and DB.CARDS[id].type != "quest":
+					dk += [id, id].slice(0, DB.limit_of(id))
+			prof.decks[hid] = dk.slice(0, DB.DECK_SIZE)
+			while prof.decks[hid].size() < DB.DECK_SIZE:
+				prof.decks[hid].append("bao")
+		prof.extras = {"title:master": true, "frame:200": true, "back:112": true}
+		prof.title = "master"
+		for hid in DB.HEROES:
+			prof.looks[str(hid)] = {frame = 200, back = 112, table = 0}
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--netspeed="):
 			speed = float(a.get_slice("=", 1))
@@ -15102,9 +16694,21 @@ func dev_net(code: String) -> void:
 			continue
 		if G.over != "":
 			break
+		if intro_layer.visible:
+			seen_n.intro = int(seen_n.intro) + 1
+		if pick_layer.visible and not G.get("offer", {}).is_empty() and int(G.offer.pi) == 0:
+			seen_n.pick = int(seen_n.pick) + 1
+			choose_pick(randi() % 3)
+			continue
 		if idle():
 			steps += 1
 			dev_bot_step()
+	if tricks and not G.is_empty():
+		for h in G.history:
+			if h.kind in ["flip", "quest"]:
+				seen_n[h.kind] = int(seen_n[h.kind]) + 1
+		print("NET TRICKS 三選一 %d 次，開場演出 %s，對手的外觀 %s，對手的稱號 %s，最後看到的翻開 %d、任務完成 %d" % [seen_n.pick, "有" if int(seen_n.intro) > 0 else "沒有",
+			str(cos_look(1)), str(title_on(1).get("name", "")), seen_n.flip, seen_n.quest])
 	if not G.is_empty():
 		print("NET RESULT mode=%s over=%s turn=%d my_hp=%d opp_hp=%d steps=%d stake=%d coins=%d" % [
 			net_mode, G.over, G.turn, P(0).hero.hp, P(1).hero.hp, steps, int(G.get("stake", 0)), prof.coins])

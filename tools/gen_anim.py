@@ -1334,6 +1334,47 @@ def build():
       fx("sparkle", pts=[(5, 8, 4), (27, 20, 14), (16, 4, 24)]))
     a(F + "gamble", detach([4, 5, 6, 7]), move([4, 5], TOSS), move([6, 7], TOSS, phase=4), fx("glint", rect=(2, 18, 30, 30), at=10, span=6), fx("sparkle", pts=[(5, 6, 4), (27, 6, 18)], small=True))
 
+    # ---- 夜市暗巷（三選一、暗招、任務）
+    A = "c_al_"
+    BOUNCE = rep((0, 0), 4) + [(0, -1), (0, -2), (0, -2), (0, -1)]
+    a(A + "sampler", breathe(22, still=[(9, 17)]), blink(), move([10, 11], UP8), move([12, 13], UP8, phase=2), move([14, 15], UP8, phase=4), move([16, 17], UP8, phase=6),
+      fx("sparkle", pts=[(28, 8, 6), (4, 6, 20)], small=True))
+    a(A + "touter", breathe(26, ops=[2, 3, 4, 5, 6, 7, 8, 9], lag=[5, 6]), blink(), wag([0, 1], (25, 24), deg=12, period=8), move([10, 11, 12], rep((0, 0), 2) + rep((1, 0), 2)),
+      fx("note", x=4, y=12, period=16, life=10))
+    a(A + "menu", pulse([3], 15.5, 11, rep((1, 1), 4) + rep((1.12, 1.12), 4)), show([5], ev(lambda f: f % 16 < 12)), show([7], ev(lambda f: (f + 5) % 16 < 12)),
+      fx("glint", rect=(5, 3, 26, 29), at=6, span=8), fx("sparkle", pts=[(26, 5, 4), (5, 26, 20)], small=True))
+    a(A + "spy", breathe(24, still=[0, 12, 13, 14]), wag([14], (23, 27), deg=8, period=4), fx("glint", rect=(10, 11, 21, 15), at=10, span=5))
+    a(A + "tarot", breathe(26, still=[9, 10, 11, 12, 13]), sway([8], 15, k=0.14), pulse([12], 18, 26, rep((1, 1), 4) + rep((1.3, 1.3), 4)),
+      fx("sparkle", pts=[(9, 22, 2), (24, 21, 12), (16, 19, 22)]))
+    a(A + "combo", move([5, 11], UP8), move([6], UP8, phase=4), move([7], UP8, phase=2), move([8], UP8, phase=6), move([9], UP8, phase=1), move([10], UP8, phase=5), blink(),
+      fx("steam", x=16, y=7, n=2, gap=9, rise=6))
+    a(A + "market", breathe(22, ops=[3, 4, 5, 6, 7, 8]), show([7], ev(lambda f: f % 32 not in (21, 22))), wag([9], (11, 20), deg=10, period=16), wag([11], (21, 20), deg=-10, period=16),
+      fx("sparkle", pts=[(9, 21, 2), (22, 21, 10), (11, 27, 18), (21, 28, 26)], small=True))
+    a(A + "gourmet", breathe(22, lag=[5, 6], wide=True), blink(), wag([10, 11, 13], (3, 27), deg=10, period=8), wag([12, 14], (29, 27), deg=-10, period=8), show([9], ev(lambda f: f % 8 < 5)))
+    a(A + "peel", move([1, 2, 3, 4, 5, 6, 7, 8], [(0, 0), (1, 0), (1, 0), (0, 0), (0, 0), (-1, 0), (-1, 0), (0, 0)]), blink(), show([9], ev(lambda f: f % 8 < 4)),
+      fx("glint", rect=(2, 14, 30, 28), at=12, span=6))
+    a(A + "slap", pulse([0], 15.5, 15.5, rep((1, 1), 2) + rep((1.06, 1.06), 2) + rep((1, 1), 2) + rep((0.94, 0.94), 2)), detach([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+      move([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], rep((0, 0), 12) + [(-1, 0), (1, 0), (-1, 0), (0, 0)]), fx("glint", rect=(5, 6, 26, 27), at=6, span=6))
+    a(A + "tip", sway([0], 9, k=0.12), sway([1], 9, k=-0.12), move([5], UP8), move([7], UP8, phase=4), blink([10]), fx("glint", rect=(4, 12, 28, 30), at=8, span=6),
+      fx("sparkle", pts=[(26, 6, 4), (6, 5, 20)], small=True))
+    a(A + "stray", breathe(27, still=[0, 1]), blink(), wag([0], (25, 27), deg=10, period=8), wag([11], (22, 20), deg=12, period=4), fx("heart", x=26, y=8, period=32, life=14, rise=6))
+    a(A + "recipe", move([2, 3, 8, 9, 10], rep((0, 0), 8) + rep((1, 0), 8)), blink(hide=[9]), wag([13], (24, 27), deg=9, period=4))
+    a(A + "check", breathe(22, ops=[0, 1, 2, 3, 4, 5, 6, 7, 8]), blink(), move([9, 10, 11, 12, 13], [(0, 0), (-1, 0), (-2, -1), (-2, -1), (-2, -1), (-1, 0), (0, 0), (0, 0)]),
+      fx("glint", rect=(16, 15, 27, 26), at=10, span=5))
+    a(A + "third", move([9, 10, 11], [(0, 0), (0, -2), (0, -4), (0, -4), (0, -4), (0, -2), (0, 0), (0, 0)]), fx("sparkle", pts=[(8, 18, 2), (16, 16, 10), (4, 27, 20)]),
+      fx("glint", rect=(2, 6, 30, 28), at=14, span=6))
+    a(A + "ice", move([1, 2, 9], rep((0, 0), 4) + rep((0, 1), 4)), move([5], [(0, -1), (0, 0), (0, 1), (0, 2)] * 2), move([6], [(1, -1), (0, 0), (-1, 1), (-1, 2)] * 2), move([7], [(0, 1), (0, 2), (0, -1), (0, 0)] * 2),
+      show([8], ev(lambda f: f % 4 < 2)), fx("drop", x=24, y=20, period=16, life=9))
+    a(A + "fake", show([0, 2], ev(lambda f: f % 16 not in (9, 11))), pulse([9, 10], 24, 24.5, rep((1, 1), 5) + [(1.15, 1.15), (1.1, 1.1), (1, 1)]), blink())
+    a(A + "amulet", pulse([0], 16, 18, rep((1, 1), 4) + rep((0.9, 0.9), 4)), detach([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]), wag([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], (16, 0), deg=5, period=16), blink(),
+      fx("sparkle", pts=[(4, 10, 4), (28, 14, 14), (5, 26, 24)]))
+    a(A + "q_chicken", flame([3]), detach([4, 5, 6, 7, 8, 9, 10]), move([4, 5, 6, 7, 8, 9, 10], rep((0, 0), 4) + rep((0, -1), 4)), fx("ember", rect=(5, 6, 26, 20), n=5))
+    a(A + "q_boba", move([4, 5, 6], UP8), move([7, 8, 9], UP8, phase=3), move([10, 11, 12, 13, 14], UP8, phase=5), blink(), fx("sparkle", pts=[(26, 9, 8)], small=True))
+    a(A + "q_tofu", pulse([7], 14, 10, rep((1, 1), 4) + rep((1.2, 1.2), 4)), blink(), fx("steam", x=8, y=15, n=2, gap=14, rise=8))
+    a(A + "q_ice", wag([5, 6], (20, 20), deg=45, period=32), fx("glint", rect=(5, 8, 26, 20), at=6, span=8), fx("snow", rect=(4, 8, 27, 30), n=5))
+    a(A + "q_goldfish", move([8, 13], BOUNCE), move([9], BOUNCE, phase=3), move([10], BOUNCE, phase=5), move([11], UP8), move([12], UP8, phase=4), fx("drop", x=14, y=28, period=16, life=6))
+    a(A + "q_wok", move([4, 5], rep((0, 0), 4) + rep((0, 0), 4)), move([6, 7], UP8), move([8, 9, 10, 11, 12], rep((0, 0), 3) + rep((0, -1), 5)), blink(), fx("steam", x=10, y=7, n=2, gap=11, rise=6))
+
 
 if __name__ == "__main__":
     main()

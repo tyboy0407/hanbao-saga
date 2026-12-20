@@ -1326,6 +1326,18 @@
 		"doll": {
 			"name": "布偶",
 			"tip": "小布偶、大布偶、絨毛布偶都算布偶，有些卡會強化它們。"
+		},
+		"pick": {
+			"name": "三選一",
+			"tip": "亮出三張卡，挑一張放進手牌。"
+		},
+		"secret": {
+			"name": "暗招",
+			"tip": "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 3 張，同名的只能蓋一張。"
+		},
+		"quest": {
+			"name": "任務",
+			"tip": "一副牌只能帶一張，開場一定在手上。打出後開始累積，完成就拿獎勵。"
 		}
 	},
 	"minion_kw": [
@@ -1527,6 +1539,18 @@
 		},
 		"destroy_enemies": {
 			"args": []
+		},
+		"pick": {
+			"args": [],
+			"from": true
+		},
+		"copy_trig": {
+			"args": [],
+			"trig": true
+		},
+		"negate": {
+			"args": [],
+			"trig": true
 		}
 	},
 	"conds": {
@@ -1707,6 +1731,104 @@
 			"text": "所有手下上場時獲得【鍋蓋】。"
 		}
 	},
+	"picks": {
+		"minion": "手下卡",
+		"spell": "法術卡",
+		"own": "你的攤販專用卡",
+		"foe": "對手的攤販專用卡",
+		"secret": "暗招卡",
+		"cheap": "2 費以下的卡",
+		"big": "6 費以上的卡",
+		"rare": "罕見以上的卡",
+		"deck": "你牌庫裡的卡"
+	},
+	"secrets": {
+		"atk_hero": {
+			"label": "對手攻擊你的英雄時",
+			"minion": true,
+			"stop": true
+		},
+		"atk_minion": {
+			"label": "對手攻擊你的手下時",
+			"minion": true,
+			"stop": true
+		},
+		"foe_minion": {
+			"label": "對手打出手下時",
+			"minion": true,
+			"card": true
+		},
+		"foe_spell": {
+			"label": "對手打出法術時",
+			"card": true,
+			"stop": true
+		},
+		"foe_power": {
+			"label": "對手使用攤販能力時"
+		},
+		"foe_third": {
+			"label": "對手在一回合內打出第 3 張牌時"
+		},
+		"my_death": {
+			"label": "對手的回合，你的手下陣亡時",
+			"card": true
+		},
+		"low_hp": {
+			"label": "你的英雄要倒下時，留下 1 點生命並"
+		}
+	},
+	"quests": {
+		"spell": {
+			"label": "打出法術",
+			"text": "打出 {n} 張法術",
+			"unit": "張"
+		},
+		"minion": {
+			"label": "打出手下",
+			"text": "打出 {n} 個手下",
+			"unit": "個"
+		},
+		"summon": {
+			"label": "手下上場（打出或召喚都算）",
+			"text": "讓 {n} 個手下上場",
+			"unit": "個"
+		},
+		"attack": {
+			"label": "用手下攻擊",
+			"text": "用手下攻擊 {n} 次",
+			"unit": "次"
+		},
+		"face": {
+			"label": "對敵方英雄造成傷害",
+			"text": "對敵方英雄造成 {n} 點傷害",
+			"unit": "點"
+		},
+		"heal": {
+			"label": "回復生命",
+			"text": "回復 {n} 點生命",
+			"unit": "點"
+		},
+		"freeze": {
+			"label": "凍結敵人",
+			"text": "凍結 {n} 個敵人",
+			"unit": "個"
+		},
+		"steal": {
+			"label": "從對手那裡拿到牌（偷或複製）",
+			"text": "從對手那裡拿到 {n} 張牌",
+			"unit": "張"
+		},
+		"dice": {
+			"label": "擲骰子",
+			"text": "擲 {n} 次骰子",
+			"unit": "次"
+		},
+		"secret": {
+			"label": "設下暗招",
+			"text": "設下 {n} 個暗招",
+			"unit": "個"
+		}
+	},
 	"series": [
 		{
 			"id": "base",
@@ -1748,6 +1870,10 @@
 		{
 			"id": "game",
 			"name": "遊戲攤"
+		},
+		{
+			"id": "alley",
+			"name": "暗巷"
 		}
 	],
 	"pack_cost": 500,

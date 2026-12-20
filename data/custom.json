@@ -29,6 +29,14 @@
 			"color": "e8458b",
 			"base_commons": true,
 			"cover": "game"
+		},
+		{
+			"id": "s_alley",
+			"name": "夜市暗巷",
+			"desc": "巷子裡的隱藏版：三選一的菜單、蓋著的暗招，還有六位攤販的任務",
+			"color": "5b3a94",
+			"base_commons": true,
+			"cover": "alley"
 		}
 	],
 	"cards": [
@@ -2453,6 +2461,554 @@
 				"k": "gamble",
 				"n": 2
 			}
+		},
+		{
+			"id": "c_al_sampler",
+			"series": "s_alley",
+			"name": "試吃小妹",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】【三選一】2 費以下的卡。",
+			"auto_text": false,
+			"art_desc": "端著一盤插牙籤試吃品的小妹",
+			"atk": 1,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "cheap"
+				}
+			]
+		},
+		{
+			"id": "c_al_touter",
+			"series": "s_alley",
+			"name": "拉客大叔",
+			"type": "minion",
+			"cost": 3,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】【三選一】手下卡。",
+			"auto_text": false,
+			"art_desc": "拿著大聲公招手的大叔",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "minion"
+				}
+			]
+		},
+		{
+			"id": "c_al_menu",
+			"series": "s_alley",
+			"name": "隱藏版菜單",
+			"type": "spell",
+			"cost": 1,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【三選一】你的攤販專用卡。",
+			"auto_text": false,
+			"art_desc": "寫著問號的神祕菜單",
+			"play": [
+				{
+					"op": "pick",
+					"from": "own"
+				}
+			]
+		},
+		{
+			"id": "c_al_spy",
+			"series": "s_alley",
+			"name": "同行探子",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】【三選一】對手的攤販專用卡。",
+			"auto_text": false,
+			"art_desc": "戴墨鏡豎起領子、拿筆記本的同行",
+			"atk": 3,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "foe"
+				}
+			]
+		},
+		{
+			"id": "c_al_tarot",
+			"series": "s_alley",
+			"name": "巷口算命仙",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】【三選一】你牌庫裡的卡。",
+			"auto_text": false,
+			"art_desc": "戴圓墨鏡、面前擺著水晶球的算命師",
+			"atk": 3,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "deck"
+				}
+			]
+		},
+		{
+			"id": "c_al_combo",
+			"series": "s_alley",
+			"name": "綜合拼盤",
+			"type": "spell",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【三選一】手下卡。\n【三選一】法術卡。",
+			"auto_text": false,
+			"art_desc": "分三格的拼盤",
+			"play": [
+				{
+					"op": "pick",
+					"from": "minion"
+				},
+				{
+					"op": "pick",
+					"from": "spell"
+				}
+			]
+		},
+		{
+			"id": "c_al_market",
+			"series": "s_alley",
+			"name": "黑市販子",
+			"type": "minion",
+			"cost": 5,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【登場】【三選一】罕見以上的卡。",
+			"auto_text": false,
+			"art_desc": "打開風衣、裡面掛滿寶貝的黑市販子",
+			"atk": 4,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "rare"
+				}
+			]
+		},
+		{
+			"id": "c_al_gourmet",
+			"series": "s_alley",
+			"name": "挑嘴美食家",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】【三選一】6 費以上的卡，獲得 4 枚銅板。",
+			"auto_text": false,
+			"art_desc": "圍著餐巾、拿刀叉的大胖美食家",
+			"atk": 5,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "big"
+				},
+				{
+					"op": "gain_coin",
+					"n": 4
+				}
+			]
+		},
+		{
+			"id": "c_al_peel",
+			"series": "s_alley",
+			"name": "香蕉皮",
+			"type": "secret",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對手攻擊你的手下時，【凍結】那個手下（攻擊取消）。",
+			"auto_text": false,
+			"art_desc": "地上一片香蕉皮",
+			"secret": {
+				"k": "atk_minion"
+			},
+			"play": [
+				{
+					"op": "freeze_target"
+				}
+			]
+		},
+		{
+			"id": "c_al_slap",
+			"series": "s_alley",
+			"name": "鍋蓋反擊",
+			"type": "secret",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對手攻擊你的英雄時，對那個手下造成 4 點傷害。",
+			"auto_text": false,
+			"art_desc": "彈開攻擊的鍋蓋",
+			"secret": {
+				"k": "atk_hero"
+			},
+			"play": [
+				{
+					"op": "damage_target",
+					"n": 4
+				}
+			]
+		},
+		{
+			"id": "c_al_tip",
+			"series": "s_alley",
+			"name": "小費罐",
+			"type": "secret",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對手使用攤販能力時，抽 2 張牌。",
+			"auto_text": false,
+			"art_desc": "塞滿鈔票零錢的玻璃罐",
+			"secret": {
+				"k": "foe_power"
+			},
+			"play": [
+				{
+					"op": "draw",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_al_stray",
+			"series": "s_alley",
+			"name": "浪貓報恩",
+			"type": "secret",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對手的回合，你的手下陣亡時，複製那張牌，再召喚一隻 1/1 的夜市野貓。",
+			"auto_text": false,
+			"art_desc": "叼著魚來報恩的浪貓",
+			"secret": {
+				"k": "my_death"
+			},
+			"play": [
+				{
+					"op": "copy_trig"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "cat"
+				}
+			]
+		},
+		{
+			"id": "c_al_recipe",
+			"series": "s_alley",
+			"name": "偷學手藝",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手打出手下時，複製那張牌，放進你的手牌。",
+			"auto_text": false,
+			"art_desc": "躲在門後抄筆記",
+			"secret": {
+				"k": "foe_minion"
+			},
+			"play": [
+				{
+					"op": "copy_trig"
+				}
+			]
+		},
+		{
+			"id": "c_al_check",
+			"series": "s_alley",
+			"name": "衛生抽查",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手打出手下時，把那個手下的攻擊力變成 1，抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "拿放大鏡和板夾的稽查員",
+			"secret": {
+				"k": "foe_minion"
+			},
+			"play": [
+				{
+					"op": "set_atk_target",
+					"n": 1
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_al_third",
+			"series": "s_alley",
+			"name": "滿三送一",
+			"type": "secret",
+			"cost": 1,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手在一回合內打出第 3 張牌時，召喚一個 3/3 的大布偶，抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "集點卡蓋滿三個章",
+			"secret": {
+				"k": "foe_third"
+			},
+			"play": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "big_doll"
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_al_ice",
+			"series": "s_alley",
+			"name": "一桶冰水",
+			"type": "secret",
+			"cost": 2,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "對手攻擊你的英雄時，【凍結】所有敵人（攻擊取消）。",
+			"auto_text": false,
+			"art_desc": "從二樓潑下來的一桶冰水",
+			"secret": {
+				"k": "atk_hero"
+			},
+			"play": [
+				{
+					"op": "freeze_enemies"
+				}
+			]
+		},
+		{
+			"id": "c_al_fake",
+			"series": "s_alley",
+			"name": "假鈔識破",
+			"type": "secret",
+			"cost": 2,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "對手打出法術時，讓那張法術失效。",
+			"auto_text": false,
+			"art_desc": "驗鈔燈照出假鈔",
+			"secret": {
+				"k": "foe_spell"
+			},
+			"play": [
+				{
+					"op": "negate"
+				}
+			]
+		},
+		{
+			"id": "c_al_amulet",
+			"series": "s_alley",
+			"name": "平安符",
+			"type": "secret",
+			"cost": 2,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "你的英雄要倒下時，留下 1 點生命並回復 10 點生命。",
+			"auto_text": false,
+			"art_desc": "紅色的平安符發著光",
+			"secret": {
+				"k": "low_hp"
+			},
+			"play": [
+				{
+					"op": "heal_hero",
+					"n": 10
+				}
+			]
+		},
+		{
+			"id": "c_al_q_chicken",
+			"series": "s_alley",
+			"name": "終極辣度挑戰",
+			"type": "quest",
+			"cost": 1,
+			"rar": 3,
+			"cls": "chicken",
+			"text": "打出 4 張法術。\n獎勵：對所有敵人造成 6 點傷害。",
+			"auto_text": false,
+			"art_desc": "寫著挑戰書的大辣椒",
+			"quest": {
+				"k": "spell",
+				"n": 4
+			},
+			"play": [
+				{
+					"op": "damage_all_enemies",
+					"n": 6
+				}
+			]
+		},
+		{
+			"id": "c_al_q_boba",
+			"series": "s_alley",
+			"name": "百杯大訂單",
+			"type": "quest",
+			"cost": 1,
+			"rar": 3,
+			"cls": "boba",
+			"text": "讓 12 個手下上場。\n獎勵：你的所有手下 +2/+2。",
+			"auto_text": false,
+			"art_desc": "一長串訂單和滿滿的珍奶",
+			"quest": {
+				"k": "summon",
+				"n": 12
+			},
+			"play": [
+				{
+					"op": "buff_all",
+					"a": 2,
+					"h": 2
+				}
+			]
+		},
+		{
+			"id": "c_al_q_tofu",
+			"series": "s_alley",
+			"name": "巷口送暖",
+			"type": "quest",
+			"cost": 1,
+			"rar": 3,
+			"cls": "tofu",
+			"text": "回復 15 點生命。\n獎勵：對所有敵方手下造成 5 點傷害，你的英雄回復 8 點生命。",
+			"auto_text": false,
+			"art_desc": "阿嬤推著冒煙的豆花車",
+			"quest": {
+				"k": "heal",
+				"n": 15
+			},
+			"play": [
+				{
+					"op": "damage_enemy_minions",
+					"n": 5
+				},
+				{
+					"op": "heal_hero",
+					"n": 8
+				}
+			]
+		},
+		{
+			"id": "c_al_q_ice",
+			"series": "s_alley",
+			"name": "百年大冰庫",
+			"type": "quest",
+			"cost": 1,
+			"rar": 3,
+			"cls": "ice",
+			"text": "凍結 14 個敵人。\n獎勵：對所有敵人造成 3 點傷害，抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "結滿冰柱的老冰庫大門",
+			"quest": {
+				"k": "freeze",
+				"n": 14
+			},
+			"play": [
+				{
+					"op": "damage_all_enemies",
+					"n": 3
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_al_q_goldfish",
+			"series": "s_alley",
+			"name": "整池撈光",
+			"type": "quest",
+			"cost": 1,
+			"rar": 3,
+			"cls": "goldfish",
+			"text": "從對手那裡拿到 5 張牌。\n獎勵：偷走對手 2 個隨機手下。",
+			"auto_text": false,
+			"art_desc": "一張大網把整池金魚撈起來",
+			"quest": {
+				"k": "steal",
+				"n": 5
+			},
+			"play": [
+				{
+					"op": "steal_minion",
+					"n": 20
+				},
+				{
+					"op": "steal_minion",
+					"n": 20
+				}
+			]
+		},
+		{
+			"id": "c_al_q_wok",
+			"series": "s_alley",
+			"name": "十桌辦桌",
+			"type": "quest",
+			"cost": 1,
+			"rar": 3,
+			"cls": "wok",
+			"text": "用手下攻擊 8 次。\n獎勵：你的所有手下 +2/+1、獲得【鍋蓋】，抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "疊成山的辦桌菜",
+			"quest": {
+				"k": "attack",
+				"n": 8
+			},
+			"play": [
+				{
+					"op": "buff_all",
+					"a": 2,
+					"h": 1
+				},
+				{
+					"op": "give_shield_all"
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
 		}
 	]
 }

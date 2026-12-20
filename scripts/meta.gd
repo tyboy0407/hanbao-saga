@@ -244,6 +244,206 @@ const STAR_XP := 500      # 滿級之後，每累積這麼多經驗升一顆星
 const STAR_COINS := 100   # 每顆星的獎勵
 const STAR_CRUMBS := 20
 
+# ---- 每月夜市季：每個月一個主題，打完一場就有積分，每 SEASON_STEP 分升一級，獎勵自動入帳（全部免費）。
+#      過了那個月，沒拿到的限定外觀和稱號可以到「屑屑兌換所」用屑屑換。月份換了積分就重算。
+const SEASON_FIRST := 2026 * 12 + 11   # 第一季：2026 年 12 月（年 × 12 ＋ 月 － 1）
+const SEASON_STEP := 100
+const SEASON_MAX := 10
+const SEASON_PTS := {win = 30, draw = 20, lose = 15, level = 5, online = 10, quest = 20}   # level：難度每高一級；quest：每日任務領獎
+const SEASON_HERO := 1.5               # 用本月主打的攤販，積分多五成
+const SEASON_REWARDS := [   # 第 1～10 級。look：那一季限定的外觀；title：那一季限定的稱號
+	{coins = 100}, {crumbs = 20}, {look = "table"}, {coins = 150}, {title = true},
+	{crumbs = 30}, {coins = 200}, {look = "back"}, {coins = 300}, {look = "frame"},
+]
+const SEASON_OVER := {coins = 50}      # 滿級之後，每多 SEASON_STEP 分
+const SEASON_AGAIN := {crumbs = 40}    # 去年已經拿過同一季的外觀：改給屑屑
+const SEASON_PRICE := {table = 200, title = 150, back = 250, frame = 400}   # 過季之後用屑屑換的價錢
+## 一月到十二月。hero 是本月主打的攤販；back、table 的格式跟 LOOKS 一樣；frame 的 a／b／gem 是外框、亮邊、角落寶石的顏色；
+## show 是稱號的開場演出（move 見 fx.gd 的 Parade）。
+const SEASONS := [
+	{name = "年貨大街", text = "整條街都是糖果、春聯和喊破喉嚨的老闆。", col = "c62828", hero = "goldfish", title = "年貨掃街王", say = "讓一讓！這條街我包了！",
+		back = {name = "大吉大利", a = "b3261e", b = "ffd23f", img = "sn_01"}, table = {name = "滿地紅包", pat = "dots", a = "6e1418", b = "ffb84a", img = "sn_01"},
+		frame = {name = "春聯紅框", a = "c62828", b = "ffd9a0", gem = "ffd23f"}, show = {move = "rain", img = "coin", cols = ["ffd23f", "ff6b4a", "fff2b0"]}},
+	{name = "元宵燈會", text = "提著燈籠逛夜市，猜對燈謎多送一顆湯圓。", col = "e0702a", hero = "tofu", title = "提燈小隊長", say = "燈籠舉高，跟緊我！",
+		back = {name = "花燈高掛", a = "7a2a1a", b = "ffb84a", img = "sn_02"}, table = {name = "燈籠長街", pat = "wave", a = "3a1a2a", b = "ff8a4a", img = "sn_02"},
+		frame = {name = "竹編燈籠框", a = "e0702a", b = "ffe0a0", gem = "ff5a3a"}, show = {move = "rise", img = "sn_02", cols = ["ffb84a", "ff7a3a", "ffe9a8"]}},
+	{name = "春天花市", text = "買蔥送花、買花送笑容，夜市飄著花香。", col = "e87aa8", hero = "boba", title = "花市小霸王", say = "花開了，生意也開了！",
+		back = {name = "花開滿盆", a = "f7c8d8", b = "c8406a", img = "sn_03"}, table = {name = "落花小徑", pat = "dots", a = "4a6a3a", b = "ffb3d1", img = "sn_03"},
+		frame = {name = "花圈框", a = "e87aa8", b = "ffe6f0", gem = "7ad06a"}, show = {move = "rain", img = "sn_03", cols = ["ffb3d1", "ff7ab8", "ffffff"]}},
+	{name = "童玩節", text = "彈珠台、風車、捏麵人，大人比小孩還認真。", col = "2f9fd0", hero = "goldfish", title = "永遠的囝仔王", say = "玩輸的人要請客喔！",
+		back = {name = "彩色風車", a = "bfe6f7", b = "e0503a", img = "sn_04"}, table = {name = "跳格子", pat = "tile", a = "1f5a7a", b = "ffd23f", img = "sn_04"},
+		frame = {name = "積木框", a = "2f9fd0", b = "ffe14d", gem = "ff5a6a"}, show = {move = "swirl", img = "sn_04", cols = ["ffd23f", "5ae0ff", "ff6b8a"]}},
+	{name = "媽媽的灶腳", text = "今天媽媽不煮飯，全家來夜市吃到飽。", col = "d8507a", hero = "tofu", title = "灶腳總司令", say = "吃飽了沒？沒有就坐下！",
+		back = {name = "康乃馨卡片", a = "ffe6ec", b = "d8406a", img = "sn_05"}, table = {name = "碎花圍裙", pat = "check", a = "8a2f4e", b = "f0a0b8", img = "sn_05"},
+		frame = {name = "蕾絲框", a = "f0a0b8", b = "fff5f8", gem = "d8406a"}, show = {move = "rise", img = "sn_05", cols = ["ff8ab0", "ffd0e0", "ffffff"]}},
+	{name = "端午粽香", text = "南部粽、北部粽，今天不吵架，通通來一顆。", col = "3f8f4a", hero = "wok", title = "包粽狀元", say = "這顆包得紮實，請慢用！",
+		back = {name = "粽葉包好", a = "2f6a3a", b = "e8d08a", img = "sn_06"}, table = {name = "龍舟水花", pat = "wave", a = "1a4a4a", b = "6ad0a0", img = "sn_06"},
+		frame = {name = "竹葉框", a = "3f8f4a", b = "d8f0a0", gem = "e8c04a"}, show = {move = "dash", img = "sn_06", cols = ["7ad06a", "e8d08a", "bff0c8"]}},
+	{name = "盛夏冰品祭", text = "熱到柏油路會黏腳，每一攤都在賣冰。", col = "2fb0c8", hero = "ice", title = "消暑大隊長", say = "熱？站我後面就不熱了。",
+		back = {name = "西瓜切片", a = "2f8f4a", b = "ff6b6b", img = "sn_07"}, table = {name = "沙灘條紋", pat = "stripe", a = "1a6a8a", b = "9fe8f0", img = "sn_07"},
+		frame = {name = "西瓜皮框", a = "2f9f4a", b = "c8ffb0", gem = "ff5a6a"}, show = {move = "burst", img = "sn_07", cols = ["5ae0ff", "c8f4ff", "ff6b6b"]}},
+	{name = "普渡大拜拜", text = "供桌排滿整條街，好兄弟今天也來逛夜市。", col = "4a5ac8", hero = "goldfish", title = "好兄弟的好兄弟", say = "後面那位…也是客人，請坐。",
+		back = {name = "水燈順流", a = "1c2a5a", b = "ffd98a", img = "sn_08"}, table = {name = "夜河水燈", pat = "wave", a = "141c3c", b = "7a9aff", img = "sn_08"},
+		frame = {name = "水燈框", a = "4a5ac8", b = "c8d8ff", gem = "ffd98a"}, show = {move = "rise", img = "sn_08", cols = ["7a9aff", "ffd98a", "c8d8ff"]}},
+	{name = "中秋烤肉", text = "月亮圓圓，烤肉香香，整條街都是炭火味。", col = "e0a02a", hero = "chicken", title = "烤肉值星官", say = "肉還沒熟，誰都不准夾！",
+		back = {name = "柚子與月亮", a = "1f2a4a", b = "ffe08a", img = "sn_09"}, table = {name = "烤肉網", pat = "mesh", a = "2e2224", b = "ff9a3a", img = "sn_09"},
+		frame = {name = "滿月框", a = "e0a02a", b = "fff6c8", gem = "8ad06a"}, show = {move = "rise", img = "", cols = ["ff8a3a", "ffd23f", "ff5a2a"]}},
+	{name = "廟會遶境", text = "鑼鼓一響，神轎來了，夜市自動讓出一條路。", col = "b8860b", hero = "chicken", title = "遶境開路先鋒", say = "鑼鼓陣，跟我走！",
+		back = {name = "獅頭開道", a = "8f1f2a", b = "ffc83d", img = "sn_10"}, table = {name = "金磚廟埕", pat = "brick", a = "5a2a1a", b = "e0a84a", img = "sn_10"},
+		frame = {name = "廟頂金框", a = "d89a1a", b = "fff0a8", gem = "e0335e"}, show = {move = "dash", img = "sn_10", cols = ["ffc83d", "ff5a4a", "fff0a8"]}},
+	{name = "進補藥燉", text = "天氣一涼，藥燉排骨的大鍋就咕嚕咕嚕響。", col = "8a5a3a", hero = "wok", title = "藥燉老師傅", say = "先喝湯，再說話。",
+		back = {name = "陶甕封口", a = "6a3a22", b = "f0c88a", img = "sn_11"}, table = {name = "藥材抽屜", pat = "tile", a = "4a2c1e", b = "c8925a", img = "sn_11"},
+		frame = {name = "老木頭框", a = "8a5a3a", b = "f0d0a0", gem = "c83a2a"}, show = {move = "swirl", img = "sn_11", cols = ["f0c88a", "ffffff", "ff9a5a"]}},
+	{name = "跨年倒數", text = "五、四、三、二、一！煙火把整條夜市照亮。", col = "5a4ad0", hero = "boba", title = "跨年倒數王", say = "五、四、三、二、一，開打！",
+		back = {name = "午夜煙火", a = "1a1440", b = "ffd23f", img = "sn_12"}, table = {name = "煙火夜空", pat = "dots", a = "120e30", b = "b08aff", img = "sn_12"},
+		frame = {name = "星光框", a = "7a5af0", b = "e8dcff", gem = "ffe14d"}, show = {move = "burst", img = "", cols = ["ffd23f", "ff7ab8", "7bd0ff"]}},
+]
+
+## 現在是哪一季：「2026-12」。day 是「2026-12-20」這種日期。
+static func season_id(day: String = "") -> String:
+	return (today() if day == "" else day).substr(0, 7)
+
+
+static func season_month(sid: String) -> int:
+	return clampi(int(sid.get_slice("-", 1)), 1, 12)
+
+
+static func season(m: int) -> Dictionary:
+	return SEASONS[clampi(m, 1, 12) - 1]
+
+
+## 已經過季、可以用屑屑換的月份（從第一季開始算，這個月的不算）。
+static func seasons_past(sid: String) -> Array:
+	var now := int(sid.get_slice("-", 0)) * 12 + season_month(sid) - 1
+	var out: Array = []
+	for k in range(SEASON_FIRST, now):
+		var m := k % 12 + 1
+		if not out.has(m) and m != season_month(sid):
+			out.append(m)
+	return out
+
+
+## 這個月還剩幾天（含今天）。
+static func season_left(day: String = "") -> int:
+	var d := Time.get_datetime_dict_from_datetime_string(today() if day == "" else day, false)
+	var ny: int = int(d.year) + (1 if int(d.month) == 12 else 0)
+	var nm: int = int(d.month) % 12 + 1
+	var t0 := Time.get_unix_time_from_datetime_string("%04d-%02d-%02d" % [d.year, d.month, d.day])
+	return int((Time.get_unix_time_from_datetime_string("%04d-%02d-01" % [ny, nm]) - t0) / 86400)
+
+
+# ---- 外觀的編號：0 沒有、1～3 熟練度、100＋月份 夜市季、MASTER_N 全收藏的框、1000 以上 集滿某個系列的卡背
+const MASTER_N := 200
+const MASTER_FRAME := {name = "圖鑑大師框", a = "e0335e", b = "ffe9a8", gem = "5ae0ff"}
+
+static func col_n(sid: String) -> int:
+	return 1000 + int(sid.hash() % 1000000)
+
+
+## 系列的短名字：「夜市擴充包-經典攤位」→「經典攤位」。
+static func col_name(s: Dictionary) -> String:
+	var n := str(s.name)
+	return n.get_slice("-", n.get_slice_count("-") - 1).strip_edges()
+
+
+## 100 以上的外觀長什麼樣子；沒有這一款就回傳空的。
+static func look_extra(kind: String, n: int) -> Dictionary:
+	if n > 100 and n <= 112 and kind in ["frame", "back", "table"]:
+		return SEASONS[n - 101][kind]
+	if n == MASTER_N and kind == "frame":
+		return MASTER_FRAME
+	if n >= 1000 and kind == "back":
+		for s in DB.SERIES:
+			if col_n(str(s.id)) == n:
+				var c := Color(str(s.color))
+				var star: Array = DB.pool("", str(s.id)).filter(func(id: String) -> bool: return not DB.CARDS[id].has("cls") or DB.CARDS[id].cls == "neutral")
+				star.sort_custom(func(a: String, b: String) -> bool: return DB.rar_of(a) > DB.rar_of(b) or (DB.rar_of(a) == DB.rar_of(b) and a < b))
+				return {name = col_name(s) + "卡背", a = c.lerp(Color("1a1030"), 0.45).to_html(false), b = c.lerp(Color("ffe08a"), 0.6).to_html(false), img = star[0] if not star.is_empty() else "coin"}
+	return {}
+
+
+static func look_data(hid: String, kind: String, n: int) -> Dictionary:
+	if n > 100:
+		return look_extra(kind, n)
+	if n <= 0 or kind == "frame" or not LOOKS.has(hid):
+		return {}
+	return LOOKS[hid][kind][mini(n, LOOKS[hid][kind].size()) - 1]
+
+
+# ---- 收藏家：把一個系列的卡收集齊全，拿那個系列限定的卡背和稱號；每個系列都集滿再多一個頭像框
+const COL_HALF := {crumbs = 30}                  # 收集到一半
+const COL_FULL := {coins = 500, crumbs = 50}     # 收集齊全（另外加卡背和稱號）
+const COL_MASTER := {coins = 2000, crumbs = 200} # 全部系列（另外加頭像框和稱號）
+
+# ---- 稱號：自己挑一個掛在名字下面，對手看得到。stat／goal 對應 main.gd 的 stat_value()；hero：那位攤販熟練度滿級；extra：要另外拿到的。
+#      有 show 的是特殊稱號：開打前會有一段自己的開場演出。
+const TITLES := [
+	{id = "new", name = "夜市新鮮人", how = "打完第一場對戰", stat = "games", goal = 1},
+	{id = "win10", name = "生意興隆", how = "累積贏得 10 場對戰", stat = "wins", goal = 10},
+	{id = "win50", name = "排隊名攤", how = "累積贏得 50 場對戰", stat = "wins", goal = 50},
+	{id = "win100", name = "夜市傳奇", how = "累積贏得 100 場對戰", stat = "wins", goal = 100, say = "這條夜市，我說了算。",
+		show = {move = "burst", img = "", cols = ["ffd23f", "fff2b0", "ff8a3a"]}},
+	{id = "login7", name = "天天報到", how = "累積簽到 7 天", stat = "logins", goal = 7},
+	{id = "online", name = "以牌會友", how = "打完一場連線對戰", stat = "online_games", goal = 1},
+	{id = "streak5", name = "勢如破竹", how = "電腦對戰連勝 5 場", stat = "best_streak", goal = 5},
+	{id = "heroes", name = "六攤通吃", how = "每一位攤販都贏過一場", stat = "heroes_won", goal = 6},
+	{id = "boss", name = "斯波剋星", how = "打贏「引趴斯波」的電腦", stat = "boss_wins", goal = 1, say = "不公平？我也贏過。",
+		show = {move = "dash", img = "champion", cols = ["ff5a5a", "ffd23f", "ffffff"]}},
+	{id = "tales", name = "夜市說書人", how = "六篇攤販踢館故事全部打完", stat = "tales", goal = 6, say = "話說那一夜，燈火通明…",
+		show = {move = "swirl", img = "c_al_recipe", cols = ["ffe9a8", "c9a7ff", "ffffff"]}},
+	{id = "tour", name = "巡迴霸主", how = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, say = "八攤都吃遍了，換你這攤。",
+		show = {move = "dash", img = "coin", cols = ["ffd23f", "ff7ab8", "7bd0ff"]}},
+	{id = "quest10", name = "使命必達", how = "在對戰中完成 10 次任務卡", stat = "quest_cards", goal = 10},
+	{id = "secret30", name = "老謀深算", how = "在對戰中翻開 30 次暗招", stat = "secret_flips", goal = 30, say = "你每一步，都在我的算盤裡。",
+		show = {move = "swirl", img = "abacus", cols = ["b06bff", "5ae0ff", "ffd23f"]}},
+	{id = "spice1", name = "黑白切常客", how = "夜市黑白切全破「原味」", stat = "spice", goal = 1},
+	{id = "spice2", name = "小辣達人", how = "夜市黑白切全破「小辣」", stat = "spice", goal = 2},
+	{id = "spice3", name = "中辣老饕", how = "夜市黑白切全破「中辣」", stat = "spice", goal = 3},
+	{id = "spice4", name = "大辣傳說", how = "夜市黑白切全破「大辣」", stat = "spice", goal = 4, say = "不辣，不叫夜市。",
+		show = {move = "rise", img = "chili", cols = ["ff4a2a", "ff9a3a", "ffe14d"]}},
+	{id = "h_chicken", name = "油鍋宗師", hero = "chicken", say = "油溫到了，客官小心。", show = {move = "rise", img = "cutlet", cols = ["ffb03a", "ff6a2a", "ffe08a"]}},
+	{id = "h_boba", name = "珍珠女皇", hero = "boba", say = "珍珠聽令，全軍出動！", show = {move = "rain", img = "pearl", cols = ["d9a878", "b08aff", "ffffff"]}},
+	{id = "h_tofu", name = "手路菜國寶", hero = "tofu", say = "六十年的手藝，慢慢來。", show = {move = "swirl", img = "douhua", cols = ["ffd0e0", "fff5e0", "9be38a"]}},
+	{id = "h_ice", name = "萬年寒冰", hero = "ice", say = "氣溫驟降，請穿外套。", show = {move = "rain", img = "snowball", cols = ["c8f4ff", "7bd0ff", "ffffff"]}},
+	{id = "h_goldfish", name = "紙網仙人", hero = "goldfish", say = "一張紙網，撈遍天下。", show = {move = "dash", img = "koi", cols = ["ff9a4a", "5ad0d0", "ffffff"]}},
+	{id = "h_wok", name = "火爆總鋪師", hero = "wok", say = "開大火！上菜！", show = {move = "burst", img = "highfire", cols = ["ff5a2a", "ffb03a", "ffe14d"]}},
+	{id = "master", name = "行走的圖鑑", how = "把每一個系列都收集齊全", extra = true, say = "你的每一張牌，我都有兩張。",
+		show = {move = "swirl", img = "c_al_menu", cols = ["ff7ab8", "5ae0ff", "ffe14d"]}},
+]
+## 電腦用的稱號（玩家不能選）。
+const AI_TITLES := {
+	ai_hard = {id = "ai_hard", name = "踢館老手"},
+	ai_boss = {id = "ai_boss", name = "引趴斯波本尊", say = "公平？夜市沒有這一味。", show = {move = "burst", img = "bomb", cols = ["ff3b5a", "b06bff", "ffd23f"]}},
+}
+
+## 稱號的資料：固定的、夜市季的（s01～s12）、收藏家的（c_系列代號）。沒有這個稱號就回傳空的。
+static func title(id: String) -> Dictionary:
+	for t in TITLES:
+		if t.id == id:
+			return t
+	if id.length() == 3 and id[0] == "s" and id.substr(1).is_valid_int():
+		var m := int(id.substr(1))
+		if m >= 1 and m <= 12:
+			var s: Dictionary = SEASONS[m - 1]
+			return {id = id, name = s.title, how = "%s「%s」夜市季第 5 級" % [MONTHS[m - 1], s.name], extra = true, say = s.say, show = s.show}
+	if id.begins_with("c_"):
+		for s in DB.SERIES:
+			if str(s.id) == id.substr(2):
+				return {id = id, name = col_name(s) + "收藏家", how = "把「%s」的卡收集齊全" % s.name, extra = true}
+	return {}
+
+
+const MONTHS := ["一月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "十一月", "十二月"]
+
+static func title_ids() -> Array:
+	var out: Array = TITLES.map(func(t: Dictionary) -> String: return str(t.id))
+	for s in DB.open_series():
+		out.append("c_" + str(s.id))
+	for m in 12:
+		out.append("s%02d" % (m + 1))
+	return out
+
+
 # ---- 成就：達成後到「夜市紀錄」領獎。stat 對應 main.gd 的 stat_value()
 const ACHS := [
 	{id = "win1", name = "開張大吉", text = "贏得第一場對戰", stat = "wins", goal = 1, coins = 100, crumbs = 10},
@@ -272,6 +472,10 @@ const ACHS := [
 	{id = "tale6", name = "夜市說書人", text = "六篇攤販踢館故事全部打完", stat = "tales", goal = 6, coins = 1000, crumbs = 100},
 	{id = "spice2", name = "敢吃一點辣", text = "夜市黑白切全破「小辣」", stat = "cut_spice", goal = 2, coins = 800, crumbs = 80},
 	{id = "spice4", name = "嘴巴噴火", text = "夜市黑白切全破「大辣」", stat = "cut_spice", goal = 4, coins = 2000, crumbs = 200},
+	{id = "quest1", name = "接單成功", text = "在對戰中完成一張任務卡", stat = "quest_cards", goal = 1, coins = 200, crumbs = 20},
+	{id = "secret10", name = "笑裡藏刀", text = "在對戰中翻開 10 次暗招", stat = "secret_flips", goal = 10, coins = 300, crumbs = 30},
+	{id = "pick20", name = "選擇困難", text = "在對戰中三選一 20 次", stat = "picks", goal = 20, coins = 200, crumbs = 20},
+	{id = "season10", name = "逛好逛滿", text = "任何一個月的夜市季升到 10 級", stat = "season_best", goal = 10, coins = 500, crumbs = 60},
 	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
 ]
 
@@ -369,6 +573,8 @@ static func emotes_at(lv: int) -> Array:
 
 ## 這個獎勵叫什麼名字。
 static func look_name(hid: String, kind: String, n: int) -> String:
+	if n > 100:
+		return str(look_extra(kind, n).get("name", "？"))
 	if kind == "frame":
 		return FRAMES[clampi(n, 0, FRAMES.size() - 1)]
 	return "原本的" + str(LOOK_KINDS[kind]) if n <= 0 else str(LOOKS[hid][kind][n - 1].name)

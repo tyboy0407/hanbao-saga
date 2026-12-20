@@ -284,6 +284,23 @@ def bg_game(s, f):
     stars(s, f, [(24, 33), (40, 33), (32, 31), (22, 51), (42, 51)])
 
 
+def bg_alley(s, f):
+    # 暗巷：兩邊的磚牆夾著一條透光的巷子，霓虹招牌一閃一閃（徽章裡是打開風衣的黑市販子）
+    fill(s, DISC, "#1c1434")
+    fill(s, GA.Pg([(26, 20), (38, 20), (46, 56), (18, 56)]), "#4a2f7e")
+    fill(s, GA.Pg([(29, 20), (35, 20), (39, 56), (25, 56)]), "#7a4fb8")
+    for (x, y) in DISC:
+        if (x < 22 or x > 42) and (y % 5 == 0 or (x + (y // 5) * 3) % 7 == 0):
+            s.shape({(x, y)}, "#2c2050", o=False)
+    on = (f // 4) % 4 != 1
+    fill(s, GA.R(17, 29, 20, 39), "#ff5a9a" if on else "#6a2a4a")
+    fill(s, {(18, 31), (19, 31), (18, 34), (19, 34), (18, 37), (19, 37)}, "W")
+    on2 = (f // 4 + 2) % 4 != 1
+    fill(s, GA.R(44, 27, 47, 34), "#5ae0ff" if on2 else "#2a5a6a")
+    fill(s, {(45, 29), (46, 29), (45, 32), (46, 32)}, "W")
+    stars(s, f, [(31, 23), (34, 25), (29, 28)], "yellow2")
+
+
 THEMES = {
     # 款式: (背景, 徽章裡的角色（動態卡面的圖名）, 角色的左上角, 前景)
     "lantern":  (bg_lantern, None, None, None),
@@ -294,6 +311,7 @@ THEMES = {
     "firework": (bg_firework, "fireworks", (16, 21), None),
     "animals":  (bg_animals, "c_mxlj2z1fat", (16, 23), None),
     "game":     (bg_game, "c_game_hot", (16, 22), None),
+    "alley":    (bg_alley, "c_al_market", (16, 23), None),
 }
 
 
@@ -383,7 +401,7 @@ def write_all(body, covers):
 def write_preview(out_dir, body, covers, z=4):
     from PIL import Image
     os.makedirs(out_dir, exist_ok=True)
-    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0", "game": "e8458b"}
+    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0", "game": "e8458b", "alley": "5b3a94"}
     bgc = (38, 30, 58)
 
     def comp(theme, f):
