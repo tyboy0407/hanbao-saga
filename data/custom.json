@@ -1460,6 +1460,7 @@
 			"hp": 4,
 			"kw": [],
 			"spell_power": 0,
+			"doll": true,
 			"battlecry": [
 				{
 					"op": "roll"
@@ -1824,6 +1825,506 @@
 					"op": "steal_minion",
 					"n": 30,
 					"lo": 6
+				}
+			]
+		},
+		{
+			"id": "c_game_tokens",
+			"series": "s_game_stall",
+			"name": "代幣包",
+			"type": "spell",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "手氣 5：獲得 2 枚銅板。沒中：獲得 1 枚銅板。抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "一個小紅絨布袋，裝滿金色代幣",
+			"play": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "gain_coin",
+					"n": 2,
+					"lo": 5
+				},
+				{
+					"op": "gain_coin",
+					"n": 1,
+					"hi": 4
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_game_basket",
+			"series": "s_game_stall",
+			"name": "投籃機高手",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】手氣 4：對敵方英雄造成 3 點傷害。",
+			"auto_text": false,
+			"art_desc": "綁頭帶、抱著籃球的高手",
+			"atk": 2,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "damage_enemy_hero",
+					"n": 3,
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_loser",
+			"series": "s_game_stall",
+			"name": "槓龜阿伯",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】擲骰子。1～2 點：抽 1 張牌（安慰獎）。",
+			"auto_text": false,
+			"art_desc": "垂頭喪氣、拿著沒中的彩券的阿伯",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "draw",
+					"n": 1,
+					"hi": 2
+				}
+			]
+		},
+		{
+			"id": "c_game_bumper",
+			"series": "s_game_stall",
+			"name": "碰碰車小子",
+			"type": "minion",
+			"cost": 3,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】手氣 4：自己 +1/+1。",
+			"auto_text": false,
+			"art_desc": "開著紅色碰碰車橫衝直撞的小子",
+			"atk": 2,
+			"hp": 2,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "buff_self",
+					"a": 1,
+					"h": 1,
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_dollgift",
+			"series": "s_game_stall",
+			"name": "布偶大放送",
+			"type": "spell",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "召喚 2 個 1/1 的小布偶。手氣 4：再召喚 1 個。",
+			"auto_text": false,
+			"art_desc": "一雙手捧著一堆小熊布偶",
+			"play": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "doll"
+				},
+				{
+					"op": "roll"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "doll",
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_tailor",
+			"series": "s_game_stall",
+			"name": "布偶修補匠",
+			"type": "minion",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】你場上的布偶 +1/+1。",
+			"auto_text": false,
+			"art_desc": "戴圓眼鏡、拿針線縫小熊的修補匠",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "buff_dolls",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_game_rps",
+			"series": "s_game_stall",
+			"name": "猜拳大王",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】雙方各擲一次。你贏或平手：抽 2 張牌。",
+			"auto_text": false,
+			"art_desc": "比出剪刀手勢、得意洋洋的大王",
+			"atk": 3,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "duel"
+				},
+				{
+					"op": "draw",
+					"n": 2,
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_carousel",
+			"series": "s_game_stall",
+			"name": "旋轉木馬",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【打烊】手氣 4：你的其他手下 +1/+1。",
+			"auto_text": false,
+			"art_desc": "一匹白色的旋轉木馬，上面有條紋棚頂",
+			"atk": 2,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "buff_others",
+					"a": 1,
+					"h": 1,
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_water",
+			"series": "s_game_stall",
+			"name": "水球大戰",
+			"type": "spell",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對所有敵方手下造成 1 點傷害。手氣 4：再凍結所有敵人。",
+			"auto_text": false,
+			"art_desc": "飛過來砸破的藍色水球",
+			"play": [
+				{
+					"op": "damage_enemy_minions",
+					"n": 1
+				},
+				{
+					"op": "roll"
+				},
+				{
+					"op": "freeze_enemies",
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_loaded",
+			"series": "s_game_stall",
+			"name": "灌鉛骰子",
+			"type": "spell",
+			"cost": 1,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "你接下來擲的 2 次骰子一定是 6 點。抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "剖開一角、露出灰色鉛塊的骰子",
+			"play": [
+				{
+					"op": "load_dice",
+					"n": 2
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_game_catcher",
+			"series": "s_game_stall",
+			"name": "夾娃娃高手",
+			"type": "minion",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【登場】手氣 4：召喚一個 3/3 的大布偶。",
+			"auto_text": false,
+			"art_desc": "戴反帽、握著搖桿的高手",
+			"atk": 4,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "big_doll",
+					"lo": 4
+				}
+			]
+		},
+		{
+			"id": "c_game_mole",
+			"series": "s_game_stall",
+			"name": "打地鼠",
+			"type": "spell",
+			"cost": 6,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "擲骰子，對所有敵方手下造成等同點數的傷害。",
+			"auto_text": false,
+			"art_desc": "從洞裡探頭的地鼠和一支大槌子",
+			"play": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "damage_enemy_minions",
+					"n": 1,
+					"dice": "n"
+				}
+			]
+		},
+		{
+			"id": "c_game_cheater",
+			"series": "s_game_stall",
+			"name": "出千老手",
+			"type": "minion",
+			"cost": 5,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "對手擲的骰子點數 -1（最少 1 點）。",
+			"auto_text": false,
+			"art_desc": "戴紳士帽、袖子裡掉出骰子的老手",
+			"atk": 5,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 0,
+			"luck_down": 1
+		},
+		{
+			"id": "c_game_arcade",
+			"series": "s_game_stall",
+			"name": "爆機王",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "你每擲一次骰子，對一個隨機敵人造成 2 點傷害。",
+			"auto_text": false,
+			"art_desc": "戴耳機、坐在冒煙的遊戲機後面的王者",
+			"atk": 5,
+			"hp": 7,
+			"kw": [],
+			"spell_power": 0,
+			"on_roll": [
+				{
+					"op": "damage_random_enemy",
+					"n": 2,
+					"times": 1
+				}
+			]
+		},
+		{
+			"id": "c_game_eighteen",
+			"series": "s_game_stall",
+			"name": "十八啦！",
+			"type": "spell",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "擲 3 次骰子，每次對一個隨機敵人造成等同點數的傷害。",
+			"auto_text": false,
+			"art_desc": "大碗公裡三顆六點的骰子和一根香腸",
+			"play": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 1,
+					"dice": "n"
+				},
+				{
+					"op": "roll"
+				},
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 1,
+					"dice": "n"
+				},
+				{
+					"op": "roll"
+				},
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 1,
+					"dice": "n"
+				}
+			]
+		},
+		{
+			"id": "c_game_bear",
+			"series": "s_game_stall",
+			"name": "鎮攤大熊",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【收攤】擲骰子，擲幾點就召喚幾個 1/1 的小布偶。",
+			"auto_text": false,
+			"art_desc": "坐在攤子前、肚子有補丁的巨大棕熊布偶",
+			"atk": 4,
+			"hp": 7,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "doll",
+					"dice": "count"
+				}
+			]
+		},
+		{
+			"id": "c_game_wheel",
+			"series": "s_game_stall",
+			"name": "命運大轉盤",
+			"type": "spell",
+			"cost": 7,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "擲骰子。1～2：抽 4 張；3：手下全 +3/+3；4：敵方手下 6 傷；5：4 隻大布偶；6：敵方英雄 12 傷。",
+			"auto_text": false,
+			"art_desc": "六種顏色的大轉盤",
+			"play": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "draw",
+					"n": 4,
+					"hi": 2
+				},
+				{
+					"op": "buff_all",
+					"a": 3,
+					"h": 3,
+					"lo": 3,
+					"hi": 3
+				},
+				{
+					"op": "damage_enemy_minions",
+					"n": 6,
+					"lo": 4,
+					"hi": 4
+				},
+				{
+					"op": "summon",
+					"count": 4,
+					"id": "big_doll",
+					"lo": 5,
+					"hi": 5
+				},
+				{
+					"op": "damage_enemy_hero",
+					"n": 12,
+					"lo": 6
+				}
+			]
+		},
+		{
+			"id": "c_game_leopard",
+			"series": "s_game_stall",
+			"name": "豹子通殺",
+			"type": "minion",
+			"cost": 8,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "【登場】擲 3 次骰子。兩顆同點：消滅 2 個隨機敵方手下；三顆同點：消滅所有敵方手下。",
+			"auto_text": false,
+			"art_desc": "花紋是骰子點點、張嘴大吼的豹子",
+			"atk": 7,
+			"hp": 7,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "triple"
+				},
+				{
+					"op": "destroy_random",
+					"n": 2,
+					"lo": 2,
+					"hi": 2
+				},
+				{
+					"op": "destroy_enemies",
+					"lo": 3
 				}
 			]
 		}

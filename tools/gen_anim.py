@@ -135,7 +135,7 @@ def t_rot(mask, px, py, deg):
     def fn(x, y):
         dx, dy = x - cx, y - cy
         return cx + dx * ca - dy * sa, cy + dx * sa + dy * ca
-    return _inverse(mask, fn, 6)
+    return _inverse(mask, fn, 6 if abs(deg) <= 30 else N)   # 轉很多的時候會離原本的位置很遠，要找整張圖
 
 
 def t_scale(mask, ax, ay, kx, ky):
@@ -1263,6 +1263,42 @@ def build():
       move([15], rep((0, 0), 4) + rep((0, -1), 4)), show([18], ev(lambda f: f % 8 < 5)), fx("sparkle", pts=[(3, 4, 2), (28, 5, 12), (16, 24, 22)]))
     a(G + "crane", show([2], ev(lambda f: f % 8 < 5)), move([9, 10, 11], rep((0, 0), 4) + [(-1, 0), (-2, 0), (-3, 0), (-3, 1), (-3, 2), (-3, 2), (-3, 1), (-3, 0), (-2, 0), (-1, 0)] + rep((0, 0), 2)),
       move([14], rep((0, 0), 8) + rep((1, 0), 4) + rep((-1, 0), 4)), fx("glint", rect=(6, 6, 25, 18), at=18, span=7))
+    # ---- 夜市遊戲攤（第二批）
+    a(G + "tokens", breathe(27, wide=True), move([2, 3], TOSS), fx("glint", rect=(11, 19, 20, 27), at=8, span=5, period=16),
+      fx("sparkle", pts=[(5, 6, 6), (27, 8, 22)], small=True))
+    a(G + "basket", breathe(26), blink(), move([9, 10, 11, 12], rep((0, 0), 6) + [(0, -1), (0, -3), (0, -5), (0, -6), (0, -6), (0, -5), (0, -3), (0, -1)] + rep((0, 0), 2)))
+    a(G + "loser", breathe(26, lag=[4, 5, 6]), move([9], [(0, 0), (0, 0), (0, 1), (0, 1), (0, 2), (0, 2), (0, 3), (0, 4)]), wag([11, 12, 13], (18, 28), deg=5, period=16),
+      show([15], ev(lambda f: f % 16 < 10)))
+    a(G + "bumper", move([2, 3, 4, 5, 6, 7], rep((0, 0), 4) + rep((0, -1), 4)), blink(), move([8, 9, 10, 13], [(0, 0), (0, -1), (0, 0), (0, 0)]),
+      show([1], ev(lambda f: f % 8 < 5)), show([14], ev(lambda f: f % 4 < 2)), move([12], [(0, 0), (0, 0), (2, 0), (2, 0)]))
+    a(G + "dollgift", move([0, 1, 2, 3, 4, 5], UP16), move([6, 7, 8, 9, 10, 11], UP16, phase=4), move([12, 13, 14, 15, 16, 17], UP16, phase=8),
+      show([22], ev(lambda f: f % 8 < 5)), fx("heart", x=26, y=8, period=16, life=10, rise=6, t0=3))
+    a(G + "tailor", breathe(26, lag=[4, 5]), move([19, 18], [(0, 0), (-1, 1), (-2, 2), (-2, 2), (-1, 1), (0, 0), (0, 0), (0, 0)]),
+      fx("glint", rect=(7, 11, 20, 16), at=10, span=5), fx("heart", x=28, y=12, period=32, life=12, rise=7, t0=18))
+    a(G + "rps", breathe(26, lag=[4, 5]), wag([9, 10, 11, 12], (25, 28), deg=8, period=16), fx("glint", rect=(4, 0, 22, 9), at=8, span=6),
+      fx("sparkle", pts=[(28, 6, 4), (2, 12, 20)], small=True))
+    a(G + "carousel", move([6], UP16, phase=4), move([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], rep((0, 0), 3) + rep((0, -1), 2) + rep((0, -2), 5) + rep((0, -1), 2) + rep((0, 0), 4)),
+      sway([11], 15, k=0.16, period=16, down=True), show([19], ev(lambda f: f % 8 < 5)), fx("note", x=27, y=13, period=32, life=12, rise=3, t0=6))
+    a(G + "water", pulse([0], 16, 16, rep((1, 1), 4) + rep((0.9, 0.9), 4)), pulse([1, 2, 3, 4], 16, 16, rep((1, 1), 2) + rep((1.08, 0.95), 2) + rep((1, 1), 2) + rep((0.95, 1.08), 2)),
+      blink(), move([7], [(0, 0), (0, 0), (0, 1), (0, 1), (0, 2), (0, 2), (0, 1), (0, 0)]), fx("drop", x=27, y=20, period=16, life=8))
+    a(G + "loaded", wag([0, 1, 2, 3, 4, 5, 6, 7], (16, 30), poses=rep(0, 6) + [-4, -7, -7, -4, 0, 3, 0, 0, 0, 0]), show([8], ev(lambda f: 12 <= f % 16 < 16)),
+      fx("glint", rect=(19, 16, 25, 23), at=4, span=5, period=16), show([9], ev(lambda f: f % 8 < 5)))
+    a(G + "catcher", breathe(25, ops=[0, 1, 2, 3, 4, 5, 6, 7]), blink(), wag([9, 10], (21, 26), poses=rep(0, 4) + rep(-14, 4) + rep(0, 4) + rep(14, 4)),
+      move([14, 15, 16], rep((0, 0), 8) + [(0, 1), (0, 2), (0, 3), (0, 3), (0, 3), (0, 2), (0, 1), (0, 0)]), show([12], ev(lambda f: f % 8 < 5)))
+    a(G + "mole", move([2, 3, 4, 5, 6, 7, 8, 9], rep((0, 0), 8) + [(0, 1), (0, 3), (0, 5), (0, 5), (0, 4), (0, 2), (0, 1), (0, 0)]), blink(hide=[4, 5]),
+      wag([13, 14, 15], (30, 17), poses=rep(0, 7) + [6, -14, -28, -30, -22, -10, 0, 0, 0]), show([16], ev(lambda f: 9 <= f % 16 < 13)))
+    a(G + "cheater", breathe(26, lag=[4, 5, 6]), move([14, 15], TOSS), fx("glint", rect=(4, 0, 24, 10), at=8, span=6), fx("sparkle", pts=[(29, 10, 14)], small=True))
+    a(G + "arcade", breathe(18, ops=[0, 1, 2, 3, 4, 5, 6, 7], lag=[2, 3, 4]), move([10], [(0, 0), (0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (0, 1), (0, 1)]), flame([13, 14]),
+      show([11], ev(lambda f: f % 8 < 4)), show([12], ev(lambda f: f % 8 >= 4)), fx("ember", rect=(0, 8, 31, 20), n=4))
+    a(G + "eighteen", move([3, 4], TOSS), move([5, 6], TOSS, phase=5), wag([0, 1, 2], (20, 17), deg=5, period=16), fx("glint", rect=(2, 18, 29, 29), at=10, span=6),
+      fx("sparkle", pts=[(14, 12, 6), (4, 4, 22)], small=True))
+    a(G + "bear", breathe(28, wide=True, still=[16, 17, 18]), blink(), wag([6], (6, 18), deg=7, period=16), wag([7], (25, 18), deg=-7, period=16),
+      fx("glint", rect=(16, 20, 23, 27), at=12, span=5))
+    SPIN = [round(11.25 * f, 2) for f in range(32)]
+    a(G + "wheel", wag([2, 3, 4, 5, 6, 7, 8], (15.5, 15), poses=SPIN), detach([9, 10, 11]), wag([11], (15.5, 0), deg=7, period=4),
+      fx("sparkle", pts=[(3, 4, 4), (28, 5, 16), (27, 26, 26)], small=True))
+    a(G + "leopard", breathe(27, still=[0]), wag([0], (25, 28), deg=10, period=16), move([14], rep((0, 0), 2) + rep((0, 1), 2)), show([16], ev(lambda f: f % 8 < 5)),
+      fx("glint", rect=(9, 11, 22, 14), at=10, span=5))
 
 
 if __name__ == "__main__":

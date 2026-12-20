@@ -1222,6 +1222,10 @@
 		"luck": {
 			"name": "手氣",
 			"tip": "打出時擲一顆骰子（1～6 點）。「手氣 4」就是擲到 4 點以上才有獎。"
+		},
+		"doll": {
+			"name": "布偶",
+			"tip": "小布偶、大布偶、絨毛布偶都算布偶，有些卡會強化它們。"
 		}
 	},
 	"minion_kw": [
@@ -1400,6 +1404,28 @@
 			"args": []
 		},
 		"duel": {
+			"args": []
+		},
+		"triple": {
+			"args": []
+		},
+		"load_dice": {
+			"args": [
+				"n"
+			]
+		},
+		"buff_dolls": {
+			"args": [
+				"a",
+				"h"
+			]
+		},
+		"destroy_random": {
+			"args": [
+				"n"
+			]
+		},
+		"destroy_enemies": {
 			"args": []
 		}
 	},

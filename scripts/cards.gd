@@ -17,6 +17,7 @@ const KW := {
 	lifesteal = {name = "吸血", tip = "它造成多少傷害，你的英雄就回多少血。"},
 	reborn = {name = "九條命", tip = "第一次陣亡時，以 1 點生命復活（身上的強化會消失）。"},
 	luck = {name = "手氣", tip = "打出時擲一顆骰子（1～6 點）。「手氣 4」就是擲到 4 點以上才有獎。"},
+	doll = {name = "布偶", tip = "小布偶、大布偶、絨毛布偶都算布偶，有些卡會強化它們。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
 const MINION_KW := ["taunt", "charge", "shield", "stealth", "poison", "lifesteal", "reborn"]
@@ -46,8 +47,8 @@ static var CARDS: Dictionary = {
 	# ---- 衍生物（沒有 rar：抽不到，也不能放進牌組） ----
 	pearl = {name = "珍珠", art = "⚫", cost = 0, type = "minion", atk = 1, hp = 1, cls = "boba"},
 	lil = {name = "鍋貼小弟", art = "🥟", cost = 1, type = "minion", atk = 1, hp = 1},
-	doll = {name = "小布偶", art = "🧸", cost = 1, type = "minion", atk = 1, hp = 1},
-	big_doll = {name = "大布偶", art = "🧸", cost = 3, type = "minion", atk = 3, hp = 3},
+	doll = {name = "小布偶", art = "🧸", cost = 1, type = "minion", atk = 1, hp = 1, doll = true},
+	big_doll = {name = "大布偶", art = "🧸", cost = 3, type = "minion", atk = 3, hp = 3, doll = true},
 	coin = {name = "紅包", art = "🧧", cost = 0, type = "spell", text = "本回合多得到 1 枚銅板。",
 		play = {op = "gain_coin", n = 1}},
 
@@ -421,11 +422,17 @@ const OPS := {
 	steal_minion = {args = ["n"]},
 	roll = {args = []},
 	duel = {args = []},
+	triple = {args = []},
+	load_dice = {args = ["n"]},
+	buff_dolls = {args = ["a", "h"]},
+	destroy_random = {args = ["n"]},
+	destroy_enemies = {args = []},
 }
-## 手氣：roll 擲一顆骰子；duel 雙方各擲一顆，自己比較大或平手算 6 點、輸了算 1 點。
+## 手氣：roll 擲一顆骰子；duel 雙方各擲一顆，自己比較大或平手算 6 點、輸了算 1 點；
+## triple 擲三顆，點數算「最多有幾顆一樣」（都不一樣 1、兩顆同點 2、三顆同點 3）。
 ## 排在它們後面的效果可以多寫 lo、hi（點數在這個範圍才發動，沒寫就是都發動），
 ## 還有 dice（哪一個數字直接用骰子的點數，例如 dice = "n"）。一直算到下一次擲骰子為止。
-const DICE_OPS := ["roll", "duel"]
+const DICE_OPS := ["roll", "duel", "triple"]
 const DICE_ARGS := ["n", "count", "times"]   # 可以改用點數的數字
 const TRIGGER_KEYS := ["battlecry", "deathrattle", "end_turn", "on_roll", "play"]
 ## coin_if 可以選的條件（順序就是工作室選單的順序）。判斷寫在 main.gd 的 cond_ok()。
@@ -611,6 +618,11 @@ static func _build_card(c: Dictionary):
 			d.luck_up = up      # 自己擲的骰子點數 +N
 		if c.get("reroll", false) == true:
 			d.reroll = true     # 每回合第一次擲出 3 點以下時重擲
+		var down := _int(c.get("luck_down"), 0, 5)
+		if down > 0:
+			d.luck_down = down  # 對手擲的骰子點數 -N
+		if c.get("doll", false) == true:
+			d.doll = true       # 算是布偶（buff_dolls 會強化到它）
 	var need := ""   # 這張卡需要哪一種目標
 	for key in keys:
 		var raw_list = c.get(key, [])
@@ -719,12 +731,29 @@ static func has_freeze(d: Dictionary) -> bool:
 
 ## 這張卡跟骰子有沒有關係（會擲骰子，或會影響骰子）。
 static func has_dice(d: Dictionary) -> bool:
-	if d.has("luck_up") or d.has("reroll") or d.has("on_roll"):
+	if dice_passive(d):
 		return true
 	for key in TRIGGER_KEYS:
 		var eff = d.get(key, [])
 		for e in (eff if eff is Array else [eff]):
-			if DICE_OPS.has(e.op):
+			if DICE_OPS.has(e.op) or e.op == "load_dice":
+				return true
+	return false
+
+
+## 站在場上就會影響骰子的手下。
+static func dice_passive(d: Dictionary) -> bool:
+	return d.has("luck_up") or d.has("luck_down") or d.has("reroll") or d.has("on_roll")
+
+
+## 這張卡跟布偶有沒有關係（自己是布偶，或會強化布偶）。
+static func has_dolls(d: Dictionary) -> bool:
+	if d.has("doll"):
+		return true
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e.op == "buff_dolls":
 				return true
 	return false
 
@@ -744,7 +773,7 @@ const UP_OPS := {   # 法術「加量」時，哪些效果的哪些數字要 +1
 	damage_target = ["n"], heal_target = ["n"], damage_enemy_hero = ["n"], damage_enemy_minions = ["n"],
 	damage_all_enemies = ["n"], damage_random_enemy = ["n"], heal_hero = ["n"], draw = ["n"],
 	gain_coin = ["n"], buff_target = ["a", "h"], buff_others = ["a", "h"], buff_all = ["a", "h"],
-	summon = ["count"], steal_hand = ["n"], steal_deck = ["n"], copy_deck = ["n"], coin_if = ["n"],
+	summon = ["count"], steal_hand = ["n"], steal_deck = ["n"], copy_deck = ["n"], coin_if = ["n"], load_dice = ["n"],
 }
 const CN_NUM := ["零", "一", "兩", "三", "四", "五", "六", "七", "八", "九", "十"]
 
@@ -878,7 +907,7 @@ static func _bump_text(text: String, old: int, new: int, from: int) -> Array:
 			var j := i
 			while j < text.length() and text[j] >= "0" and text[j] <= "9":
 				j += 1
-			var odds: bool = text.substr(0, i).ends_with("手氣 ") or text.substr(0, i).ends_with("～") or text.substr(j, 1) == "～"
+			var odds: bool = text.substr(0, i).ends_with("手氣 ") or text.substr(0, i).ends_with("～") or text.substr(j, 1) == "～" or text.substr(j).begins_with(" 點：") or text.substr(j, 1) == "："
 			if not odds and int(text.substr(i, j - i)) == old:   # 「手氣 4」「1～2 點」是骰子的點數，不是效果的數字
 				best = i
 				blen = j - i

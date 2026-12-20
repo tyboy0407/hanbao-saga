@@ -31,7 +31,7 @@ ID_RE = {"series": re.compile(r"^s_[a-z0-9_]{1,22}$"), "card": re.compile(r"^c_[
 COLOR_RE = re.compile(r"^[0-9a-f]{6}$")
 ART_RE = re.compile(r"^/art/([a-z0-9_]{1,24})\.png$")
 TRIGGERS = ("battlecry", "deathrattle", "end_turn", "on_roll", "play")
-DICE_OPS = ("roll", "duel")   # 手氣：擲骰子
+DICE_OPS = ("roll", "duel", "triple")   # 手氣：擲骰子
 NAME_MAX, TEXT_MAX, DESC_MAX = 10, 60, 60
 save_lock = threading.Lock()
 
@@ -140,6 +140,11 @@ def clean(data, base):
                 out["luck_up"] = luck
             if c.get("reroll") is True:
                 out["reroll"] = True
+            down = as_int(c.get("luck_down") or 0, 0, 5, what + "的對手骰子點數")
+            if down:
+                out["luck_down"] = down
+            if c.get("doll") is True:
+                out["doll"] = True
         targeted = False
         for key in triggers:
             steps = c.get(key) if isinstance(c.get(key), list) else []

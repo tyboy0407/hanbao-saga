@@ -167,8 +167,13 @@ const OPS_UI = {
   steal_minion: { label: "偷走對手一個隨機手下（攻擊力 N 以下）", args: { n: "攻擊力" } },
   roll: { label: "🎲 手氣：擲一顆骰子", args: {} },
   duel: { label: "🎲 雙方各擲一次（贏或平手算 6 點，輸了算 1 點）", args: {} },
+  triple: { label: "🎲 擲 3 次比同點（兩顆同點算 2 點，三顆同點算 3 點，都不一樣算 1 點）", args: {} },
+  load_dice: { label: "接下來擲的幾次骰子一定是 6 點", args: { n: "次數" }, max: { n: 6 } },
+  buff_dolls: { label: "強化自己場上的布偶", args: { a: "攻擊 +", h: "生命 +" } },
+  destroy_random: { label: "消滅隨機的敵方手下", args: { n: "個數" }, max: { n: 7 } },
+  destroy_enemies: { label: "消滅所有敵方手下", args: {} },
 };
-const DICE_OPS = ["roll", "duel"];
+const DICE_OPS = ["roll", "duel", "triple"];
 /** 這一格前面擲過骰子了沒（擲骰時的效果，用的就是剛擲出來的點數） */
 const rolledBefore = (c, key, i) => key === "on_roll" || (c[key] || []).slice(0, i).some((e) => DICE_OPS.includes(e.op));
 const TRIGGERS = {
@@ -277,22 +282,26 @@ function phrase(e, c) {
     case "damage_random_minion": return `對一個隨機敵方手下造成 ${e.n} 點傷害`;
     case "damage_own_others": return `對你的其他手下造成 ${e.n} 點傷害`;
     case "steal_minion": return e.n >= 20 ? "偷走對手一個隨機手下" : `偷走對手一個攻擊力 ${e.n} 以下的隨機手下`;
+    case "load_dice": return `你接下來擲的 ${e.n} 次骰子一定是 6 點`;
+    case "buff_dolls": return `你場上的布偶 +${e.a}/+${e.h}`;
+    case "destroy_random": return e.n > 1 ? `消滅 ${e.n} 個隨機敵方手下` : "消滅一個隨機敵方手下";
+    case "destroy_enemies": return "消滅所有敵方手下";
     case "coin_if": return `如果${B().conds[e.cond] || "達成條件"}，獲得 ${e.n} 枚銅板`;
   }
   return "";
 }
 /** 一個時機的說明。擲過骰子之後的效果，前面會寫點數條件。 */
 function phrases(c, key) {
-  let out = "", sep = "", rolled = key === "on_roll", duel = false;
+  let out = "", sep = "", rolled = key === "on_roll", dice = "roll";
   for (const e of c[key] || []) {
     if (DICE_OPS.includes(e.op)) {
-      out += (out ? "。" : "") + (e.op === "duel" ? "雙方各擲一次骰子" : "擲骰子"); sep = "，"; rolled = true; duel = e.op === "duel";
+      out += (out ? "。" : "") + ({ duel: "雙方各擲一次骰子", triple: "擲 3 次骰子" }[e.op] || "擲骰子"); sep = "，"; rolled = true; dice = e.op;
       continue;
     }
     const lo = e.lo || 1, hi = e.hi || 6;
     let when = "";
     if (rolled && (lo > 1 || hi < 6)) {
-      when = duel ? (lo > 1 ? "你贏或平手：" : "你輸了：") : hi === 6 ? `手氣 ${lo}：` : lo === hi ? `${lo} 點：` : `${lo}～${hi} 點：`;
+      when = dice === "duel" ? (lo > 1 ? "你贏或平手：" : "你輸了：") : dice === "triple" ? (lo === 3 ? "三顆同點：" : lo === 2 ? (hi === 2 ? "兩顆同點：" : "有同點：") : "都不一樣：") : hi === 6 ? `手氣 ${lo}：` : lo === hi ? `${lo} 點：` : `${lo}～${hi} 點：`;
     }
     // 數字用骰子的點數：把那個數字換成「等同點數」
     const text = rolled && e.dice ? phrase({ ...e, [e.dice]: 99 }, c).replace(/ ?99 ?點/, "等同點數的").replace(/ ?99 ?(個|張|次|枚)/, "（點數）$1") : phrase(e, c);
@@ -303,6 +312,7 @@ function phrases(c, key) {
 function autoText(c) {
   const lines = [];
   if (c.type === "minion" && c.luck_up > 0) lines.push(`你擲的骰子點數 +${c.luck_up}。`);
+  if (c.type === "minion" && c.luck_down > 0) lines.push(`對手擲的骰子點數 -${c.luck_down}。`);
   if (c.type === "minion" && c.reroll) lines.push("每回合第一次擲出 3 點以下時，重擲一次。");
   if (c.type === "minion" && c.spell_power > 0) lines.push(`【重口味】你的法術傷害 +${c.spell_power}。`);
   for (const key of triggersOf(c)) {
@@ -422,7 +432,9 @@ function cardForm(c) {
       ${minionKw().map((k) => `<label><input type="checkbox" data-kw="${k}" ${c.kw.includes(k) ? "checked" : ""}>${B().kw[k].name} <small>${B().kw[k].tip}</small></label>`).join("")}
       <label>重口味 +<input type="number" min="0" max="5" value="${c.spell_power}" data-f="spell_power" style="width:64px"> <small>你的法術傷害增加（0 就是沒有）</small></label>
       ${B().ops.roll ? `<label>骰子點數 +<input type="number" min="0" max="5" value="${c.luck_up || 0}" data-f="luck_up" style="width:64px"> <small>這個手下在場上時，你擲的骰子點數增加（0 就是沒有）</small></label>
-      <label><input type="checkbox" data-f="reroll" ${c.reroll ? "checked" : ""}>耍賴重擲 <small>每回合第一次擲出 3 點以下時，自動重擲一次</small></label>` : ""}</div>`;
+      <label><input type="checkbox" data-f="reroll" ${c.reroll ? "checked" : ""}>耍賴重擲 <small>每回合第一次擲出 3 點以下時，自動重擲一次</small></label>
+      <label>對手骰子點數 −<input type="number" min="0" max="5" value="${c.luck_down || 0}" data-f="luck_down" style="width:64px"> <small>這個手下在場上時，對手擲的骰子點數減少（最少 1 點）</small></label>
+      <label><input type="checkbox" data-f="doll" ${c.doll ? "checked" : ""}>算是布偶 <small>「強化自己場上的布偶」會強化到它</small></label>` : ""}</div>`;
   }
   html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
     ${esc(B().kw.freeze.name)}：${esc(B().kw.freeze.tip)}</p>`;
@@ -520,7 +532,17 @@ function renderPending() {
     : `<p class="hint">${custom.cards.length ? "全部都有圖了。" : "還沒有自己做的卡。"}</p>`);
 }
 
-function renderAll() { renderSide(); renderEdit(); renderView(); $("play").disabled = !S.godot; }
+/** 說明太長就縮小到放得下，和遊戲裡一樣（遊戲最小縮到 7） */
+function fitText() {
+  for (const el of document.querySelectorAll(".card .ct")) {
+    for (let fs = 11; fs >= 7; fs -= 0.5) {
+      el.style.fontSize = `calc(${fs}px * var(--k))`;
+      if (el.scrollHeight <= el.clientHeight) break;
+    }
+  }
+}
+
+function renderAll() { renderSide(); renderEdit(); renderView(); fitText(); $("play").disabled = !S.godot; }
 /** 只更新不會搶走輸入焦點的部分（打字的時候用） */
 function refreshLight() {
   renderSide();
@@ -528,7 +550,7 @@ function refreshLight() {
   const c = curCard();
   if (c) {
     const st = $("stage");
-    if (st) st.innerHTML = cardHTML(c, 2);
+    if (st) { st.innerHTML = cardHTML(c, 2); fitText(); }
     const ta = document.querySelector('#edit textarea[data-f="text"]');
     if (ta && c.auto_text) ta.value = c.text;
     updateHints();
@@ -565,7 +587,7 @@ function onEdit(ev) {
   } else if (el.dataset.f) {
     const f = el.dataset.f;
     if (f === "type") switchType(c, el.value);
-    else if (f === "auto_text" || f === "reroll") c[f] = el.checked;
+    else if (f === "auto_text" || f === "reroll" || f === "doll") c[f] = el.checked;
     else if (el.type === "number") { if (ev.type === "change" || el.value !== "") c[f] = num(el); }
     else if (f === "rar") c.rar = +el.value;
     else c[f] = el.value;
@@ -584,7 +606,7 @@ function switchType(c, type) {
   if (c.type === type) return;
   if (type === "spell") {
     c.play = [...(c.battlecry || []), ...(c.end_turn || []), ...(c.deathrattle || [])].filter((e) => opAllowed(e.op, "play")).slice(0, B().max_steps);
-    for (const k of ["battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll"]) delete c[k];
+    for (const k of ["battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll", "luck_down", "doll"]) delete c[k];
   } else {
     c.battlecry = (c.play || []).filter((e) => opAllowed(e.op, "battlecry"));
     delete c.play;
