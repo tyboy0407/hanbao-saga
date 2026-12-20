@@ -974,6 +974,7 @@ func load_tour(tour) -> void:
 func load_cut(cut) -> void:
 	if not (cut is Dictionary) or cut.get("on", false) != true or not DB.HEROES.has(str(cut.get("hero", ""))):
 		return
+	cut = _ints(cut)   # 存檔裡的數字讀進來都是小數；地圖的路口編號要是整數，不然 has() 會找不到、重開後沒有路可以走
 	var hid := str(cut.hero)
 	var c := cut_blank(hid)
 	if cut.get("deck") is Array:
@@ -9170,6 +9171,9 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_dice()
+			elif OS.get_cmdline_user_args().has("--only=cutsave"):   # 只跑黑白切關掉重開那一段（不用開視窗）
+				sim = true
+				dev_uitest_cut_save()
 			else:
 				await dev_uitest()
 			get_tree().quit()
@@ -11453,6 +11457,7 @@ func dev_uitest() -> void:
 	dev_check("鐵鍋師傅打烊時重新蓋上鍋蓋", nh_iron.shield and nh_iron.hp > 0)
 	await dev_uitest_animal_kw()
 	await dev_uitest_cut()
+	dev_uitest_cut_save()
 	var tf_bad: Array = []
 	for tf_id in DB.CARDS:
 		var tf_text := card_text(DB.CARDS[tf_id])
@@ -11578,7 +11583,7 @@ func dev_uitest_cut() -> void:
 	c.hp = 25
 	var saved: Dictionary = c.duplicate(true)
 	prof.cut = {on = false}
-	load_cut(saved)
+	load_cut(JSON.parse_string(JSON.stringify(saved)))   # 真的轉成存檔的格式再讀（數字會變成小數）
 	dev_check("黑白切的進度存檔讀回來還在（地圖、生命、牌組、加持）", prof.cut.on and prof.cut.deck == saved.deck and prof.cut.boons == saved.boons
 		and prof.cut.map == saved.map and int(prof.cut.hp) == 25 and str(prof.cut.boss) == str(saved.boss))
 	c = prof.cut
@@ -11888,6 +11893,83 @@ func dev_uitest_animal_kw() -> void:
 	var ai_pick = ai_pick_attack(0)
 	dev_check("電腦會攻擊、九條命和有毒的手下也算得出來", ai_pick != null)
 	G.active = -1
+
+
+## 關掉遊戲再打開：把黑白切的進度轉成存檔的文字再讀回來。回傳讀回來的和原本的一不一樣（型別也要一樣）。
+func dev_cut_reopen() -> bool:
+	var before: Dictionary = prof.cut.duplicate(true)
+	prof.cut = {on = false}
+	load_cut(JSON.parse_string(JSON.stringify(before)))
+	return JSON.stringify(before) == JSON.stringify(prof.cut)
+
+
+## 黑白切走到哪裡關掉重開都要能繼續：走完整趟三段地圖，每一步前後都關掉重開一次。
+func dev_uitest_cut_save() -> void:
+	var old: Dictionary = prof.cut
+	cut_sim = true
+	var same := true
+	var bad: Array = []
+	var seen := {}
+	var cleared := 0
+	for run in 6:
+		prof.cut = cut_blank(str(DB.HEROES.keys()[run % DB.HEROES.size()]))
+		cut_fix()
+		var guard := 0
+		while prof.cut.on and guard < 400:
+			guard += 1
+			var want: Array = cut_next_nodes()
+			same = dev_cut_reopen() and same
+			var c: Dictionary = prof.cut
+			var now: Array = cut_next_nodes()
+			if not c.on or now != want:
+				bad.append("第 %d 段第 %d 個路口：%s → %s" % [int(c.get("act", 0)) + 1, int(c.get("floor", 0)), want, now])
+				break
+			if str(c.phase) == "draft":
+				cut_take(c.offer[0])
+			elif not c.pick.is_empty():
+				seen["pick"] = true
+				cut_boon(c.pick[0])
+			elif c.fight:
+				seen[str(c.map[int(c.at)].t)] = true
+				cut_after_fight("win", 20, [])
+			elif not c.node.is_empty():
+				seen[str(c.node.t)] = true
+				match str(c.node.t):
+					"shop":
+						c.change = 500
+						cut_buy(0)
+						same = dev_cut_reopen() and same
+						if str(prof.cut.node.mode) == "swap":
+							cut_swap(prof.cut.deck[0])
+					"upgrade":
+						cut_up_pick(c.deck.filter(func(id: String) -> bool: return not DB.is_up(id))[0])
+						same = dev_cut_reopen() and same
+						cut_upgrade(str(prof.cut.node.sel), "cost")
+					"shrine":
+						cut_shrine_heal()
+					"event":
+						cut_event(0)
+						same = dev_cut_reopen() and same
+				if prof.cut.pick.is_empty():
+					cut_leave()
+			elif now.is_empty():
+				bad.append("第 %d 段第 %d 個路口沒有路可以走" % [int(c.act) + 1, int(c.floor)])
+				break
+			else:
+				var floor0 := int(c.floor)
+				cut_go(now.pick_random())
+				if int(c.floor) == floor0:
+					bad.append("第 %d 段第 %d 個路口：點了走不過去" % [int(c.act) + 1, floor0])
+					break
+		if int(prof.cut.get("act", 0)) >= META.CUT_ACTS.size():
+			cleared += 1
+	cut_sim = false
+	prof.cut = old
+	for b in bad:
+		print("卡住：", b)
+	dev_check("黑白切每一步都關掉重開，六趟都走得完三段（%d 趟）" % cleared, bad.is_empty() and cleared == 6)
+	dev_check("每一種路口和挑加持都關掉重開過", seen.size() == 7)
+	dev_check("關掉重開後，進度跟原本一模一樣", same)
 
 
 ## 手氣：擲骰子的規則、加點數、耍賴重擲、比點數、電腦怎麼算機率，以及夜市遊戲攤每一種骰子效果。

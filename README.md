@@ -172,7 +172,7 @@ godot --headless --path . -- --simcard=600:6:steak+c_game_hoop
                                           # 量單卡強度：一副隨機牌組塞 6 張這張卡，對上隨機牌組，印出勝率（跟同稀有度的舊卡比）
                                           # 卡片代號加 @系列代號：兩邊都用那個系列的牌組當底（量搭配型的卡）；只寫 @系列代號：量整副那個系列的牌組
 godot --path . -- --shots=資料夾          # 把每個畫面和主要的演出截圖存到資料夾（--shotsnew= 只截卡包、任務、演出和新模式；--shotstut= 只截新手教學和編牌組的清單；--shotscards= 只截自訂卡在遊戲裡的樣子）
-godot --path . -- --uitest                # 模擬滑鼠操作的介面測試（加 --only=modes 只跑特殊模式，--only=dice 只跑手氣）
+godot --path . -- --uitest                # 模擬滑鼠操作的介面測試（加 --only=modes 只跑特殊模式，--only=dice 只跑手氣，--only=cutsave 只跑黑白切關掉重開、幾秒就好，可以加 --headless）
 godot --headless --path . -- --nethost    # 連線測試：建立房間並印出房號，自動打完一局
 godot --headless --path . -- --netjoin=房號
 godot --headless --path . -- --checkdb    # 檢查 data/custom.json 裡的自訂卡，印出有問題的地方
