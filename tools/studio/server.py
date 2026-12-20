@@ -127,7 +127,7 @@ def clean(data, base):
             "text": as_text(c.get("text"), TEXT_MAX, what + "的描述"), "auto_text": bool(c.get("auto_text", True)),
             "art_desc": as_text(c.get("art_desc"), 200, what + "的卡圖描述"),
         }
-        triggers = ("play",) if kind == "spell" else ()
+        triggers = ("play",) if kind == "spell" else ("battlecry",)
         if kind == "field":   # 領域：一條規則，加上它的數字和要召喚的手下
             f = c.get("field") if isinstance(c.get("field"), dict) else {}
             rule = base.get("fields", {}).get(f.get("k"))
@@ -167,7 +167,7 @@ def clean(data, base):
                     raise Invalid("%s有不認得的效果" % what)
                 spec = ops[e["op"]]
                 if "target" in spec:
-                    if key not in ("battlecry", "play"):
+                    if key not in ("battlecry", "play") or kind == "field":
                         raise Invalid("%s：要指定目標的效果只能放在登場或法術" % what)
                     targeted = True
                 if e["op"] in DICE_OPS:

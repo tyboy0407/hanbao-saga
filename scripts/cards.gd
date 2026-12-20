@@ -58,6 +58,20 @@ static var CARDS: Dictionary = {
 		text = "雙方在自己的回合開始時，多抽 1 張牌。"},
 	fd_blackout = {name = "夜市大停電", art = "🕯", rar = 1, cost = 2, type = "field", field = {k = "no_power"},
 		text = "雙方都不能使用攤販能力。"},
+	# 攤販專用的領域：只有那位攤販能帶，規則一樣對雙方有效。
+	# 【登場】只有打出來的人拿得到：規則是對手的回合先享受到，沒有這個小好處，模擬起來跟廢牌一樣（2026-12-20 量過）。
+	fd_smoke = {name = "油煙瀰漫", art = "💨", rar = 2, cost = 2, type = "field", cls = "chicken", field = {k = "spell_burn", n = 1},
+		battlecry = {op = "draw", n = 1}, text = "【登場】抽一張牌。\n每打出一張法術，對對方攤販造成 1 點傷害（紅包不算）。"},
+	fd_twin = {name = "買一送一", art = "🧋", rar = 2, cost = 2, type = "field", cls = "boba", field = {k = "twin", n = 2},
+		battlecry = {op = "summon", id = "pearl", count = 2}, text = "【登場】召喚兩顆珍珠。\n雙方每回合打出的第一個 2 費以下手下，再多召喚一個。"},
+	fd_kitchen = {name = "阿嬤的灶腳", art = "🍲", rar = 2, cost = 2, type = "field", cls = "tofu", field = {k = "heal_up", n = 2},
+		text = "雙方每次回復生命時，多回復 2 點。"},
+	fd_frost = {name = "零下夜市", art = "🧊", rar = 2, cost = 4, type = "field", cls = "ice", field = {k = "brittle", n = 2},
+		text = "被【凍結】的手下受到的傷害 +2。"},
+	fd_pond = {name = "水池大亂", art = "🐟", rar = 3, cost = 3, type = "field", cls = "goldfish", field = {k = "swap_draw"},
+		battlecry = {op = "copy_deck", n = 1}, text = "【登場】複製對手牌庫裡的一張牌。\n雙方回合開始抽的牌，改從對方的牌庫抽。"},
+	fd_lids = {name = "人手一鍋", art = "🥘", rar = 2, cost = 2, type = "field", cls = "wok", field = {k = "lid"},
+		battlecry = {op = "summon", id = "friedrice", count = 1}, text = "【登場】召喚一個蛋炒飯小兵。\n所有手下上場時獲得【鍋蓋】。"},
 
 	# ---- 中立手下 ----
 	cat = {name = "夜市野貓", art = "🐈", rar = 0, cost = 1, type = "minion", atk = 1, hp = 1, kw = ["charge"]},
@@ -427,6 +441,12 @@ const FIELDS := {
 	luck = {label = "所有骰子點數增加", args = ["n"], max = 5, color = "5a2a86", text = "雙方擲的骰子點數 +{n}（最多 6 點）。"},
 	gamble = {label = "回合開始擲骰子賭運氣", args = ["n"], max = 5, color = "6a1240",
 		text = "自己的回合開始時擲骰子。1～2：英雄受到 {n} 點傷害；3～4：抽 1 張牌；5～6：獲得 {n} 枚銅板。"},
+	spell_burn = {label = "打出法術時，對方攤販受傷", args = ["n"], max = 5, color = "6b5230", text = "每打出一張法術，對對方攤販造成 {n} 點傷害（紅包不算）。"},
+	twin = {label = "每回合第一個便宜手下，多召喚一個", args = ["n"], max = 5, color = "8a5a34", text = "雙方每回合打出的第一個 {n} 費以下手下，再多召喚一個。"},
+	heal_up = {label = "回復生命時，多回復一些", args = ["n"], max = 5, color = "8a4a3a", text = "雙方每次回復生命時，多回復 {n} 點。"},
+	brittle = {label = "被凍結的手下更怕痛", args = ["n"], max = 5, color = "1d3f6e", text = "被【凍結】的手下受到的傷害 +{n}。"},
+	swap_draw = {label = "回合開始改抽對方的牌庫", args = [], color = "0f5a66", text = "雙方回合開始抽的牌，改從對方的牌庫抽。"},
+	lid = {label = "手下上場時獲得鍋蓋", args = [], color = "4a4f5c", text = "所有手下上場時獲得【鍋蓋】。"},
 }
 
 ## 效果積木。args：需要的數字；target：要指定目標（"any" 誰都行、"minion" 只能指定手下）；
@@ -655,7 +675,7 @@ static func _build_card(c: Dictionary):
 			d.field.n = _int(raw.get("n"), 1, FIELDS[k].max, 1)
 		if FIELDS[k].has("id"):
 			d.field.id = str(raw.get("id", ""))
-		return d
+		keys = ["battlecry"]   # 【登場】：只有打出來的人拿得到，不能指定目標
 	if type == "minion":
 		keys = ["battlecry", "deathrattle", "end_turn", "on_roll"]   # on_roll：自己每擲一次骰子
 		d.atk = _int(c.get("atk"), 0, 20)
@@ -698,7 +718,7 @@ static func _build_card(c: Dictionary):
 					continue   # 擲骰時再擲骰會沒完沒了
 				rolled = true
 			if spec.has("target"):
-				if key != "battlecry" and key != "play":
+				if (key != "battlecry" and key != "play") or type == "field":
 					continue   # 收攤和打烊發動時沒辦法讓玩家指定目標
 				if need != "minion":
 					need = spec.target
@@ -783,6 +803,16 @@ static func has_freeze(d: Dictionary) -> bool:
 		var eff = d.get(key, [])
 		for e in (eff if eff is Array else [eff]):   # 內建卡只有一個效果時是直接寫成字典
 			if FREEZE_OPS.has(e.op):
+				return true
+	return false
+
+
+## 這張卡會不會回復生命（給電腦估「阿嬤的灶腳」用）。
+static func has_heal(d: Dictionary) -> bool:
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if str(e.op).begins_with("heal"):
 				return true
 	return false
 

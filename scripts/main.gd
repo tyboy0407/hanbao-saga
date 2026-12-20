@@ -3088,7 +3088,7 @@ func start_solo(level: int = -1, special: bool = false) -> void:
 
 ## 電腦對手的牌組。簡單：只用基本牌組。
 ## 普通：強度跟著玩家走——玩家的牌組裡有幾張罕見以上的卡，電腦就把基本牌組裡的幾張換成它自己的強卡。
-## 困難：比玩家再多 HARD_EXTRA 張強卡。引趴斯波：整副完整牌組。
+## 困難：比玩家再多 HARD_EXTRA 張強卡。引趴斯波：整副完整牌組。領域卡是另外多的，不算在這些張數裡。
 func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
 	if level >= LV_BOSS:
 		return ai_field(hid, DB.deck_of(hid))
@@ -3111,21 +3111,20 @@ func ai_deck(hid: String, player_deck: Array, level: int = 1) -> Array:
 	return deck if level == 0 else ai_field(hid, deck)
 
 
-## 電腦也帶一張領域卡（普通以上的難度）：隨機挑一張換掉牌組裡的一張。罕見以上的領域只換罕見以上的卡，
-## 牌組裡的強卡張數就不會變（新手對上普通的電腦，不會碰到頂級領域）。只加強骰子的領域對它沒用，不帶。
+## 電腦也帶一張領域卡（普通以上的難度），換掉牌組裡稀有度最低的一張：拿強卡去換的話電腦會變弱，巡迴全破率會從 10% 升到 15%。
+## 牌組裡沒有罕見以上的卡時（新手對上普通的電腦），只帶普通和稀有的領域。只加強骰子的領域對它沒用，不帶。
 func ai_field(hid: String, deck: Array) -> Array:
 	if DB.field_in(deck) != "":
 		return deck
+	var strong: bool = deck.any(func(x: String) -> bool: return DB.rar_of(x) >= 2)
 	var ids: Array = DB.pool().filter(func(id: String) -> bool:
-		return DB.is_field(id) and DB.usable(id, hid) and DB.CARDS[id].field.k != "luck")
-	ids.shuffle()
-	for id in ids:
-		var strong: bool = DB.rar_of(id) >= 2
-		var same: Array = deck.filter(func(x: String) -> bool: return (DB.rar_of(x) >= 2) == strong)
-		if not same.is_empty():
-			deck.erase(same.pick_random())
-			deck.append(id)
-			return deck
+		return DB.is_field(id) and DB.usable(id, hid) and DB.CARDS[id].field.k != "luck" and (strong or DB.rar_of(id) <= 1))
+	if ids.is_empty():
+		return deck
+	var mine: Array = ids.filter(func(id: String) -> bool: return DB.CARDS[id].get("cls", "") == hid)
+	var low: int = deck.map(func(x: String) -> int: return DB.rar_of(x)).min()
+	deck.erase(deck.filter(func(x: String) -> bool: return DB.rar_of(x) == low).pick_random())
+	deck.append(mine.pick_random() if not mine.is_empty() and randf() < 0.5 else ids.pick_random())   # 一半的機會帶自己的專用領域
 	return deck
 
 
@@ -4177,7 +4176,7 @@ func player_view(p: Dictionary, own: bool) -> Dictionary:
 	var deck: Array = []
 	deck.resize(p.deck.size())                                       # 牌庫只給張數
 	return {pi = 1 - p.pi, hero_id = p.hero_id, hero = hero, coins = p.coins, max_coins = p.max_coins,
-		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), cos = p.get("cos", {})}
+		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), tplay = int(p.get("tplay", 0)), cos = p.get("cos", {})}
 
 
 func snapshot_for_guest() -> Dictionary:
@@ -4413,7 +4412,7 @@ func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 	return {
 		pi = pi, hero_id = hero_id,
 		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999, frozen = 0},
-		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0, loaded = 0, mplay = 0,
+		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0, loaded = 0, mplay = 0, tplay = 0,
 	}
 
 
@@ -4440,6 +4439,13 @@ func card_cost(pi: int, id: String) -> int:
 	if d.type == "minion" and int(P(pi).get("mplay", 0)) == 0:
 		cost = maxi(0, cost - fld("cheap"))
 	return cost
+
+
+## 這個角色現在受到的傷害要多加幾點（冰磚加持、零下夜市）。
+func more_hurt(t: Dictionary) -> int:
+	if not is_frozen(t):
+		return 0
+	return (1 if boon(1 - int(t.owner), "ic_brick") > 0 else 0) + (0 if t.is_hero else fld("brittle"))
 
 
 ## 換上新的領域：舊的失效，洗回當初打出它的人的牌庫。
@@ -4555,7 +4561,7 @@ func mk_minion(id: String, pi: int) -> Dictionary:
 	return {
 		uid = next_uid(), id = id, is_hero = false, owner = pi,
 		atk = d.atk + more_atk, hp = d.hp + more_hp, max_hp = d.hp + more_hp,
-		taunt = kw.has("taunt"), shield = kw.has("shield"),
+		taunt = kw.has("taunt"), shield = kw.has("shield") or fld("lid") > 0,
 		sick = sick, attacks_left = 1, hit_at = -9999, frozen = cold,
 		stealth = kw.has("stealth"), poison = kw.has("poison"), lifesteal = kw.has("lifesteal"), reborn = kw.has("reborn"),
 	}
@@ -4784,8 +4790,7 @@ func sdmg(pi: int, n: int) -> int:
 func damage(t, n: int, src = null) -> int:
 	if t == null or n <= 0:
 		return 0
-	if is_frozen(t) and boon(1 - int(t.owner), "ic_brick") > 0:
-		n += 1   # 冰磚：被凍結的敵人比較脆
+	n += more_hurt(t)
 	if not t.is_hero:
 		if t.hp <= 0:
 			return 0
@@ -4825,6 +4830,8 @@ func tally(pi: int, key: String, n: int, as_max: bool = false) -> void:
 func heal(t, n: int) -> int:
 	if t == null:
 		return 0
+	if n > 0:
+		n += fld("heal_up")
 	var v: int = mini(n, t.max_hp - t.hp)
 	if v > 0:
 		t.hp += v
@@ -4870,6 +4877,14 @@ func draw_card(pi: int) -> void:
 		log_msg("%s手牌滿了，【%s】被丟掉" % [who(pi), DB.CARDS[c.id].name])
 		return
 	p.hand.append(c)
+
+
+## 水池大亂：從對方的牌庫抽一張。對方的牌庫空了就照常抽自己的。
+func draw_other(pi: int) -> void:
+	var theirs: Array = P(1 - pi).deck
+	if not theirs.is_empty():
+		P(pi).deck.append(theirs.pop_back())   # 先移到自己牌庫最上面，再照平常的規則抽（手牌滿了一樣會丟掉）
+	draw_card(pi)
 
 
 # ---- 手氣：擲骰子 ----
@@ -5253,6 +5268,14 @@ func play_card(pi: int, uid: int, target) -> void:
 		seen[m.uid] = true   # 落地的演出由 land() 負責，不用再彈一次
 		render()
 		await land(m, flying)
+		if int(d.cost) <= fld("twin"):
+			p["tplay"] = int(p.get("tplay", 0)) + 1
+			if int(p.tplay) == 1:
+				field_pulse()
+				if summon(pi, card.id) != null:
+					log_msg("買一送一！【%s】再來一個" % d.name)
+				render()
+				await wait(0.3)
 		if d.has("battlecry"):
 			await effect_fx(pi, d.battlecry, char_pos(m.uid), target, m.uid)
 			await run_effect(d.battlecry, pi, m, target)
@@ -5262,6 +5285,10 @@ func play_card(pi: int, uid: int, target) -> void:
 		var old: Dictionary = G.get("field", {})
 		set_field(pi, card.id)
 		await field_fx(pi, card.id, old, flying)
+		if d.has("battlecry"):   # 有些領域另外有【登場】：只有打出來的人拿得到
+			render()
+			await effect_fx(pi, d.battlecry, BOARD_RECT.position + FIELD_AT.get_center(), target)
+			await run_effect(d.battlecry, pi, null, target)
 		render()
 		await wait(0.45)
 	else:
@@ -5271,6 +5298,9 @@ func play_card(pi: int, uid: int, target) -> void:
 		await effect_fx(pi, d.play, src, target, 0, true)
 		fade_free(flying)
 		await run_effect(d.play, pi, null, target)
+		if fld("spell_burn") > 0 and card.id != "coin":
+			field_pulse()
+			damage(P(1 - pi).hero, fld("spell_burn"))
 		render()
 		await wait(0.45)
 	await resolve_deaths()
@@ -5334,15 +5364,21 @@ func start_turn(pi: int) -> void:
 	p.coins = p.max_coins
 	p.power_used = false
 	p["mplay"] = 0
+	p["tplay"] = 0
 	for m in p.board:
 		m.sick = false
 		m.attacks_left = 1
 	render()
 	net_fx({k = "banner", pi = 1 - pi})
 	await banner("你的回合" if pi == 0 else "對手的回合")
-	draw_card(pi)
-	if rule("crowd"):
-		draw_card(pi)
+	var swap := fld("swap_draw") > 0
+	if swap:
+		field_pulse()
+	for i in (2 if rule("crowd") else 1):
+		if swap:
+			draw_other(pi)
+		else:
+			draw_card(pi)
 	await field_turn_start(pi)
 	if rule("redpack") and p.hand.size() < MAX_HAND:
 		p.hand.append({uid = next_uid(), id = "coin"})
@@ -5673,6 +5709,32 @@ func field_value(pi: int) -> float:
 					v += 0.12 * n
 		"gamble":
 			v += 0.4 + (3.0 if en.hero.hp <= n * 2 else 0.0) - (4.0 if my.hero.hp <= n * 2 else 0.0)
+		"spell_burn":
+			var spells: int = my.hand.filter(func(c: Dictionary) -> bool:
+				return c.id != "coin" and DB.CARDS.has(c.id) and DB.CARDS[c.id].type == "spell").size()
+			v += n * (0.4 + spells * 0.7 - en.hand.size() * 0.15)
+		"twin":
+			var small: int = my.hand.filter(func(c: Dictionary) -> bool:
+				return DB.CARDS.has(c.id) and DB.CARDS[c.id].type == "minion" and int(DB.CARDS[c.id].cost) <= int(n)).size()
+			v += mini(small, 3) * 1.1 - en.hand.size() * 0.2
+		"heal_up":
+			var mends: int = my.hand.filter(func(c: Dictionary) -> bool: return DB.CARDS.has(c.id) and DB.has_heal(DB.CARDS[c.id])).size()
+			mends += my.board.filter(func(m: Dictionary) -> bool: return m.lifesteal or DB.has_heal(DB.CARDS[m.id])).size()
+			v += n * 0.5 * (mends + (1.0 if my.hero_id == "tofu" else 0.0) - (1.0 if en.hero_id == "tofu" else 0.2))
+			if my.hero.hp >= my.hero.max_hp - 3:
+				v -= 1.0
+		"brittle":
+			for m in all_minions():
+				if m.hp > 0 and is_frozen(m):
+					v += (0.7 if m.owner != pi else -0.7) * n
+			for c in my.hand:
+				if DB.CARDS.has(c.id) and DB.has_freeze(DB.CARDS[c.id]):
+					v += 0.4 * n
+			v += n * ((0.4 if my.hero_id == "ice" else 0.0) - (0.6 if en.hero_id == "ice" else 0.0))
+		"swap_draw":
+			v += 0.3
+		"lid":
+			v += crew * 0.9 - foes * 0.6
 	return v
 
 
@@ -5683,7 +5745,7 @@ func field_gain(pi: int, id: String) -> float:
 	G.field = {id = id, by = pi}
 	var after := field_value(pi)
 	G.field = old
-	return after - before
+	return after - before + (2.0 if DB.CARDS[id].has("battlecry") else 0.0)
 
 
 func ai_cond(cond: String, pi: int) -> bool:
@@ -7007,17 +7069,19 @@ func _draw_trade(at: Vector2) -> void:
 	if att == null or tgt == null or att.is_hero:
 		return
 	var blocked: bool = not tgt.is_hero and tgt.get("shield", false)
-	var poisoned: bool = not tgt.is_hero and att.get("poison", false) and att.atk < tgt.hp
-	var kill: bool = not blocked and (att.atk >= tgt.hp or poisoned)
-	var text := ("毒死！" if poisoned else "擊倒！") if kill else ("被鍋蓋擋住" if blocked else "剩 %d 點生命" % (tgt.hp - att.atk))
+	var hit: int = att.atk + more_hurt(tgt)    # 打出去、被反擊各是幾點
+	var back: int = tgt.atk + more_hurt(att)
+	var poisoned: bool = not tgt.is_hero and att.get("poison", false) and hit < tgt.hp
+	var kill: bool = not blocked and (hit >= tgt.hp or poisoned)
+	var text := ("毒死！" if poisoned else "擊倒！") if kill else ("被鍋蓋擋住" if blocked else "剩 %d 點生命" % (tgt.hp - hit))
 	if kill and tgt.get("reborn", false):
 		text += "（會復活）"
 	_aim_tag(at + Vector2(0, -92), text, Color("ff4d4d") if kill else Color("3a2a6b"))
 	if not tgt.is_hero and tgt.atk > 0:
 		var mine: Vector2 = center_of(nodes[att.uid]) if nodes.has(att.uid) and is_instance_valid(nodes[att.uid]) else at
 		var safe: bool = att.get("shield", false)
-		var die: bool = not safe and (tgt.atk >= att.hp or tgt.get("poison", false))
-		_aim_tag(mine + Vector2(0, 76), "會陣亡" if die else ("鍋蓋擋下" if safe else "反擊 -%d" % tgt.atk), Color("8a1c2c") if die else Color("3a2a6b"))
+		var die: bool = not safe and (back >= att.hp or tgt.get("poison", false))
+		_aim_tag(mine + Vector2(0, 76), "會陣亡" if die else ("鍋蓋擋下" if safe else "反擊 -%d" % back), Color("8a1c2c") if die else Color("3a2a6b"))
 
 
 func _aim_tag(center: Vector2, text: String, bg: Color) -> void:
@@ -9970,6 +10034,7 @@ func dev_simhero(count: int, lv: int = 1, only_kind: int = -1, only: PackedStrin
 ## 50% 左右就是跟平均的卡差不多強。兩邊都用困難的腦袋，輪流坐兩邊。例：--simcard=600:6:steak+mochi
 ## 卡片代號後面加 @系列代號（例：c_game_hot@s_game_stall），兩邊就都用那個系列的牌組當底，量搭配型的卡用；
 ## 再多加一個 @（例：c_fd_luck@s_game_stall@）就只有自己用那個系列，對手用隨機牌組。
+## 卡片@own_攤販（例：fd_smoke@own_chicken）：那位攤販的完整牌組，輪流打其他五位的完整牌組，量專用卡用。
 func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 	sim = true
 	fast_sim = true
@@ -9982,7 +10047,12 @@ func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 		var turns := 0
 		for i in count:
 			var hid: String = heroes[i % heroes.size()]
-			var deck: Array = dev_series_deck(hid, id.get_slice("@", 1)) if id.contains("@") else random_deck(hid)
+			var fid := hid
+			var own := id.get_slice("@", 1).trim_prefix("own_") if id.contains("@own_") else ""
+			if own != "":
+				hid = own
+				fid = heroes.filter(func(h: String) -> bool: return h != own)[(i / 2) % (heroes.size() - 1)]
+			var deck: Array = DB.deck_of(hid) if own != "" else dev_series_deck(hid, id.get_slice("@", 1)) if id.contains("@") else random_deck(hid)
 			if card != "":
 				deck.shuffle()
 				if copies == 0 and DB.is_field(card):
@@ -9990,9 +10060,9 @@ func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 				deck = deck.slice(0, DB.DECK_SIZE - maxi(1, copies))
 				for k in maxi(1, copies):
 					deck.append(card)
-			var foe: Array = dev_series_deck(hid, id.get_slice("@", 1)) if card != "" and id.count("@") == 1 else random_deck(hid)
-			var first: bool = (i / heroes.size()) % 2 == 0
-			new_game(hid, hid, deck if first else foe, foe if first else deck, 0, 0, LV_HARD)
+			var foe: Array = DB.deck_of(fid) if own != "" else dev_series_deck(hid, id.get_slice("@", 1)) if card != "" and id.count("@") == 1 else random_deck(hid)
+			var first: bool = (i % 2 == 0) if own != "" else (i / heroes.size()) % 2 == 0
+			new_game(hid if first else fid, fid if first else hid, deck if first else foe, foe if first else deck, 0, 0, LV_HARD)
 			for c in P(0).hand:
 				if DB.CARDS[c.id].cost >= 5:
 					mull_set[c.uid] = true
@@ -10572,7 +10642,7 @@ func dev_shots_cards(dir: String) -> void:
 	show_start()
 	var ids: Array = []
 	for id in DB.CARDS:
-		if str(id).begins_with("c_"):
+		if str(id).begins_with("c_") or DB.is_field(id):
 			ids.append(str(id))
 			prof.cards[str(id)] = 2
 			prof.fancy.cards[str(id)] = true
@@ -10586,7 +10656,7 @@ func dev_shots_cards(dir: String) -> void:
 		await shot(dir + "/cards_%d_a.png" % p)
 		await pause(1.0)
 		await shot(dir + "/cards_%d_b.png" % p)
-	print("CARDS SHOT：%d 張自訂卡" % ids.size())
+	print("CARDS SHOT：%d 張自訂卡和領域卡" % ids.size())
 
 
 func dev_shots_tut(dir: String) -> void:
@@ -11521,7 +11591,8 @@ func dev_uitest() -> void:
 	var strong_n := func(deck: Array) -> int: return deck.filter(func(id): return DB.rar_of(id) >= 2).size()
 	var sd: Array = DB.starter_of("chicken")
 	dev_check("各難度的電腦牌組強度不同", strong_n.call(ai_deck("tofu", sd, 0)) == 0 and strong_n.call(ai_deck("tofu", sd, 1)) == 0
-		and strong_n.call(ai_deck("tofu", sd, LV_HARD)) == HARD_EXTRA and strong_n.call(ai_deck("tofu", sd, LV_BOSS)) == strong_n.call(DB.deck_of("tofu")))
+		and range(20).all(func(_i: int) -> bool:   # 領域卡是另外多的一張，可能剛好也是強卡
+			return (strong_n.call(ai_deck("tofu", sd, LV_HARD)) - HARD_EXTRA) in [0, 1] and (strong_n.call(ai_deck("tofu", sd, LV_BOSS)) - strong_n.call(DB.deck_of("tofu"))) in [0, 1]))
 	# 困難的電腦會在腦中試打每一步：試完之後真正的局面、速度、金幣都不能被動到
 	new_game("chicken", "tofu", [], [], 0, 0, LV_HARD)
 	mull_layer.visible = false
@@ -11761,11 +11832,11 @@ func dev_uitest() -> void:
 				nh_cls += 1
 			if DB.rar_of(nh_c) > 1:
 				nh_ok = false
-		if nh_cls < 4 or DB.pool(nh_id).size() != 9 or not deck_ready(nh_id) \
+		if nh_cls < 4 or DB.pool(nh_id).size() != 10 or not deck_ready(nh_id) \
 				or clean_deck(nh_id, DB.starter_of(nh_id), false).size() != DB.DECK_SIZE \
 				or clean_deck(nh_id, DB.deck_of(nh_id), false).size() != DB.DECK_SIZE:
 			nh_ok = false
-	dev_check("三位新攤販各有 9 張專用卡和排好的基本牌組", nh_ok and DB.HEROES.size() == 6)
+	dev_check("三位新攤販各有 10 張專用卡和排好的基本牌組", nh_ok and DB.HEROES.size() == 6)
 	dev_check("卡片文字提到的關鍵字會附上說明", tips_for(DB.CARDS.noodle).has(DB.KW.shield) and tips_for(DB.CARDS.popsicle).has(DB.KW.freeze))
 	# 剉冰小妹
 	new_game("ice", "wok")
@@ -12623,7 +12694,7 @@ func dev_uitest_field() -> void:
 	DB.load_custom()
 	var cards := DB.CARDS
 	var all: Array = cards.keys().filter(func(id) -> bool: return DB.is_field(str(id)) and not DB.is_up(str(id)))
-	dev_check("有 10 張領域卡，圖和動畫都在", all.size() >= 10 and all.all(func(id) -> bool:
+	dev_check("有 16 張領域卡，圖和動畫都在", all.size() >= 16 and all.all(func(id) -> bool:
 		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
 	var long: Array = []
 	for id in all:
@@ -12778,6 +12849,102 @@ func dev_uitest_field() -> void:
 	dev_dice = [5]
 	await start_turn(0)
 	dev_check("賭一把：1～2 受傷、3～4 抽牌、5～6 拿銅板", lost and drew and me.coins == me.max_coins + bet and dev_dice.is_empty())
+	# 攤販專用的六張
+	dev_check("專用領域：每位攤販各一張，別人不能帶", DB.HEROES.keys().all(func(h: String) -> bool:
+		var own_f: Array = all.filter(func(id) -> bool: return cards[id].get("cls", "neutral") == h)
+		return own_f.size() == 1 and DB.usable(own_f[0], h) and not DB.usable(own_f[0], "boba" if h != "boba" else "ice")))
+	G.active = 0
+	G.field = {id = "fd_smoke", by = 1}
+	me.board = []
+	foe.board = []
+	me.coins = 20
+	me.hand = [{uid = next_uid(), id = "sample"}, {uid = next_uid(), id = "coin"}, {uid = next_uid(), id = "cat"}]
+	foe.hero.hp = 30
+	await play_card(0, me.hand[0].uid, null)
+	var burnt: int = foe.hero.hp
+	await play_card(0, me.hand[0].uid, null)
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("油煙瀰漫：打法術會燙對方攤販，紅包和手下不會", burnt == 30 - int(cards.fd_smoke.field.n) and foe.hero.hp == burnt)
+	G.field = {id = "fd_twin", by = 1}
+	me.board = []
+	me["tplay"] = 0
+	me.coins = 20
+	me.hand = [{uid = next_uid(), id = "steak"}, {uid = next_uid(), id = "shaker"}, {uid = next_uid(), id = "cat"}]
+	await play_card(0, me.hand[0].uid, null)
+	var big_one: int = me.board.size()
+	await play_card(0, me.hand[0].uid, null)
+	var small_two: int = me.board.filter(func(m: Dictionary) -> bool: return m.id == "shaker").size()
+	var pearls: int = me.board.filter(func(m: Dictionary) -> bool: return m.id == "pearl").size()
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("買一送一：第一個便宜手下多來一個，登場只發動一次，大手下和第二個不送", big_one == 1 and small_two == 2 and pearls == 1 and me.board.size() == 5)
+	me.board = []
+	for i in MAX_BOARD - 1:
+		summon(0, "steak")
+	me["tplay"] = 0
+	me.hand = [{uid = next_uid(), id = "cat"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("買一送一：場上滿了就不會多出來", me.board.size() == MAX_BOARD)
+	G.field = {id = "fd_kitchen", by = 1}
+	me.hero.hp = 10
+	heal(me.hero, 2)
+	var mended: int = me.hero.hp
+	me.hero.hp = me.hero.max_hp - 1
+	heal(me.hero, 2)
+	dev_check("阿嬤的灶腳：回復多 2 點，不會超過上限", mended == 12 + int(cards.fd_kitchen.field.n) and me.hero.hp == me.hero.max_hp)
+	G.field = {id = "fd_frost", by = 1}
+	var stiff := mk_minion("steak", 1)
+	var loose := mk_minion("steak", 1)
+	stiff.frozen = 1
+	foe.hero.frozen = 1
+	foe.hero.hp = 30
+	damage(stiff, 1)
+	damage(loose, 1)
+	damage(foe.hero, 1)
+	dev_check("零下夜市：只有被凍結的手下多受傷，攤販不會", stiff.hp == 6 - int(cards.fd_frost.field.n) and loose.hp == 6 and foe.hero.hp == 29)
+	foe.hero.frozen = 0
+	G.field = {id = "fd_pond", by = 0}
+	me.hand = []
+	me.deck = [{uid = next_uid(), id = "egg"}]
+	foe.deck = [{uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "dragon"}]
+	await start_turn(0)
+	var fished: bool = me.hand.size() == 1 and me.hand[0].id == "dragon" and me.deck.size() == 1 and foe.deck.size() == 1
+	foe.deck = []
+	await start_turn(0)
+	dev_check("水池大亂：抽對方牌庫的牌，對方沒牌了就抽自己的", fished and me.hand.size() == 2 and me.hand[1].id == "egg" and me.fatigue == 0)
+	G.field = {id = "fd_lids", by = 1}
+	dev_check("人手一鍋：所有手下上場都有鍋蓋", mk_minion("cat", 0).shield and mk_minion("cat", 1).shield)
+	# 【登場】只有打出來的人拿得到
+	var gave := {}
+	for id in ["fd_smoke", "fd_twin", "fd_pond", "fd_lids"]:
+		G.active = 0
+		G.field = {}
+		me.board = []
+		foe.board = []
+		me.coins = 20
+		me.deck = [{uid = next_uid(), id = "egg"}, {uid = next_uid(), id = "egg"}]
+		foe.deck = [{uid = next_uid(), id = "dragon"}]
+		foe.hand = []
+		me.hand = [{uid = next_uid(), id = id}]
+		await play_card(0, me.hand[0].uid, null)
+		gave[id] = G.field.get("id", "") == id and foe.board.is_empty() and foe.hand.is_empty() and foe.deck.size() == 1
+		match id:
+			"fd_smoke":
+				gave[id] = gave[id] and me.hand.size() == 1 and me.hand[0].id == "egg"
+			"fd_twin":
+				gave[id] = gave[id] and me.board.size() == 2 and me.board.all(func(m: Dictionary) -> bool: return m.id == "pearl")
+			"fd_pond":
+				gave[id] = gave[id] and me.hand.size() == 1 and me.hand[0].id == "dragon" and me.deck.size() == 2
+			"fd_lids":
+				gave[id] = gave[id] and me.board.size() == 1 and me.board[0].id == "friedrice" and me.board[0].shield
+	dev_check("專用領域的【登場】只給打出來的人 %s" % gave, gave.values().all(func(x: bool) -> bool: return x))
+	dev_check("電腦帶領域時換掉最弱的一張，不會拿強卡去換", range(20).all(func(_i: int) -> bool:
+		var full: Array = DB.deck_of("wok")
+		var with_f: Array = ai_field("wok", full.duplicate())
+		var low: int = full.map(func(x: String) -> int: return DB.rar_of(x)).min()
+		var gone: Array = full.duplicate()
+		for x in with_f:
+			gone.erase(x)
+		return with_f.size() == full.size() and DB.field_in(with_f) != "" and gone.size() == 1 and DB.rar_of(gone[0]) == low and DB.usable(DB.field_in(with_f), "wok")))
 	# 電腦會看情況蓋
 	G.active = 0
 	G.field = {}

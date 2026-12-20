@@ -1305,6 +1305,17 @@ def build():
       move([10, 11, 12], UP8), move([13, 14, 15], UP8, phase=3), move([16, 17, 18], UP8, phase=5), move([19, 20, 21, 22], UP8, phase=4), move([23, 24, 25, 26], UP8, phase=1))
     a("fd_blackout", flame([9, 10]), show([7], ev(lambda f: f % 8 < 5)), show([1], ev(lambda f: f % 16 < 11)),
       fx("sparkle", pts=[(10, 13, 10)], small=True, c="grey2"))
+    a("fd_smoke", pulse([3, 4, 5, 6, 7], 16, 16, rep((1, 1), 4) + rep((1.06, 0.95), 4) + rep((1, 1), 4) + rep((0.95, 1.06), 4)), blink([6]),
+      move([12], TOSS), move([13], TOSS, phase=4), fx("steam", x=15, y=9, n=3, gap=9, rise=7), fx("ember", rect=(5, 14, 26, 24), n=4))
+    a("fd_twin", move([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], UP16), move([11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], UP16, phase=8), blink([9, 20]),
+      pulse([22, 23], 16, 7, rep((1, 1), 4) + rep((1.12, 1.12), 4)), fx("sparkle", pts=[(4, 6, 4), (28, 6, 20)], small=True))
+    a("fd_kitchen", flame([9, 10]), wag([18], (19, 10), deg=12, period=16), move([15], TOSS), move([17], TOSS, phase=4), fx("steam", x=12, y=8, n=2, gap=7, rise=7))
+    a("fd_frost", blink([8]), move([4, 5, 7, 8, 9, 3, 6], [(0, 0), (1, 0), (0, 0), (-1, 0)] * 2 + rep((0, 0), 8)), show([10], ev(lambda f: f % 16 < 11)), show([11], ev(lambda f: (f + 8) % 16 < 11)),
+      fx("glint", rect=(0, 18, 31, 31), at=8, span=8), fx("snow", rect=(1, 0, 30, 28), n=6))
+    a("fd_pond", move([3, 4, 5, 6], [(0, 3), (0, 1), (0, -1), (0, -3), (0, -3), (0, -2), (0, 0), (0, 2)]), move([7, 8, 9, 10], [(0, 0), (-1, 0), (-2, 0), (-1, 0), (0, 0), (1, 0), (1, 0), (0, 0)]),
+      show([11], ev(lambda f: 2 <= f % 8 < 7)), fx("drop", x=26, y=12, period=16, life=8), fx("bubble", rect=(6, 16, 12, 24), n=3))
+    a("fd_lids", move([0, 1, 2, 3, 4, 5, 6, 7], UP8), move([8, 9, 10, 11, 12, 13, 14, 15], UP8, phase=4), move([20, 21, 22, 23], rep((0, 0), 4) + rep((0, -1), 4)), blink([2, 10, 18]),
+      fx("glint", rect=(0, 5, 31, 17), at=8, span=8))
     F = "c_fd_"
     a(F + "queue", wag([9, 10, 11], (21, 0), deg=8, period=16), move([6, 7], UP16), move([12, 13, 14, 15], UP8), move([16, 17, 18, 19], UP8, phase=3), move([20, 21, 22, 23], UP8, phase=5),
       fx("steam", x=8, y=13, n=1, rise=6))

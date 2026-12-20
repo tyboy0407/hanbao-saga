@@ -212,7 +212,7 @@ function newField(k) {
   if (r.id) f.id = "cat";
   return f;
 }
-const triggersOf = (c) => (c.type === "field" ? [] : c.type === "minion" ? ["battlecry", "deathrattle", "end_turn", ...(B().ops.roll ? ["on_roll"] : [])] : ["play"]);
+const triggersOf = (c) => (c.type === "field" ? ["battlecry"] : c.type === "minion" ? ["battlecry", "deathrattle", "end_turn", ...(B().ops.roll ? ["on_roll"] : [])] : ["play"]);
 const newId = (p) => p + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
 const minionChoices = (self) => [
   ...B().cards.filter((c) => c.type === "minion"),
@@ -255,6 +255,8 @@ function opAllowed(op, key) {
   if (spec.target && key !== "battlecry" && key !== "play") return false;
   return !ui.only || ui.only.includes(key);
 }
+/** 領域的【登場】沒有「自己」可以強化，也不能指定目標：能用的和不用目標的法術一樣 */
+function opFits(c, op, key) { return c.type === "field" ? !B().ops[op].target && opAllowed(op, "play") : opAllowed(op, key); }
 function newStep(op) {
   const step = { op };
   for (const a of B().ops[op].args) step[a] = a === "times" ? 2 : 1;
@@ -322,7 +324,7 @@ function phrases(c, key) {
   return out.replaceAll("擲骰子，手氣 ", "手氣 ");
 }
 function autoText(c) {
-  if (c.type === "field") return fieldText(c);
+  if (c.type === "field") return ((c.battlecry || []).length ? `【登場】${phrases(c, "battlecry")}。\n` : "") + fieldText(c);
   const lines = [];
   if (c.type === "minion" && c.luck_up > 0) lines.push(`你擲的骰子點數 +${c.luck_up}。`);
   if (c.type === "minion" && c.luck_down > 0) lines.push(`對手擲的骰子點數 -${c.luck_down}。`);
@@ -401,7 +403,7 @@ function stepHTML(c, key, e, i) {
   const spec = B().ops[e.op], ui = OPS_UI[e.op];
   const groups = [["要指定目標", (op) => B().ops[op].target], ["不用指定目標", (op) => !B().ops[op].target]];
   const options = groups.map(([name, test]) => {
-    const ops = Object.keys(OPS_UI).filter((op) => test(op) && opAllowed(op, key));
+    const ops = Object.keys(OPS_UI).filter((op) => test(op) && opFits(c, op, key));
     return ops.length ? `<optgroup label="${name}">${ops.map((op) => opt(op, OPS_UI[op].label, e.op)).join("")}</optgroup>` : "";
   }).join("");
   let args = "";
@@ -455,7 +457,8 @@ function cardForm(c) {
     html += `<h3>領域的規則</h3><p class="hint">打出後留在場上，雙方都受影響，直到被另一張領域卡蓋掉（蓋掉後洗回主人的牌庫）。一副牌組只能帶一張領域卡。</p>
       <div class="trg"><div class="step"><select class="op" aria-label="規則" data-fd="k" data-re="1">${Object.entries(B().fields).map(([k, v]) => opt(k, v.label, c.field.k)).join("")}</select>
       ${r.args.includes("n") ? `<label class="arg">數字<input type="number" min="1" max="${r.max}" value="${c.field.n}" data-fd="n"></label>` : ""}
-      ${r.id ? `<label class="arg">誰<select data-fd="id">${minionChoices(c.id).map((m) => opt(m.id, `${m.name}（${m.atk}/${m.hp}）`, c.field.id)).join("")}</select></label>` : ""}</div></div>`;
+      ${r.id ? `<label class="arg">誰<select data-fd="id">${minionChoices(c.id).map((m) => opt(m.id, `${m.name}（${m.atk}/${m.hp}）`, c.field.id)).join("")}</select></label>` : ""}</div></div>
+      <h3>打出來的人另外拿到的好處</h3><p class="hint">可以不加。規則是對手的回合先享受到，加一個小小的【登場】會比較值得帶。</p>`;
   } else html += `<h3>效果</h3><p class="hint">每個時機最多 ${B().max_steps} 個效果，會照順序發動。要指定目標的效果只能放在「登場」或法術裡。<br>
     ${esc(B().kw.freeze.name)}：${esc(B().kw.freeze.tip)}</p>`;
   for (const key of triggersOf(c)) {
@@ -682,7 +685,7 @@ const ACT = {
   },
   addStep(d) {
     const c = curCard(), key = d.trg;
-    const first = Object.keys(OPS_UI).find((op) => !B().ops[op].target && opAllowed(op, key));
+    const first = Object.keys(OPS_UI).find((op) => !B().ops[op].target && opFits(c, op, key));
     (c[key] ||= []).push(newStep(first)); touch(c); setDirty(); renderAll();
   },
   delStep(d) {
