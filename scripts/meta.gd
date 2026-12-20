@@ -102,7 +102,17 @@ const BOONS := {
 #      每打倒一個頭目（過完一段）拿 CUT_PRIZES 的金幣，越後面越多。地圖上的小吃攤、備料市集花的是這一趟專用的「零錢」。
 const CUT_FEE := 500
 const CUT_PRIZES := [500, 1500, 3500]   # 打倒第一、二、三段的頭目各拿多少金幣
-const CUT_CLEAR_CRUMBS := 60      # 三段全破另外給的屑屑
+const CUT_CLEAR_CRUMBS := 60      # 三段全破另外給的屑屑（原味；加辣的寫在 CUT_SPICE）
+## 辣度：全破一級才開放下一級。rule 是這一級多出來的不利條件，前面幾級的也都算；mult 是頭目獎金的倍數；title 是全破的稱號。
+const CUT_SPICE := [
+	{name = "原味", rule = "", mult = 1.0, crumbs = 60, title = "黑白切常客"},
+	{name = "小辣", rule = "所有對手的生命 +6", mult = 1.3, crumbs = 80, title = "小辣達人"},
+	{name = "中辣", rule = "打贏不回血，廟口只回兩成", mult = 1.7, crumbs = 110, title = "中辣老饕"},
+	{name = "大辣", rule = "頭目多一枚銅板，半血叫兩個幫手", mult = 2.2, crumbs = 160, title = "大辣傳說"},
+]
+const CUT_SPICE_HP := 6           # 小辣以上：對手多幾點生命
+const CUT_SPICE_SHRINE := 0.2     # 中辣以上：廟口回幾成
+const CUT_SPICE_HELP := ["chili", "chili"] # 大辣：頭目叫誰來幫忙
 const CUT_BOONS := 3
 const CUT_CLASS_WEIGHT := 3       # 選牌時，攤販專用卡比共用卡多幾倍機會出現
 const CUT_HP := 30                # 攤販一開始的生命上限
@@ -260,6 +270,8 @@ const ACHS := [
 	{id = "tour3", name = "逛到第三攤", text = "夜市巡迴一次過 3 攤", stat = "tour_best", goal = 3, coins = 200, crumbs = 20},
 	{id = "tale1", name = "說完一篇", text = "打完任何一篇攤販踢館故事", stat = "tales", goal = 1, coins = 300, crumbs = 30},
 	{id = "tale6", name = "夜市說書人", text = "六篇攤販踢館故事全部打完", stat = "tales", goal = 6, coins = 1000, crumbs = 100},
+	{id = "spice2", name = "敢吃一點辣", text = "夜市黑白切全破「小辣」", stat = "cut_spice", goal = 2, coins = 800, crumbs = 80},
+	{id = "spice4", name = "嘴巴噴火", text = "夜市黑白切全破「大辣」", stat = "cut_spice", goal = 4, coins = 2000, crumbs = 200},
 	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
 ]
 
