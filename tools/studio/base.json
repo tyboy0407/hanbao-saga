@@ -1551,6 +1551,19 @@
 		"negate": {
 			"args": [],
 			"trig": true
+		},
+		"discard_all": {
+			"args": []
+		},
+		"discard": {
+			"args": [
+				"n"
+			]
+		},
+		"burn_deck": {
+			"args": [
+				"n"
+			]
 		}
 	},
 	"conds": {

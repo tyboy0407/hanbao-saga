@@ -160,6 +160,9 @@ const OPS_UI = {
   give_shield_all: { label: "自己的所有手下獲得鍋蓋", args: {} },
   steal_hand: { label: "隨機偷對手的手牌", args: { n: "張數" }, max: { n: 3 } },
   steal_deck: { label: "隨機偷對手牌庫裡的牌", args: { n: "張數" }, max: { n: 3 } },
+  discard_all: { label: "捨棄自己所有的手牌", args: {} },
+  discard: { label: "隨機捨棄自己的手牌", args: { n: "張數" }, max: { n: 10 } },
+  burn_deck: { label: "燒掉對手牌庫最上面的牌", args: { n: "張數" }, max: { n: 10 } },
   copy_deck: { label: "隨機複製對手牌庫裡的牌（對手的牌不會少）", args: { n: "張數" }, max: { n: 3 } },
   freeze_target: { label: "凍結指定的目標", args: {}, target: "enemy" },
   freeze_enemies: { label: "凍結所有敵人（英雄和手下）", args: {} },
@@ -311,6 +314,9 @@ function phrase(e, c) {
     case "give_shield_all": return "你的所有手下獲得【鍋蓋】";
     case "steal_hand": return e.n > 1 ? `隨機偷走對手 ${e.n} 張手牌` : "隨機偷走對手一張手牌";
     case "steal_deck": return e.n > 1 ? `從對手的牌庫隨機偷 ${e.n} 張牌` : "從對手的牌庫隨機偷一張牌";
+    case "discard_all": return "捨棄你所有的手牌";
+    case "discard": return e.n > 1 ? `隨機捨棄你的 ${e.n} 張手牌` : "隨機捨棄你的一張手牌";
+    case "burn_deck": return e.n > 1 ? `燒掉對手牌庫最上面的 ${e.n} 張牌` : "燒掉對手牌庫最上面的一張牌";
     case "copy_deck": return e.n > 1 ? `複製對手牌庫裡的 ${e.n} 張牌，放進你的手牌` : "複製對手牌庫裡的一張牌，放進你的手牌";
     case "freeze_target": return `凍結${T}`;
     case "freeze_enemies": return "凍結所有敵人";

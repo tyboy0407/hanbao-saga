@@ -82,6 +82,7 @@ const QUEST_AT := Rect2(392, 18, 66, 76)    # 任務進度牌：攤販能力的�
 const W_FACE := 0.45    # 對手英雄每一點生命
 const W_SELF := 0.3     # 自己英雄每一點生命
 const W_HAND := 1.5     # 每一張手牌
+const W_BURN := 0.6     # 對手牌庫的每一張（燒牌庫的效果用）：燒 3 張以上才比少一張手牌（W_HAND）划算
 const W_LOADED := 1.2   # 灌鉛骰子每剩一次（兩次比一張手牌多一點，電腦才會用）
 const W_ENEMY := 1.1    # 對手的手下比自己的手下多算一點（清場優先）
 const STAKE_MIN := 100                                 # 連線對戰押注的範圍
@@ -5519,6 +5520,8 @@ func apply_fx(m: Dictionary) -> void:
 			float_text(int(m.get("u", 0)), str(m.get("s", "")), Color(str(m.get("c", "ffffff"))), str(m.get("e", "")))
 		"lunge":
 			lunge(int(m.get("a", 0)), int(m.get("b", 0)))
+		"toss":
+			toss_fx(int(m.get("pi", 0)), Array(m.get("ids", [])), bool(m.get("deck", false)))
 		"banner":
 			banner("你的回合" if int(m.get("pi", 1)) == 0 else "對手的回合")
 		"reveal":
@@ -5976,6 +5979,59 @@ func steal(pi: int, from_deck: bool) -> bool:
 	my.hand.append(c)
 	log_msg("%s從%s的%s偷走一張牌" % [who(pi), who(1 - pi), place])
 	return true
+
+
+## 隨機捨棄 pi 的 n 張手牌（正在打出的這張已經不在手上了）。丟掉的是哪幾張，兩邊都看得到。
+func discard_cards(pi: int, n: int) -> int:
+	var p := P(pi)
+	var gone: Array = []
+	for i in mini(n, p.hand.size()):
+		var c = p.hand.pick_random()
+		erase_uid(p.hand, c.uid)
+		gone.append(str(c.id))
+	if gone.is_empty():
+		float_text(p.hero.uid, "沒有手牌可以丟", CREAM)
+		return 0
+	log_msg("%s捨棄了 %d 張手牌：%s" % [who(pi), gone.size(), card_names(gone)])
+	float_text(p.hero.uid, "捨棄 %d 張手牌" % gone.size(), Color("ff9c6b"), "discard")
+	toss_fx(pi, gone, false)
+	return gone.size()
+
+
+## 燒掉 pi 牌庫最上面的 n 張（就是接下來會抽到的那幾張）。牌庫燒光之後，抽牌就會餓肚子。
+func burn_deck(pi: int, n: int) -> int:
+	var p := P(pi)
+	var gone: Array = []
+	for i in mini(n, p.deck.size()):
+		gone.append(str(p.deck.pop_back().id))
+	if gone.is_empty():
+		float_text(p.hero.uid, "牌庫已經空了", CREAM)
+		return 0
+	log_msg("%s的牌庫被燒掉 %d 張：%s" % [who(pi), gone.size(), card_names(gone)])
+	float_text(p.hero.uid, "牌庫燒掉 %d 張" % gone.size(), Color("ff7a45"), "burn")
+	toss_fx(pi, gone, true)
+	return gone.size()
+
+
+func card_names(ids: Array) -> String:
+	return "、".join(ids.map(func(id: String) -> String: return "【%s】" % DB.CARDS[id].name))
+
+
+## 被丟掉或燒掉的牌：一張一張從手牌（或牌庫）飛出來、往上飄走。
+func toss_fx(pi: int, ids: Array, from_deck: bool) -> void:
+	if dry:
+		return
+	net_fx({k = "toss", pi = 1 - pi, ids = ids, deck = from_deck})
+	if quiet():
+		return
+	var src: Vector2 = center_of(deck_boxes[pi]) if from_deck else hand_origin(pi, 0)
+	var col := Color("ff7a45") if from_deck else Color("ff9c6b")
+	snd("spell_cast", 0.7)
+	for i in ids.size():
+		var off := Vector2((i - (ids.size() - 1) / 2.0) * 46.0, 0.0)
+		var up := Vector2(0, -110) if pi == 0 or from_deck else Vector2(0, 90)
+		get_tree().create_timer(0.08 * i * speed).timeout.connect(func() -> void:
+			orb(src + off * 0.3, src + off + up, col, 0.45, art_tex(str(ids[i]))))
 
 
 ## 把場上的手下撈回主人的手牌（身上的強化和傷害都會消失；手牌滿了就丟掉）。
@@ -6854,6 +6910,12 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 					float_text(my.hero.uid, "撈到一張牌", Color("c9a6ff"), "steal")
 					quest_tick(pi, "steal")
 					log_msg("%s複製了%s牌庫裡的一張牌" % [who(pi), who(1 - pi)])
+			"discard_all":
+				discard_cards(pi, my.hand.size())
+			"discard":
+				discard_cards(pi, n)
+			"burn_deck":
+				burn_deck(1 - pi, n)
 			"freeze_target":
 				freeze(target)
 			"freeze_enemies":
@@ -7419,6 +7481,7 @@ func eval_state(pi: int) -> float:
 			if not is_frozen(m):
 				threat += m.atk
 	v += (my.hand.size() - en.hand.size()) * W_HAND
+	v -= en.deck.size() * W_BURN + (4.0 if en.deck.is_empty() else 0.0)   # 燒掉對手的牌庫；只算對手那邊，其他動作的比較不受影響
 	v += (my.max_coins - en.max_coins) * 2.0 + my.coins * 0.15
 	v += my.hero.hp * W_SELF
 	v -= en.hero.hp * W_FACE
@@ -7535,6 +7598,9 @@ func field_gain(pi: int, id: String) -> float:
 func ai_cond(cond: String, pi: int) -> bool:
 	var my := P(pi)
 	var en := P(1 - pi)
+	if cond.begins_with("discard:"):   # discard:補幾張:丟幾張（99＝全部）。手上這張不算
+		var lose := mini(int(cond.get_slice(":", 2)), my.hand.size() - 1)
+		return lose - int(cond.get_slice(":", 1)) <= 1
 	match cond:
 		"enemy_min2":
 			return en.board.size() >= 2
@@ -12264,6 +12330,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_field()
+			elif OS.get_cmdline_user_args().has("--only=toss"):   # 只跑捨棄手牌和燒牌庫
+				sim = true
+				await frames(3)
+				await dev_uitest_toss()
 			elif OS.get_cmdline_user_args().has("--only=alley"):   # 只跑三選一、暗招、任務、夜市季、收藏家、稱號那一段
 				sim = true
 				await frames(3)
@@ -14653,6 +14723,7 @@ func dev_uitest() -> void:
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
 	await dev_uitest_alley()
+	await dev_uitest_toss()
 	show_start()
 
 
@@ -16280,6 +16351,121 @@ func dev_alley_game() -> Dictionary:
 		P(pi).board = []
 		P(pi).coins = 30
 	return P(0)
+
+
+## 捨棄手牌、燒掉牌庫：效果、電腦怎麼判斷、黑白切加量、連線同步的特效。
+func dev_uitest_toss() -> void:
+	DB.load_custom()
+	var keep_speed := speed
+	DB.add_custom({cards = [
+		{id = "c_tx_redo", name = "測試重來", type = "spell", cost = 1.0, rar = 0.0, text = "捨棄你所有的手牌，抽 2 張牌。",
+			play = [{op = "discard_all"}, {op = "draw", n = 2.0}]},
+		{id = "c_tx_toss", name = "測試丟牌", type = "minion", cost = 1.0, atk = 3.0, hp = 3.0, rar = 0.0, text = "【登場】隨機捨棄你的一張手牌。",
+			battlecry = [{op = "discard", n = 1.0}]},
+		{id = "c_tx_burn", name = "測試燒牌", type = "spell", cost = 1.0, rar = 0.0, text = "燒掉對手牌庫最上面的 3 張牌。",
+			play = [{op = "burn_deck", n = 3.0}]},
+		{id = "c_tx_dump", name = "測試全丟", type = "spell", cost = 0.0, rar = 0.0, text = "捨棄你所有的手牌。",
+			play = [{op = "discard_all"}]},
+		{id = "c_tx_dice", name = "測試骰燒", type = "spell", cost = 1.0, rar = 0.0, text = "擲骰子，燒掉對手牌庫最上面（點數）張牌。",
+			play = [{op = "roll"}, {op = "burn_deck", n = 1.0, dice = "n"}]},
+	]})
+	var cards := DB.CARDS
+	dev_check("捨棄和燒牌庫的自訂卡讀得進來", cards.has("c_tx_redo") and cards.has("c_tx_toss") and cards.has("c_tx_burn") and cards.c_tx_dice.play[1].dice == "n")
+	dev_check("捨棄手牌的卡會幫電腦加上判斷，燒牌庫的不用", str(cards.c_tx_redo.get("ai_cond", "")) == "discard:2:99"
+		and str(cards.c_tx_toss.get("ai_cond", "")) == "discard:0:1" and not cards.c_tx_burn.has("ai_cond"))
+	# ---- 捨棄所有手牌，再抽兩張
+	var me := dev_alley_game()
+	var foe_p := P(1)
+	me.hand = [{uid = next_uid(), id = "c_tx_redo"}, {uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "egg"}, {uid = next_uid(), id = "steak"}]
+	var top2: Array = [str(me.deck[me.deck.size() - 1].id), str(me.deck[me.deck.size() - 2].id)]
+	var deck0: int = me.deck.size()
+	await play_card(0, me.hand[0].uid, null)
+	var ids: Array = me.hand.map(func(c: Dictionary) -> String: return str(c.id))
+	dev_check("捨棄所有手牌，再抽 2 張", ids == top2 and me.deck.size() == deck0 - 2)
+	dev_check("丟掉的是哪幾張會記下來", G.log.any(func(x) -> bool: return str(x).contains("捨棄了 3 張手牌") and str(x).contains("【烤香腸】".replace("烤香腸", DB.CARDS.steak.name))))
+	# ---- 登場時捨棄一張（自己這張已經在場上，不會被丟）
+	me.hand = [{uid = next_uid(), id = "c_tx_toss"}, {uid = next_uid(), id = "cat"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("登場時隨機捨棄一張手牌", me.hand.is_empty() and me.board.size() == 1 and me.board[0].id == "c_tx_toss")
+	me.hand = [{uid = next_uid(), id = "c_tx_toss"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("手上沒有別的牌也能打，不會出錯", me.hand.is_empty() and me.board.size() == 2)
+	# ---- 燒牌庫：從最上面燒，之後抽到的是第 4 張
+	var fd: Array = foe_p.deck.map(func(c: Dictionary) -> String: return str(c.id))
+	var fd_n: int = fd.size()
+	me.hand = [{uid = next_uid(), id = "c_tx_burn"}]
+	await play_card(0, me.hand[0].uid, null)
+	draw_card(1)
+	dev_check("燒掉對手牌庫最上面的 3 張", foe_p.deck.size() == fd_n - 4 and foe_p.hand.size() == 1 and str(foe_p.hand[0].id) == str(fd[fd_n - 4]))
+	foe_p.deck = foe_p.deck.slice(0, 2)
+	foe_p.hand = []
+	me.hand = [{uid = next_uid(), id = "c_tx_burn"}]
+	await play_card(0, me.hand[0].uid, null)
+	var hp0: int = foe_p.hero.hp
+	draw_card(1)
+	dev_check("燒的比剩下的多：牌庫燒光，之後抽牌會餓肚子", foe_p.deck.is_empty() and foe_p.hero.hp == hp0 - 1)
+	me.hand = [{uid = next_uid(), id = "c_tx_burn"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("牌庫已經空了再燒也不會出錯", foe_p.deck.is_empty())
+	# ---- 用骰子點數當張數
+	me = dev_alley_game()
+	foe_p = P(1)
+	var dn: int = foe_p.deck.size()
+	me.hand = [{uid = next_uid(), id = "c_tx_dice"}]
+	await play_card(0, me.hand[0].uid, null)
+	var rolled: int = dn - foe_p.deck.size()
+	dev_check("用骰子點數當燒幾張", rolled >= 1 and rolled <= 6 and G.log.any(func(x) -> bool: return str(x).contains("燒掉 %d 張" % rolled)))
+	# ---- 黑白切加量：燒牌庫 +1，捨棄的不加
+	var up := DB.upgrade("c_tx_burn", "more")
+	dev_check("黑白切加量：燒牌庫 3 → 4 張，說明也跟著改", up != "" and int(DB.CARDS[up].play[0].n) == 4 and str(DB.CARDS[up].text).contains("4 張"))
+	dev_check("捨棄手牌的卡不能加量（越多越虧）", DB.upgrade("c_tx_dump", "more") == "")
+	# ---- 簡單和普通的電腦：丟太多就不出
+	me = dev_alley_game()
+	foe_p = P(1)
+	foe_p.hand = [{uid = next_uid(), id = "c_tx_redo"}, {uid = next_uid(), id = "steak"}, {uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "egg"}, {uid = next_uid(), id = "bao"}]
+	dev_check("普通的電腦：手上還有 4 張好牌，不會丟光重抽", not ai_cond(str(cards.c_tx_redo.ai_cond), 1))
+	foe_p.hand = foe_p.hand.slice(0, 3)
+	dev_check("普通的電腦：只剩 2 張，丟光抽 2 張可以", ai_cond(str(cards.c_tx_redo.ai_cond), 1))
+	foe_p.hand = [{uid = next_uid(), id = "c_tx_toss"}, {uid = next_uid(), id = "cat"}]
+	dev_check("普通的電腦：3/3 手下換一張手牌可以出", ai_cond(str(cards.c_tx_toss.ai_cond), 1))
+	# ---- 困難的電腦：試打之後比較局面
+	G.active = 1
+	foe_p.hand = [{uid = next_uid(), id = "c_tx_burn"}]
+	foe_p.power_used = true   # 只比「出這張」和「什麼都不做」
+	var a1 = await think(1)
+	if a1 == null or a1.k != "play":
+		print("TOSS DEBUG a1=", a1, " base=", eval_state(1))
+	dev_check("困難的電腦：會打燒牌庫的牌", a1 != null and a1.k == "play" and a1.u == foe_p.hand[0].uid)
+	foe_p.hand = [{uid = next_uid(), id = "c_tx_dump"}, {uid = next_uid(), id = "steak"}, {uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "egg"}]
+	foe_p.coins = 0
+	var a2 = await think(1)
+	dev_check("困難的電腦：不會沒事把手牌丟光", a2 == null or a2.u != foe_p.hand[0].uid)
+	# ---- 畫面：特效飛出來、連線時客人那邊也演
+	me = dev_alley_game()
+	speed = 1.0
+	render()
+	await frames(3)
+	me.hand = [{uid = next_uid(), id = "c_tx_redo"}, {uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "egg"}, {uid = next_uid(), id = "steak"}]
+	render()
+	await frames(3)
+	play_card(0, me.hand[0].uid, null)
+	await get_tree().create_timer(0.5).timeout
+	await shot(OS.get_user_data_dir() + "/uitest_toss_hand.png")
+	await dev_until(func() -> bool: return not busy, 400)
+	me.hand = [{uid = next_uid(), id = "c_tx_burn"}]
+	render()
+	await frames(3)
+	play_card(0, me.hand[0].uid, null)
+	await get_tree().create_timer(0.45).timeout
+	await shot(OS.get_user_data_dir() + "/uitest_toss_burn.png")
+	await dev_until(func() -> bool: return not busy, 400)
+	var n0: int = fx.get_child_count()
+	apply_fx({k = "toss", pi = 1, ids = ["cat", "egg"], deck = true})
+	await frames(2)
+	dev_check("連線時客人那邊也看得到燒牌的特效", fx.get_child_count() > n0)
+	speed = keep_speed
+	G = {}
+	DB.load_custom()
 
 
 ## 測試用：等到條件成立（最多 n 格）。

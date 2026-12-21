@@ -509,6 +509,9 @@ const OPS := {
 	pick = {args = [], from = true},
 	copy_trig = {args = [], trig = true},
 	negate = {args = [], trig = true},
+	discard_all = {args = []},
+	discard = {args = ["n"]},
+	burn_deck = {args = ["n"]},
 }
 ## 三選一（pick）可以從哪裡挑（順序就是工作室選單的順序）。候選名單在 main.gd 的 pick_pool()。
 const PICKS := {
@@ -857,6 +860,19 @@ static func _derive_ai(d: Dictionary) -> void:
 				d.ai = {kind = "debuff"}
 			"freeze_target":
 				d.ai = {kind = "freeze"}
+	if not d.has("ai_cond") and (ops.has("discard_all") or ops.has("discard")):
+		# 簡單和普通的電腦只看費用出牌：丟掉的牌比補回來的多兩張以上就先不出（見 main.gd 的 ai_cond）
+		var draws := 0
+		var lose := 0
+		for e in d.get("battlecry" if minion else "play", []):
+			if e.op == "draw" and e.get("dice", "") != "n":
+				draws += int(e.n)
+			elif e.op == "discard_all":
+				lose = 99
+			elif e.op == "discard":
+				lose += 3 if e.get("dice", "") == "n" else int(e.n)
+		d.ai_cond = "discard:%d:%d" % [draws, mini(lose, 99)]
+		return
 	if ops.is_empty() or d.has("target"):
 		return
 	if _all_in(ops, ["damage_enemy_minions", "destroy_atk_ge"]):
@@ -950,6 +966,7 @@ const UP_OPS := {   # 法術「加量」時，哪些效果的哪些數字要 +1
 	damage_all_enemies = ["n"], damage_random_enemy = ["n"], heal_hero = ["n"], draw = ["n"],
 	gain_coin = ["n"], buff_target = ["a", "h"], buff_others = ["a", "h"], buff_all = ["a", "h"],
 	summon = ["count"], steal_hand = ["n"], steal_deck = ["n"], copy_deck = ["n"], coin_if = ["n"], load_dice = ["n"],
+	burn_deck = ["n"],   # 捨棄手牌不加量：越多越虧
 }
 const CN_NUM := ["零", "一", "兩", "三", "四", "五", "六", "七", "八", "九", "十"]
 
