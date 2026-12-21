@@ -1375,6 +1375,22 @@ def build():
     a(A + "q_goldfish", move([8, 13], BOUNCE), move([9], BOUNCE, phase=3), move([10], BOUNCE, phase=5), move([11], UP8), move([12], UP8, phase=4), fx("drop", x=14, y=28, period=16, life=6))
     a(A + "q_wok", move([4, 5], rep((0, 0), 4) + rep((0, 0), 4)), move([6, 7], UP8), move([8, 9, 10, 11, 12], rep((0, 0), 3) + rep((0, -1), 5)), blink(), fx("steam", x=10, y=7, n=2, gap=11, rise=6))
 
+    # ---- 使用者在工作室做的卡（夜市暗巷）
+    a("c_mxxbd9o8fu", wag([5, 6, 7], (16, 10), deg=6, period=16), show([9], ev(lambda f: f % 16 not in (10, 11))), move([13, 14], UP8),  # 挖西廖添丁
+      fx("glint", rect=(22, 25, 26, 29), at=8, span=4))
+    a("c_mxxbj12iri", move([6, 7, 8, 9, 10, 11, 12, 13], [(0, 0), (0, 0), (0, -1), (0, -1)] * 2),  # 肇事夭夭
+      move([0, 1, 2], [(0, 0), (-1, 0), (-1, 0), (-2, 0), (-2, 0), (-1, 0), (-1, 0), (0, 0)]), wag([14, 16], (4, 5), deg=12, period=8), wag([15], (11, 3), deg=-12, period=8),
+      show([17], ev(lambda f: f % 4 < 2)))
+    a("c_mxxbkedeag", breathe(19, still=[8, 9, 10, 11]), pulse([8, 9], 16, 24, rep((1, 1), 4) + rep((1.12, 1.12), 4)), show([4], ev(lambda f: f % 16 not in (12, 13))),  # 偷心大盜
+      fx("heart", x=26, y=8, period=32, life=14, rise=6))
+    a("c_mxxbljvqib", wag([0], (9, 18), deg=12, period=8), move([4, 6, 8], [(0, 0), (0, -1), (0, -1), (0, 0)] * 2), move([5, 7], [(0, -1), (0, 0), (0, 0), (0, -1)] * 2),  # 凸眼金魚
+      move([11, 12], UP8), fx("bubble", rect=(26, 14, 29, 20), n=2, period=16, life=10))
+    a("c_mxxbmo1e0i", move([8], UP8), move([9], UP8, phase=3), move([10], UP8, phase=5), show([7], ev(lambda f: f % 8 < 5)))  # 提拉不蘇胡
+    a("c_mxxbp3g0za", pulse([3], 14, 16, rep((1, 1), 4) + rep((1.08, 1.08), 4)), wag([9, 10, 11], (15, 16), deg=10, period=8),  # 傳說金漁網
+      fx("glint", rect=(6, 7, 21, 23), at=6, span=6), fx("sparkle", pts=[(5, 6, 4), (27, 8, 14), (24, 24, 24)]))
+    a("c_mxxbtwib8t", move([7, 8, 9, 10, 11], [(0, 0), (1, -1), (1, -1), (0, 0), (-1, 1), (-1, 1), (0, 0), (0, 0)]), wag([5, 6], (4, 12), deg=4, period=8),  # 髒髒的
+      move([13], UP8), move([14], UP8, phase=4))
+
 
 if __name__ == "__main__":
     main()

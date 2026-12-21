@@ -16060,7 +16060,8 @@ func dev_uitest_alley() -> void:
 	meta_on = false
 	my_hero = "chicken"
 	var all: Array = cards.keys().filter(func(id) -> bool: return str(cards[id].get("series", "")) == "s_alley" and not DB.is_up(str(id)))
-	dev_check("夜市暗巷有 24 張卡，圖和動畫都在", all.size() == 24 and all.all(func(id) -> bool:
+	# 內建的 24 張是 c_al_ 開頭；工作室之後加進這個系列的卡也要有圖
+	dev_check("夜市暗巷有內建的 24 張卡，每一張的圖和動畫都在", all.filter(func(id) -> bool: return str(id).begins_with("c_al_")).size() == 24 and all.all(func(id) -> bool:
 		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
 	var long: Array = []
 	for id in all:
@@ -16265,7 +16266,7 @@ func dev_uitest_alley() -> void:
 	# ---- 收藏家
 	prof.extras.erase("title:c_s_alley")
 	dev_check("還沒收集就不能領", col_can("s_alley") == "")
-	for i in 12:
+	for i in (all.size() + 1) / 2:   # 工作室可能又加了卡進這個系列：用實際張數的一半
 		prof.cards[str(all[i])] = 1
 	dev_check("收集到一半可以領一半的獎勵", col_can("s_alley") == "half" and col_ready() >= 1)
 	claim_col("s_alley")

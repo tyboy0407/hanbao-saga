@@ -3009,6 +3009,186 @@
 					"n": 1
 				}
 			]
+		},
+		{
+			"id": "c_mxxbd9o8fu",
+			"series": "s_alley",
+			"name": "挖西廖添丁",
+			"type": "quest",
+			"cost": 1,
+			"rar": 4,
+			"cls": "goldfish",
+			"text": "設下 4 個暗招。\n獎勵：燒掉對手牌庫最上面的 4 張牌，隨機偷走對手 2 張手牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"quest": {
+				"k": "secret",
+				"n": 4
+			},
+			"play": [
+				{
+					"op": "burn_deck",
+					"n": 4
+				},
+				{
+					"op": "steal_hand",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_mxxbj12iri",
+			"series": "s_alley",
+			"name": "肇事夭夭",
+			"type": "spell",
+			"cost": 3,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "隨機捨棄你的一張手牌，隨機偷走對手 2 張手牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "discard",
+					"n": 1
+				},
+				{
+					"op": "steal_hand",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_mxxbkedeag",
+			"series": "s_alley",
+			"name": "偷心大盜",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】隨機偷走對手一張手牌。\n【收攤】從對手的牌庫隨機偷一張牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 5,
+			"kw": [
+				"stealth"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "steal_hand",
+					"n": 1
+				}
+			],
+			"deathrattle": [
+				{
+					"op": "steal_deck",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxxbljvqib",
+			"series": "s_alley",
+			"name": "凸眼金魚",
+			"type": "minion",
+			"cost": 2,
+			"rar": 3,
+			"cls": "goldfish",
+			"text": "【收攤】燒掉對手牌庫最上面的一張牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 1,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "burn_deck",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mxxbmo1e0i",
+			"series": "s_alley",
+			"name": "提拉不蘇胡",
+			"type": "spell",
+			"cost": 5,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "對所有手下造成 2 點傷害，燒掉對手牌庫最上面的 2 張牌。",
+			"auto_text": true,
+			"art_desc": "不衛生的提拉米蘇",
+			"play": [
+				{
+					"op": "damage_all_minions",
+					"n": 2
+				},
+				{
+					"op": "burn_deck",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_mxxbp3g0za",
+			"series": "s_alley",
+			"name": "傳說金漁網",
+			"type": "quest",
+			"cost": 3,
+			"rar": 4,
+			"cls": "goldfish",
+			"text": "從對手那裡拿到 6 張牌。\n獎勵：對所有敵人造成 5 點傷害，你的英雄回復 5 點生命，你的所有手下 +3/+3。",
+			"auto_text": true,
+			"art_desc": "",
+			"quest": {
+				"k": "steal",
+				"n": 6
+			},
+			"play": [
+				{
+					"op": "damage_all_enemies",
+					"n": 5
+				},
+				{
+					"op": "heal_hero",
+					"n": 5
+				},
+				{
+					"op": "buff_all",
+					"a": 3,
+					"h": 3
+				}
+			]
+		},
+		{
+			"id": "c_mxxbtwib8t",
+			"series": "s_alley",
+			"name": "髒髒的",
+			"type": "secret",
+			"cost": 2,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "對手的回合，你的手下陣亡時，從對手的牌庫隨機偷一張牌，【三選一】暗招卡。",
+			"auto_text": true,
+			"art_desc": "",
+			"secret": {
+				"k": "my_death"
+			},
+			"play": [
+				{
+					"op": "steal_deck",
+					"n": 1
+				},
+				{
+					"op": "pick",
+					"from": "secret"
+				}
+			]
 		}
 	]
 }
