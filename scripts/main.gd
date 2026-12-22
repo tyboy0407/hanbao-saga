@@ -1459,7 +1459,7 @@ func tour_settle(lines: Array) -> int:
 			lines.append(["巡迴完成！　再加 %d 食物屑屑" % int(META.TOUR_CLEAR.crumbs), PICK])
 			return int(stg.pot)
 		t.ask = true
-		t.pick = META.roll_boons(t.boons, str(t.hero))
+		t.pick = META.roll_boons(t.boons, str(t.hero), 3, prof.decks.get(str(t.hero), []))
 		result_note = "%s過關！累積獎金 %s 金幣" % [stg.name, money(int(stg.pot))]
 		lines.append(["帶著獎金收攤，還是繼續挑戰下一攤？輸了獎金全沒", GREEN])
 		return 0
@@ -1500,6 +1500,8 @@ func tour_edge_text(stg: Dictionary) -> Array:
 		out.append("起手 +%d" % int(e[1]))
 	if int(e[2]) > 0:
 		out.append("銅板 +%d" % int(e[2]))
+	if int(stg.get("secrets", 0)) > 0:
+		out.append("開場蓋著 %d 個暗招" % int(stg.secrets))
 	return out
 
 
@@ -2886,7 +2888,7 @@ func draw_cut_map() -> void:
 		b.tooltip_text = "%s：%s" % [info.name, info.tip]
 		if boss:
 			var stg: Dictionary = META.cut_foe_stage(act, META.CUT_COLS)
-			b.tooltip_text = "頭目攤：%s（電腦：%s）\n打倒它就過完這一段，+%d 金幣" % [DB.HEROES[c.boss].name, LEVELS[int(stg.level)].name, cut_prize(act, cut_spice())]
+			b.tooltip_text = "頭目攤：%s（電腦：%s，開場蓋著 %d 個暗招）\n打倒它就過完這一段，+%d 金幣" % [DB.HEROES[c.boss].name, LEVELS[int(stg.level)].name, int(stg.get("secrets", 0)), cut_prize(act, cut_spice())]
 		art_node(b, Rect2(7, 7, sz - 14, sz - 14), "hero_" + str(c.boss) if boss else str(info.img), "", 20)
 		if done and int(c.at) != i:
 			b.modulate = Color(1, 1, 1, 0.6)
@@ -2969,7 +2971,8 @@ func draw_cut_shop() -> void:
 		cut_cancel_btn()
 		draw_cut_bar()
 		return
-	label(start_layer, Rect2(0, 72, W, 32), "小吃攤：花零錢買卡（牌組最多 %d 張）" % DB.DECK_SIZE, 23, GOLD, true)
+	var alley: bool = nd.get("alley", false) == true
+	label(start_layer, Rect2(0, 72, W, 32), ("暗巷交易：花零錢買暗招（牌組最多 %d 張）" if alley else "小吃攤：花零錢買卡（牌組最多 %d 張）") % DB.DECK_SIZE, 23, GOLD, true)
 	var items: Array = nd.items
 	var k := 1.15
 	var x0 := (W - items.size() * 176) / 2.0
@@ -2992,12 +2995,12 @@ func draw_cut_shop() -> void:
 		label(b, Rect2(0, 262, 166, 26), DB.RARITY[DB.rar_of(it.id)].name, 14, INK, true)
 	var rp := cut_rm_price()
 	var can_rm: bool = not nd.rm and int(c.change) >= rp and c.deck.size() > META.CUT_MIN_DECK
-	var rb := mk_button(start_layer, Rect2(W / 2 - 330, 440, 320, 60), ("刪一張卡：%d 零錢" % rp) if not nd.rm else "這攤已經刪過卡了", 19, cut_remove_start)
+	var rb := mk_button(start_layer, Rect2(W / 2 - 330, 440, 320, 60), "暗巷只賣暗招" if alley else (("刪一張卡：%d 零錢" % rp) if not nd.rm else "這攤已經刪過卡了"), 19, cut_remove_start)
 	style_button(rb, Color("ffb3d1"))
 	rb.disabled = not can_rm
-	var lb := mk_button(start_layer, Rect2(W / 2 + 10, 440, 320, 60), "離開小吃攤", 20, cut_leave)
+	var lb := mk_button(start_layer, Rect2(W / 2 + 10, 440, 320, 60), "離開暗巷" if alley else "離開小吃攤", 20, cut_leave)
 	style_button(lb, Color("c9c2dd"))
-	label(start_layer, Rect2(0, 512, W, 24), "牌組放滿 %d 張時再買，要選一張換掉。刪卡每攤一次，每刪一次價錢多 20。" % DB.DECK_SIZE, 14, Color("d8cfee"))
+	label(start_layer, Rect2(0, 512, W, 24), ("牌組放滿 %d 張時再買，要選一張換掉。" if alley else "牌組放滿 %d 張時再買，要選一張換掉。刪卡每攤一次，每刪一次價錢多 20。") % DB.DECK_SIZE, 14, Color("d8cfee"))
 	draw_cut_bar()
 
 
@@ -3052,7 +3055,7 @@ func draw_cut_shrine() -> void:
 	mode_tile(Rect2(190, 120, 420, 420), "求平安", "map_shrine", "回復 %d 點生命（生命上限的 %d 成）。現在 %d／%d。" % [heal,
 		roundi(cut_shrine_rate() * 10), int(c.hp), int(c.max_hp)], "生命已經是滿的" if full else "回復 %d 點生命" % heal, Color("c9a7ff"),
 		Callable() if full else cut_shrine_heal)
-	var can_boon: bool = not META.roll_boons(c.boons, c.hero, 2).is_empty()
+	var can_boon: bool = not META.roll_boons(c.boons, c.hero, 2, c.deck).is_empty()
 	mode_tile(Rect2(670, 120, 420, 420), "求生意興隆", "bigger", "從兩個招牌加持裡挑一個，接下來每一場都有效。", "挑一個招牌加持" if can_boon else "加持都拿滿了",
 		Color("ffd36b"), cut_shrine_boon if can_boon else Callable())
 	draw_cut_bar()
@@ -3196,7 +3199,7 @@ func cut_fix() -> void:
 	if str(c.phase) == "boons":
 		if cut_boon_n() < META.CUT_BOONS:
 			if c.pick.is_empty():
-				c.pick = META.roll_boons(c.boons, c.hero, 2)
+				c.pick = META.roll_boons(c.boons, c.hero, 2, c.deck)
 				c.why = "start"
 			if not c.pick.is_empty():
 				return
@@ -3447,7 +3450,8 @@ func cut_fight_opts() -> Dictionary:
 	var sp := cut_spice()
 	return {mode = "cut", boons = c.boons, level = int(stg.level), sr = {rage = META.CUT_SPICE_HELP} if sp >= 3 and col >= META.CUT_COLS else {},
 		foe_hp = int(stg.hp) + int(nx.get("foe_hp", 0)) + (META.CUT_SPICE_HP if sp >= 1 else 0), foe_cards = int(stg.cards) + int(nx.get("foe_cards", 0)),
-		foe_coin = int(stg.coin) + (1 if sp >= 3 and col >= META.CUT_COLS else 0), hero_hp = int(c.hp), hero_max = int(c.max_hp), my_cards = int(nx.get("my_cards", 0))}
+		foe_coin = int(stg.coin) + (1 if sp >= 3 and col >= META.CUT_COLS else 0), hero_hp = int(c.hp), hero_max = int(c.max_hp), my_cards = int(nx.get("my_cards", 0)),
+		foe_secrets = int(stg.get("secrets", 0))}
 
 
 func cut_fight() -> void:
@@ -3504,7 +3508,7 @@ func cut_after_fight(result: String, hp: int, lines: Array) -> int:
 		return prize
 	c.hp = int(c.max_hp)
 	cut_new_act()
-	c.pick = META.roll_boons(c.boons, c.hero, 2)
+	c.pick = META.roll_boons(c.boons, c.hero, 2, c.deck)
 	c.why = "boss"
 	result_note = "打倒頭目！+%d 金幣" % prize
 	lines.append(["生命回滿，下一段：%s" % META.CUT_ACT_NAMES[int(c.act)], GREEN])
@@ -3653,7 +3657,7 @@ func cut_shrine_heal() -> void:
 
 func cut_shrine_boon() -> void:
 	var c: Dictionary = prof.cut
-	var pk: Array = META.roll_boons(c.boons, c.hero, 2)
+	var pk: Array = META.roll_boons(c.boons, c.hero, 2, c.deck)
 	if pk.is_empty():
 		return
 	c.pick = pk
@@ -3678,6 +3682,13 @@ func cut_pick_event() -> String:
 	return id
 
 
+## 暗巷交易擺出來的暗招：這位攤販能用、牌組還放得下的，隨機 CUT_ALLEY_CARDS 張。
+func cut_alley_cards(hid: String, deck: Array) -> Array:
+	var ids: Array = DB.pool().filter(func(id: String) -> bool: return DB.CARDS[id].type == "secret" and DB.usable(id, hid) and not cut_full(deck, id))
+	ids.shuffle()
+	return ids.slice(0, META.CUT_ALLEY_CARDS)
+
+
 ## 神秘攤選了第 k 個選項。
 func cut_event(k: int) -> void:
 	var c: Dictionary = prof.cut
@@ -3689,6 +3700,15 @@ func cut_event(k: int) -> void:
 		return
 	var fx: Dictionary = ev.opts[k].fx
 	if int(fx.get("cost", 0)) > int(c.change) or (fx.has("remove") and c.deck.size() <= META.CUT_MIN_DECK):
+		return
+	if fx.get("alley", false):   # 暗巷交易：變成一個只賣暗招的小攤（買法和小吃攤一樣，牌組滿了要換掉一張）
+		var items: Array = []
+		for id in cut_alley_cards(c.hero, c.deck):
+			items.append({id = id, price = int(META.CUT_ALLEY_PRICE[DB.rar_of(id)]), sold = false})
+		c.node = {t = "shop", items = items, rm = true, mode = "", buy = -1, alley = true}
+		if not cut_sim:
+			snd("ui_click")
+		cut_refresh()
 		return
 	var res: Array = []
 	c.change = int(c.change) - int(fx.get("cost", 0))
@@ -3733,7 +3753,7 @@ func cut_event(k: int) -> void:
 	if fx.get("remove", false):
 		nd.mode = "remove"
 	if fx.get("boon", false):
-		var pk: Array = META.roll_boons(c.boons, c.hero, 2)
+		var pk: Array = META.roll_boons(c.boons, c.hero, 2, c.deck)
 		if not pk.is_empty():
 			c.pick = pk
 			c.why = "event"
@@ -5661,7 +5681,8 @@ func card_cost(pi: int, id: String) -> int:
 	var cost := int(d.cost)
 	if d.type == "minion" and int(P(pi).get("mplay", 0)) == 0:
 		cost = maxi(0, cost - fld("cheap"))
-	if d.type == "secret":   # 場上有【暗招便宜】的手下
+	if d.type == "secret":   # 場上有【暗招便宜】的手下、招牌加持「熟門熟路」
+		cost -= boon(pi, "sec_cheap")
 		for m in P(pi).board:
 			if m.hp > 0:
 				cost -= int(DB.CARDS[m.id].get("secret_cheap", 0))
@@ -8058,6 +8079,7 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 		G["sr"] = opts.get("sr", {}).duplicate(true)      # 攤販踢館的特殊規則（見 story.gd）
 		G["story"] = opts.get("story", {}).duplicate()    # {hero, i}：哪一篇的第幾關
 		G["foe_board"] = opts.get("foe_board", []).duplicate()
+		G["foe_secrets"] = int(opts.get("foe_secrets", 0))   # 黑白切的頭目：開場先蓋著幾個暗招
 		if DB.CARDS.has(str(opts.get("field", ""))):
 			G.field = {id = str(opts.field), by = 1}
 	G.players = [
@@ -8274,6 +8296,10 @@ func begin_play() -> void:
 	busy = true
 	render()
 	await title_intro()
+	for i in boon(0, "sec_start"):   # 招牌加持「暗巷埋伏」
+		await put_secret(0, false)
+	for i in int(G.get("foe_secrets", 0)):
+		await put_secret(1, false)
 	ai_say("hi")
 	await start_turn(G.first)
 	if G.first == 1 and G.over == "" and net_mode != "host":
@@ -12938,7 +12964,7 @@ func dev_simcut_node() -> void:
 			else:
 				cut_up_pick(best)
 		"shrine":
-			if float(c.hp) / float(c.max_hp) < 0.7 or META.roll_boons(c.boons, c.hero, 2).is_empty():
+			if float(c.hp) / float(c.max_hp) < 0.7 or META.roll_boons(c.boons, c.hero, 2, c.deck).is_empty():
 				cut_shrine_heal()
 			else:
 				cut_shrine_boon()
@@ -16853,6 +16879,49 @@ func dev_uitest_thief() -> void:
 	await resolve_deaths()
 	await play_card(0, me.hand[1].uid, null)
 	dev_check("樁腳俠不在了：暗招照常蓋著", not secret_now(0) and me.secrets.size() == 1 and me.secrets[0].id == "c_th_closing")
+	# ---- 黑白切：暗招加持、頭目帶暗招、神秘攤「暗巷交易」
+	var plain_deck: Array = DB.deck_of("chicken").filter(func(id: String) -> bool: return cards[id].type != "secret")
+	var no_cheap := true
+	for k in 60:
+		if META.roll_boons({}, "chicken", 9, plain_deck).has("sec_cheap"):
+			no_cheap = false
+	dev_check("牌組沒有暗招：不會抽到「熟門熟路」", no_cheap)
+	dev_check("牌組有暗招：抽得到「熟門熟路」", META.roll_boons({}, "chicken", 99, plain_deck + ["c_al_peel"]).has("sec_cheap"))
+	dev_check("三段的頭目各蓋著 1、2、3 個暗招", range(3).all(func(a: int) -> bool: return int(META.cut_foe_stage(a, META.CUT_COLS).get("secrets", 0)) == a + 1)
+		and int(META.cut_foe_stage(0, 0).get("secrets", 0)) == 0)
+	new_game("chicken", "boba", DB.deck_of("chicken"), DB.deck_of("boba"), 0, 0, 2, {mode = "cut", first = 0, boons = {sec_start = 1, sec_cheap = 1}, foe_secrets = 2})
+	await begin_play()
+	await dev_wait_idle()
+	dev_check("暗巷埋伏：開場自己先蓋一張；頭目開場蓋著 2 個", secrets_of(0).size() == 1 and secrets_of(1).size() == 2)
+	dev_check("熟門熟路：暗招少 1 費", card_cost(0, "c_al_slap") == int(cards.c_al_slap.cost) - 1 and card_cost(0, "lil") == int(cards.lil.cost))
+	render()
+	await pause(0.6)
+	await shot(dir + "/uitest_cut_boss_secret.png")
+	G = {}
+	var keep_cut: Dictionary = prof.cut.duplicate(true)
+	var cc := cut_blank("chicken")
+	cc.deck = DB.deck_of("chicken").filter(func(id: String) -> bool: return cards[id].type != "secret")
+	while cc.deck.size() < DB.DECK_SIZE:
+		cc.deck.append("lil")
+	cc.phase = "map"
+	cc.change = 200
+	cc.node = {t = "event", ev = "alley", done = false, res = "", mode = ""}
+	prof.cut = cc
+	cut_event(0)
+	var nd: Dictionary = prof.cut.node
+	dev_check("暗巷交易：擺出 3 張這位攤販能用的暗招，比小吃攤便宜", str(nd.t) == "shop" and nd.get("alley", false) and nd.items.size() == 3
+		and nd.items.all(func(it: Dictionary) -> bool: return cards[it.id].type == "secret" and DB.usable(it.id, "chicken") and int(it.price) < int(META.CUT_PRICE[DB.rar_of(it.id)])))
+	await frames(2)
+	await shot(dir + "/uitest_cut_alley.png")
+	var sid: String = nd.items[0].id
+	var ch0 := int(prof.cut.change)
+	cut_buy(0)
+	dev_check("牌組滿 30 張：要選一張換掉", str(nd.mode) == "swap")
+	var out_id: String = prof.cut.deck[0]
+	var n_out: int = prof.cut.deck.count(out_id)
+	cut_swap(out_id)
+	dev_check("換進牌組、扣零錢，牌組還是 30 張", prof.cut.deck.has(sid) and prof.cut.deck.count(out_id) == n_out - 1 and prof.cut.deck.size() == DB.DECK_SIZE and int(prof.cut.change) == ch0 - int(nd.items[0].price))
+	prof.cut = keep_cut
 	# ---- 電腦會用角色卡
 	me = dev_alley_game()
 	foe = P(1)

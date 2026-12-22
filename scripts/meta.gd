@@ -76,6 +76,8 @@ const BOONS := {
 	sturdy = {name = "加大份", text = "你的手下上場時生命 +1。", max = 2, img = "bigger"},
 	heal = {name = "養生湯", text = "你的每個回合開始時，攤販回復 2 點生命。", max = 2, img = "power_bowl"},
 	helper = {name = "工讀生", text = "每場開打時，場上先站一個「鍋貼小弟」。", max = 2, img = "lil"},
+	sec_start = {name = "暗巷埋伏", text = "每場開打時，先隨機蓋下一張暗招。", max = 2, img = "c_th_lookout"},
+	sec_cheap = {name = "熟門熟路", text = "你的暗招少 1 費。", max = 1, img = "c_th_advisor", need = "secret"},   # need：牌組裡有暗招才會出現
 	# 攤販專屬（hero：只有用這位攤販時才會抽到）
 	ck_spell = {name = "老油條", text = "你的法術傷害 +1。", max = 1, img = "chili", hero = "chicken"},
 	ck_oil = {name = "大火快炸", text = "攤販能力「彈油」改成造成 2 點傷害。", max = 1, img = "power_oil", hero = "chicken"},
@@ -123,6 +125,8 @@ const CUT_LANES := 5              # 地圖有幾條直排
 const CUT_PATHS := 6              # 產生地圖時畫幾條路
 const CUT_MIN_DECK := 20          # 刪卡最少要留幾張
 const CUT_PRICE := [30, 45, 65, 95, 140]   # 小吃攤賣卡的價錢（照稀有度）
+const CUT_ALLEY_PRICE := [15, 30, 45, 70, 100]   # 神秘攤「暗巷交易」賣暗招的價錢（照稀有度）
+const CUT_ALLEY_CARDS := 3
 const CUT_REMOVE := 40            # 刪一張卡的價錢（每刪一次 +20）
 const CUT_UP := 35                # 升級一張卡的價錢（每升一次 +10）
 const CUT_SHRINE_HEAL := 0.3     # 廟口回生命上限的幾成
@@ -139,14 +143,14 @@ const CUT_NODES := {
 const CUT_NODE_W := {fight = 42, event = 22, shop = 12, upgrade = 14, shrine = 10}
 const CUT_ACT_NAMES := ["入口小吃區", "廟口大街", "夜市霸主的地盤"]
 ## 每一段夜市：fights 是一般打架攤的對手（照路口分成前、中、後三組），boss 是頭目；change 是打贏拿的零錢。
-## level 電腦難度；hp／cards／coin 對手多幾點生命、起手多幾張牌、多幾枚銅板。數值是用 --simcut 量出來的。
+## level 電腦難度；hp／cards／coin 對手多幾點生命、起手多幾張牌、多幾枚銅板；secrets 頭目開場先蓋著幾個隨機暗招（2026-12-22 加上暗招時，頭目的生命和起手牌調少，過關率才不變）。數值是用 --simcut 量出來的。
 const CUT_ACTS := [
 	{fights = [{level = 0, hp = 0, cards = 0, coin = 0}, {level = 0, hp = 4, cards = 0, coin = 0}, {level = 1, hp = 0, cards = 0, coin = 0}],
-		boss = {level = 2, hp = 10, cards = 1, coin = 0}, change = 18, boss_change = 60},
+		boss = {level = 2, hp = 6, cards = 0, coin = 0, secrets = 1}, change = 18, boss_change = 60},
 	{fights = [{level = 2, hp = 0, cards = 0, coin = 0}, {level = 2, hp = 6, cards = 1, coin = 0}, {level = 2, hp = 10, cards = 1, coin = 0}],
-		boss = {level = 2, hp = 16, cards = 2, coin = 1}, change = 24, boss_change = 80},
+		boss = {level = 2, hp = 10, cards = 1, coin = 1, secrets = 2}, change = 24, boss_change = 80},
 	{fights = [{level = 3, hp = 0, cards = 0, coin = 0}, {level = 3, hp = 8, cards = 1, coin = 0}, {level = 3, hp = 14, cards = 1, coin = 1}],
-		boss = {level = 3, hp = 30, cards = 2, coin = 2}, change = 30, boss_change = 0},
+		boss = {level = 3, hp = 22, cards = 1, coin = 2, secrets = 3}, change = 30, boss_change = 0},
 ]
 
 ## 第 act 段（0 起算）第 col 個路口的打架攤對手；col == CUT_COLS 是頭目。
@@ -159,7 +163,7 @@ static func cut_foe_stage(act: int, col: int) -> Dictionary:
 
 ## 神秘攤的事件。每個選項的 fx：
 ##   cost 先付零錢（不夠就不能選）、change 拿零錢、hp 回／扣生命、max_hp 生命上限、full 回滿生命、
-##   boon 挑一個招牌加持、up 隨機升級一張卡、remove 刪一張卡、gamble [機率, 零錢] 賭一把、
+##   boon 挑一個招牌加持、up 隨機升級一張卡、remove 刪一張卡、gamble [機率, 零錢] 賭一把、alley 打開只賣暗招的小攤、
 ##   next 下一場打架的條件（foe_hp 對手生命、foe_cards 對手起手牌、my_cards 你的起手牌、bonus 打贏多拿零錢）。
 const CUT_EVENTS := [
 	{id = "fortune", name = "算命仙", img = "fortune", text = "算命仙瞇著眼睛說：「你下一場會走運……不過手會有點慢。」",
@@ -187,6 +191,9 @@ const CUT_EVENTS := [
 	{id = "sale", name = "清倉大拍賣", img = "takeout", text = "收攤前的跳樓大拍賣，連你的貨都有人要收。",
 		opts = [{text = "賣掉一張卡", note = "從牌組刪掉一張卡，拿 15 零錢", fx = {remove = true, change = 15}},
 			{text = "不賣", note = "沒事發生", fx = {}}]},
+	{id = "alley", name = "暗巷交易", img = "c_th_deal", text = "巷子裡有人壓低聲音叫住你：「要不要看看好貨？都是道上的暗招，別處買不到。」",
+		opts = [{text = "看看貨", note = "從三張暗招裡花零錢買，比小吃攤便宜", fx = {alley = true}},
+			{text = "快步走開", note = "沒事發生", fx = {}}]},
 	{id = "rival", name = "隔壁攤搶生意", img = "champion", text = "隔壁攤老闆下戰帖：「下一場讓你見識我的厲害！」",
 		opts = [{text = "接受挑戰", note = "下一場對手起手多一張牌，打贏多拿 50 零錢", fx = {next = {foe_cards = 1, bonus = 50}}},
 			{text = "不理他", note = "沒事發生", fx = {}}]},
@@ -518,9 +525,12 @@ static func daily_rule(day: String = "") -> String:
 
 
 ## 給玩家挑的 n 個加持（已經疊滿的、別位攤販專屬的不會出現）。hero：這次用的攤販。
-static func roll_boons(have: Dictionary, hero: String = "", n: int = 3) -> Array:
+## deck：給了的話，要求牌組裡有某種卡的加持（need）只在有那種卡時才會出現。
+static func roll_boons(have: Dictionary, hero: String = "", n: int = 3, deck = null) -> Array:
 	var ids: Array = []
 	for id in BOONS:
+		if deck is Array and BOONS[id].has("need") and not deck.any(func(c) -> bool: return DB.CARDS.has(str(c)) and DB.CARDS[str(c)].type == str(BOONS[id].need)):
+			continue
 		if int(have.get(str(id), 0)) < int(BOONS[id].max) and boon_for(str(id), hero):
 			ids.append(str(id))   # 存成一般字串：之後要跟存檔讀回來的比
 	ids.shuffle()
