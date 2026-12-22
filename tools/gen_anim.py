@@ -1418,6 +1418,7 @@ def build():
     a("c_th_masked", breathe(22, still=[0, 1]), blink([6]), show([9], ev(lambda f: f % 16 in (4, 5, 6))), fx("glint", rect=(8, 13, 24, 15), at=14, span=6))
     a("c_th_guard", breathe(22, still=[9, 10, 11, 12]), wag([8], (24, 31), deg=8, period=16), blink([6]))
     a("c_th_phantom", wag([0, 1, 2], (8, 15), deg=8, period=8), wag([3, 4, 5], (16, 13), deg=6, period=8, phase=2), wag([6, 7, 8], (23, 15), deg=8, period=8, phase=4))
+    a("c_th_rigger", breathe(22, still=[10, 11, 12]), wag([10, 11, 12], (23, 21), deg=9, period=8), blink([7]), fx("glint", rect=(1, 5, 3, 23), at=4, span=6))
     a("c_th_boss", breathe(20, still=[0, 1, 2]), wag([8], (19, 18), deg=10, period=8), fx("glint", rect=(8, 11, 24, 14), at=10, span=6))
     a("c_th_signal", wag([0, 1, 2, 3, 4, 5, 6], (15, 27), deg=5, period=16), show([8], ev(lambda f: f % 8 < 5)))
     a("c_th_backup", wag([9, 10], (24, 16), deg=6, period=8), fx("glint", rect=(13, 8, 17, 16), at=4, span=6))

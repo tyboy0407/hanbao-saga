@@ -381,6 +381,7 @@ function autoText(c) {
   if (c.type === "hero") return `英雄能力變成「${c.power_name}」（${c.power_cost} 費）：${phrases(c, "power")}。`
     + ((c.play || []).length ? `\n變身時也${phrases(c, "play")}。` : "");
   if (c.type === "minion" && c.secret_cheap > 0) lines0.push(`你的暗招少 ${c.secret_cheap} 費。`);
+  if (c.type === "minion" && c.secret_now) lines0.push(`在場上時，你打出的暗招直接發動。`);
   const lines = [...lines0];
   if (c.type === "minion" && c.luck_up > 0) lines.push(`你擲的骰子點數 +${c.luck_up}。`);
   if (c.type === "minion" && c.luck_down > 0) lines.push(`對手擲的骰子點數 -${c.luck_down}。`);
@@ -523,7 +524,8 @@ function cardForm(c) {
       <label><input type="checkbox" data-f="reroll" ${c.reroll ? "checked" : ""}>耍賴重擲 <small>每回合第一次擲出 3 點以下時，自動重擲一次</small></label>
       <label>對手骰子點數 −<input type="number" min="0" max="5" value="${c.luck_down || 0}" data-f="luck_down" style="width:64px"> <small>這個手下在場上時，對手擲的骰子點數減少（最少 1 點）</small></label>
       <label><input type="checkbox" data-f="doll" ${c.doll ? "checked" : ""}>算是布偶 <small>「強化自己場上的布偶」會強化到它</small></label>` : ""}
-      ${B().ops.set_secret ? `<label>暗招便宜 −<input type="number" min="0" max="3" value="${c.secret_cheap || 0}" data-f="secret_cheap" style="width:64px"> <small>這個手下在場上時，你的暗招少幾費（0 就是沒有）</small></label>` : ""}</div>`;
+      ${B().ops.set_secret ? `<label>暗招便宜 −<input type="number" min="0" max="3" value="${c.secret_cheap || 0}" data-f="secret_cheap" style="width:64px"> <small>這個手下在場上時，你的暗招少幾費（0 就是沒有）</small></label>
+      <label><input type="checkbox" data-f="secret_now" ${c.secret_now ? "checked" : ""}>暗招直接發動 <small>這個手下在場上時，你打出的暗招不用蓋，馬上發動（要對象的隨機挑敵方手下）</small></label>` : ""}</div>`;
   }
   if (c.type === "field") {
     const r = B().fields[c.field.k];
@@ -705,7 +707,7 @@ function onEdit(ev) {
   } else if (el.dataset.f) {
     const f = el.dataset.f;
     if (f === "type") switchType(c, el.value);
-    else if (f === "auto_text" || f === "reroll" || f === "doll" || f === "token") c[f] = el.checked;
+    else if (f === "auto_text" || f === "reroll" || f === "doll" || f === "token" || f === "secret_now") c[f] = el.checked;
     else if (el.type === "number") { if (ev.type === "change" || el.value !== "") c[f] = num(el); }
     else if (f === "rar") c.rar = +el.value;
     else c[f] = el.value;
@@ -724,7 +726,7 @@ function switchType(c, type) {
   if (c.type === type) return;
   const own = ["field", "secret", "quest", "hero"];
   if (own.includes(type) || own.includes(c.type)) {    // 領域、暗招、任務和其他類型的欄位完全不同：換過去就從頭開始
-    for (const k of ["play", "battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll", "luck_down", "doll", "target", "field", "secret", "quest", "power", "power_name", "power_cost", "power_text", "secret_cheap", "on_flip"]) delete c[k];
+    for (const k of ["play", "battlecry", "deathrattle", "end_turn", "on_roll", "atk", "hp", "kw", "spell_power", "luck_up", "reroll", "luck_down", "doll", "target", "field", "secret", "quest", "power", "power_name", "power_cost", "power_text", "secret_cheap", "secret_now", "on_flip"]) delete c[k];
     if (type === "hero") Object.assign(c, { play: [], power: [], power_name: "新能力", power_cost: 2 });
     if (type === "secret") { c.secret = { k: Object.keys(B().secrets)[0] }; c.play = []; }
     if (type === "quest") { c.quest = { k: Object.keys(B().quests)[0], n: 5 }; c.play = []; }

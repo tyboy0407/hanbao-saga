@@ -21,8 +21,9 @@ const KW := {
 	field = {name = "領域", tip = "雙方都受影響，場上只有一個。被新的領域蓋掉就失效，洗回主人的牌庫。"},
 	doll = {name = "布偶", tip = "小布偶、大布偶、絨毛布偶都算布偶，有些卡會強化它們。"},
 	pick = {name = "三選一", tip = "亮出三張卡，挑一張放進手牌。"},
-	secret = {name = "暗招", tip = "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 3 張，同名的只能蓋一張。"},
+	secret = {name = "暗招", tip = "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 6 張，同名的只能蓋一張。"},
 	quest = {name = "任務", tip = "一副牌只能帶一張，開場一定在手上。打出後開始累積，完成就拿獎勵。"},
+	secret_now = {name = "暗招直接發動", tip = "它在場上時，你打出的暗招不用蓋，馬上發動效果（不佔暗招的位置）。要對象的效果隨機挑一個敵方手下，要複製的牌從對手的手牌隨機複製一張。"},
 	hero = {name = "角色卡", tip = "打出後你變成這個角色：頭像、名字和英雄能力都換掉，生命和牌組不變。這場對戰一直有效。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
@@ -542,7 +543,7 @@ const SECRETS := {
 	foe_swarm = {label = "對手打出手下後，場上有 3 個以上手下時", minion = true, card = true},
 	foe_end = {label = "對手的回合結束時"},
 }
-const MAX_SECRETS := 3
+const MAX_SECRETS := 6
 ## 任務：打出之後開始累積，{n} 是要做幾次。累積的地方在 main.gd，找 quest_tick(" 就看得到。
 const QUESTS := {
 	spell = {label = "打出法術", text = "打出 {n} 張法術", unit = "張"},
@@ -782,6 +783,8 @@ static func _build_card(c: Dictionary):
 		var cheap := _int(c.get("secret_cheap"), 0, 3)
 		if cheap > 0:
 			d.secret_cheap = cheap   # 在場上時，你的暗招少 N 費
+		if c.get("secret_now", false) == true:
+			d.secret_now = true   # 在場上時，你打出的暗招直接發動（夜市樁腳俠）
 		d.atk = _int(c.get("atk"), 0, 20)
 		d.hp = _int(c.get("hp"), 1, 30, 1)
 		var kw: Array = []

@@ -162,6 +162,8 @@ def clean(data, base):
             cheap = as_int(c.get("secret_cheap") or 0, 0, 3, what + "的暗招便宜")
             if cheap:
                 out["secret_cheap"] = cheap
+            if c.get("secret_now") is True:
+                out["secret_now"] = True
             out["atk"] = as_int(c.get("atk"), 0, 20, what + "的攻擊力")
             out["hp"] = as_int(c.get("hp"), 1, 30, what + "的生命")
             kw = c.get("kw") if isinstance(c.get("kw"), list) else []

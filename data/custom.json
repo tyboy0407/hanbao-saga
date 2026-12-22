@@ -3398,7 +3398,7 @@
 			"cost": 1,
 			"rar": 0,
 			"cls": "neutral",
-			"text": "【登場】你每有一個蓋著的暗招，自己 +1/+1。",
+			"text": "【登場】你每有一個蓋著的暗招，自己 +1 攻擊力。",
 			"auto_text": false,
 			"art_desc": "踮腳尖張望的小弟",
 			"atk": 1,
@@ -3409,7 +3409,7 @@
 				{
 					"op": "secret_buff",
 					"a": 1,
-					"h": 1
+					"h": 0
 				}
 			]
 		},
@@ -3440,7 +3440,7 @@
 			"series": "s_thief",
 			"name": "開鎖師傅",
 			"type": "minion",
-			"cost": 3,
+			"cost": 4,
 			"rar": 1,
 			"cls": "neutral",
 			"text": "【登場】從你的牌庫拿 1 張暗招，直接蓋上。",
@@ -3504,7 +3504,7 @@
 			"cost": 3,
 			"rar": 1,
 			"cls": "neutral",
-			"text": "【暗招翻開】自己 +2/+2。",
+			"text": "【暗招翻開】自己 +1/+1。",
 			"auto_text": false,
 			"art_desc": "在屋頂上跳躍的飛賊",
 			"atk": 3,
@@ -3514,8 +3514,8 @@
 			"on_flip": [
 				{
 					"op": "buff_self",
-					"a": 2,
-					"h": 2
+					"a": 1,
+					"h": 1
 				}
 			]
 		},
@@ -3547,7 +3547,7 @@
 			"series": "s_thief",
 			"name": "蒙面俠盜",
 			"type": "minion",
-			"cost": 4,
+			"cost": 5,
 			"rar": 2,
 			"cls": "neutral",
 			"text": "【登場】隨機蓋下 1 張暗招。",
@@ -3574,7 +3574,7 @@
 			"cost": 5,
 			"rar": 2,
 			"cls": "neutral",
-			"text": "【暗招翻開】你的所有手下 +1/+1。",
+			"text": "【暗招翻開】你的所有手下 +1 攻擊力。",
 			"auto_text": false,
 			"art_desc": "拿著警棍站在鐵窗前的守衛",
 			"atk": 4,
@@ -3587,7 +3587,7 @@
 				{
 					"op": "buff_all",
 					"a": 1,
-					"h": 1
+					"h": 0
 				}
 			]
 		},
@@ -3596,10 +3596,10 @@
 			"series": "s_thief",
 			"name": "千面怪盜",
 			"type": "minion",
-			"cost": 6,
+			"cost": 7,
 			"rar": 3,
 			"cls": "neutral",
-			"text": "【登場】隨機蓋下 1 張暗招，然後你每有一個暗招，自己 +1/+1。",
+			"text": "【登場】隨機蓋下 1 張暗招，然後你每有一個暗招，自己 +1 攻擊力。",
 			"auto_text": false,
 			"art_desc": "一手拿著好幾張面具的怪盜",
 			"atk": 4,
@@ -3614,7 +3614,7 @@
 				{
 					"op": "secret_buff",
 					"a": 1,
-					"h": 1
+					"h": 0
 				}
 			]
 		},
@@ -3626,7 +3626,7 @@
 			"cost": 7,
 			"rar": 3,
 			"cls": "neutral",
-			"text": "【登場】從你的牌庫拿暗招直接蓋上，最多 3 張。\n【暗招翻開】隨機對敵人造成 2 點傷害。",
+			"text": "【登場】從你的牌庫拿暗招直接蓋上，最多 2 張。\n【暗招翻開】隨機對敵人造成 2 點傷害。",
 			"auto_text": false,
 			"art_desc": "叼著牙籤、穿花襯衫的老大",
 			"atk": 6,
@@ -3636,7 +3636,7 @@
 			"battlecry": [
 				{
 					"op": "set_secret",
-					"n": 3
+					"n": 2
 				}
 			],
 			"on_flip": [
@@ -3692,7 +3692,7 @@
 			"series": "s_thief",
 			"name": "黑市交易",
 			"type": "spell",
-			"cost": 3,
+			"cost": 4,
 			"rar": 1,
 			"cls": "neutral",
 			"text": "隨機蓋下 2 張暗招。",
@@ -3736,11 +3736,11 @@
 			"cost": 5,
 			"rar": 4,
 			"cls": "neutral",
-			"text": "英雄能力變成「順手牽羊」（2 費）：隨機蓋下 1 張暗招。\n變身時隨機蓋下 2 張暗招。",
+			"text": "英雄能力變成「順手牽羊」（3 費）：隨機蓋下 1 張暗招。\n變身時隨機蓋下 2 張暗招。",
 			"auto_text": false,
 			"art_desc": "戴大禮帽和單片眼鏡的怪盜頭像",
 			"power_name": "順手牽羊",
-			"power_cost": 2,
+			"power_cost": 3,
 			"power_text": "隨機蓋下 1 張暗招。",
 			"play": [
 				{
@@ -3782,6 +3782,23 @@
 					"from": "secret"
 				}
 			]
+		},
+		{
+			"id": "c_th_rigger",
+			"series": "s_thief",
+			"name": "夜市樁腳俠",
+			"type": "minion",
+			"cost": 5,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "在場上時，你打出的暗招不用蓋，直接發動。",
+			"auto_text": false,
+			"art_desc": "拿著大聲公、肩上披著彩帶到處拜票的樁腳",
+			"secret_now": true,
+			"atk": 2,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 0
 		}
 	]
 }

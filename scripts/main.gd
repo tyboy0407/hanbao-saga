@@ -6157,7 +6157,7 @@ func why_unplayable(pi: int, uid: int) -> String:
 		return "場上已經是【%s】了" % d.name
 	if d.type == "minion" and p.board.size() >= MAX_BOARD:
 		return "場上已經滿了！"
-	if d.type == "secret":
+	if d.type == "secret" and not secret_now(pi):   # 樁腳俠在場上就直接發動，不佔位置
 		if secrets_of(pi).any(func(s: Dictionary) -> bool: return DB.base_of(str(s.id)) == DB.base_of(c.id)):
 			return "已經蓋著一張【%s】了" % d.name
 		if secrets_of(pi).size() >= DB.MAX_SECRETS:
@@ -6591,13 +6591,50 @@ func spring(k: String, trig = null, card: String = "") -> bool:
 		trig_stop = false
 		render()
 		await wait(0.4)
-		for m in P(pi).board.duplicate():
-			if m.hp > 0 and DB.CARDS[m.id].has("on_flip") and G.over == "":
-				float_text(m.uid, "暗招翻開！", Color("d9c2ff"), "buff")
-				await run_effect(DB.CARDS[m.id].on_flip, pi, m, null)
-				render()
-				await wait(0.3)
+		await flip_followers(pi)
 	return stopped
+
+
+## 這一邊的暗招翻開（或直接發動）了：場上有【暗招翻開】的手下跟著發動。
+func flip_followers(pi: int) -> void:
+	for m in P(pi).board.duplicate():
+		if m.hp > 0 and DB.CARDS[m.id].has("on_flip") and G.over == "":
+			float_text(m.uid, "暗招翻開！", Color("d9c2ff"), "buff")
+			await run_effect(DB.CARDS[m.id].on_flip, pi, m, null)
+			render()
+			await wait(0.3)
+
+
+## 場上有沒有讓暗招直接發動的手下（夜市樁腳俠）。
+func secret_now(pi: int) -> bool:
+	return P(pi).board.any(func(m: Dictionary) -> bool: return m.hp > 0 and DB.CARDS[m.id].get("secret_now", false))
+
+
+## 夜市樁腳俠在場上時打出的暗招：不用蓋，當作條件已經滿足，馬上發動。
+## 要對象的效果（攻擊的手下、打出的手下）隨機挑一個敵方手下；要複製的牌從對手的手牌隨機複製一張；「讓那件事失效」沒有東西可以擋，就沒作用。
+func instant_secret(pi: int, id: String) -> void:
+	var d: Dictionary = DB.CARDS[id]
+	var foes: Array = P(1 - pi).board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
+	var trig = null if foes.is_empty() else foes.pick_random()
+	var foe_hand: Array = P(1 - pi).hand
+	quest_tick(pi, "secret")
+	if not dry:
+		trick_stat(pi, "secret_flips")
+		log_msg("%s的暗招【%s】直接發動" % [who(pi), d.name])
+		render()
+		net_fx({k = "flip", pi = 1 - pi, id = id})
+		await trick_show(pi, id, "暗招直接發動！", SECRET_C, char_pos(P(pi).hero.uid))
+	trig_stop = false
+	trig_card = "" if foe_hand.is_empty() else str(foe_hand.pick_random().id)
+	if not dry:
+		await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), trig)
+	await run_effect(d.play, pi, null, trig)
+	trig_stop = false
+	trig_card = ""
+	render()
+	if not dry:
+		await wait(0.4)
+	await flip_followers(pi)
 
 
 ## 英雄要倒下的時候，有對應的暗招就先留 1 點生命。
@@ -6612,7 +6649,12 @@ func last_stand() -> void:
 
 ## 暗招的小圓牌在畫面上的位置。
 func secret_spot(pi: int, i: int) -> Vector2:
-	return (hero_boxes[pi] as Control).position + Vector2(161.0 - i * 34.0, 19.0)
+	return (hero_boxes[pi] as Control).position + Vector2(secret_x(maxi(secrets_of(pi).size(), i + 1), i) + 15.0, 19.0)
+
+
+## 第 i 個暗招小圓牌的左邊（從頭像往左排）。蓋到 6 個時排密一點，才不會超出攤販名字那一欄。
+func secret_x(count: int, i: int) -> float:
+	return 146.0 - i * (34.0 if count <= 5 else 27.0)
 
 
 func secret_set_fx(pi: int, id: String, from: Vector2) -> void:
@@ -6756,7 +6798,7 @@ func render_tricks(pi: int, box: Control) -> void:
 	for i in list.size():
 		var id := str(list[i].id)
 		var known: bool = DB.CARDS.has(id)
-		var c := plain(box, Rect2(146.0 - i * 34.0, 4, 30, 30), Control.MOUSE_FILTER_STOP)
+		var c := plain(box, Rect2(secret_x(list.size(), i), 4, 30, 30), Control.MOUSE_FILTER_STOP)
 		panel(c, Rect2(0, 0, 30, 30), sb(Color("3b2163"), SECRET_C, 3, 15, Color(SECRET_C, 0.6), 6))
 		if known:
 			art_node(c, Rect2(4, 4, 22, 22), id, "", 12)
@@ -7126,7 +7168,8 @@ func play_card(pi: int, uid: int, target) -> void:
 	if d.type == "minion":
 		p["mplay"] = int(p.get("mplay", 0)) + 1
 	erase_uid(p.hand, uid)
-	var sly: bool = d.type == "secret"   # 暗招：不能讓對手知道是哪一張
+	var now: bool = d.type == "secret" and secret_now(pi)   # 夜市樁腳俠在場上：不用蓋，直接發動
+	var sly: bool = d.type == "secret" and not now   # 暗招：不能讓對手知道是哪一張
 	log_msg("對手設下一個暗招" if sly and pi == 1 else "%s打出【%s】" % [who(pi), d.name])
 	add_history({pi = pi, kind = "play", img = card.id, card = card.id, bg = DB.CLS_COLOR[d.get("cls", "neutral")],
 		name = d.name, tgt = target_desc(target), hide = sly})
@@ -7136,6 +7179,11 @@ func play_card(pi: int, uid: int, target) -> void:
 	if card.id != "coin":
 		tally(pi, "cards", 1)
 		p["cplay"] = int(p.get("cplay", 0)) + 1
+	if now:
+		await instant_secret(pi, card.id)
+		await resolve_deaths()
+		await after_play(pi, card.id)
+		return
 	if sly:
 		p.secrets.append({uid = next_uid(), id = card.id})
 		quest_tick(pi, "secret")
@@ -8286,6 +8334,8 @@ func tips_for(d: Dictionary) -> Array:
 		out.append(DB.KW[d.type])
 	if d.has("on_flip"):
 		out.append(DB.KW.on_flip)
+	if d.get("secret_now", false):
+		out.append(DB.KW.secret_now)
 	if DB.has_pick(d):
 		out.append(DB.KW.pick)
 	if DB.has_freeze(d):
@@ -16299,7 +16349,7 @@ func dev_uitest_alley() -> void:
 	dev_check("暗招蓋在桌上，同名的不能再蓋", me.secrets.size() == 1 and why_unplayable(0, me.hand[0].uid).contains("已經蓋著"))
 	await play_card(0, me.hand[1].uid, null)
 	await play_card(0, me.hand[1].uid, null)
-	dev_check("最多蓋三個", me.secrets.size() == 3 and why_unplayable(0, me.hand[1].uid).contains("最多"))
+	dev_check("不一樣的暗招可以一直蓋", me.secrets.size() == 3 and why_unplayable(0, me.hand[1].uid) == "")
 	var sv: Dictionary = snapshot_for_guest()
 	dev_check("連線：對手只看得到幾個，看不到是哪一張", sv.players[1].secrets.size() == 3 and sv.players[1].secrets.all(func(c: Dictionary) -> bool: return c.id == "")
 		and not JSON.stringify(sv).contains("c_al_peel"))
@@ -16637,7 +16687,7 @@ func dev_uitest_thief() -> void:
 	var cards := DB.CARDS
 	var dir := OS.get_user_data_dir()
 	var all: Array = DB.pool("", "s_thief")
-	dev_check("夜市神偷幫有 24 張卡，每一張的圖和動畫都在", all.size() == 24 and all.all(func(id) -> bool:
+	dev_check("夜市神偷幫有 25 張卡，每一張的圖和動畫都在", all.size() == 25 and all.all(func(id) -> bool:
 		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
 	dev_check("角色卡廖添丁有圖，但不會出現在卡包、圖鑑和三選一", cards.has("c_hero_liao") and cards.c_hero_liao.type == "hero"
 		and ResourceLoader.exists("res://art/c_hero_liao.png") and not DB.pool().has("c_hero_liao") and DB.is_solo("c_hero_liao"))
@@ -16693,9 +16743,10 @@ func dev_uitest_thief() -> void:
 	await play_card(0, me.hand[0].uid, null)
 	dev_check("夜市怪盜：變身時隨機蓋下 2 張不一樣的暗招", hero_name(0) == "夜市怪盜" and me.secrets.size() == 2 and me.secrets[0].id != me.secrets[1].id)
 	await use_power(0, null)
-	dev_check("夜市怪盜的能力：再蓋 1 張，蓋滿 3 張", me.secrets.size() == 3)
+	dev_check("夜市怪盜的能力：再蓋 1 張，變成 3 張", me.secrets.size() == 3)
+	me.secrets = ["c_al_peel", "c_al_slap", "c_al_tip", "c_al_recipe", "c_al_check", "c_al_third"].map(func(id: String) -> Dictionary: return {uid = next_uid(), id = id})
 	await use_power(0, null)
-	dev_check("蓋滿了再用也不會出錯", me.secrets.size() == 3)
+	dev_check("蓋滿 6 個了再用也不會出錯", me.secrets.size() == 6)
 	# ---- 直接蓋暗招、你每有一個暗招就強化、暗招便宜、有暗招才拿銅板
 	me = dev_alley_game()
 	foe = P(1)
@@ -16714,7 +16765,7 @@ func dev_uitest_thief() -> void:
 	me.hand = [{uid = next_uid(), id = "c_th_lookout"}]
 	await play_card(0, me.hand[0].uid, null)
 	var look: Dictionary = me.board[me.board.size() - 1]
-	dev_check("把風小弟：有 3 個暗招，變成 4/4", look.atk == 4 and look.hp == 4)
+	dev_check("把風小弟：有 3 個暗招，變成 4/1", look.atk == 4 and look.hp == 1)
 	var c1: int = me.coins
 	me.hand = [{uid = next_uid(), id = "c_th_fence"}]
 	await play_card(0, me.hand[0].uid, null)
@@ -16759,7 +16810,7 @@ func dev_uitest_thief() -> void:
 	me.hand = []
 	await end_turn(1)
 	dev_check("收攤突襲：對手的回合結束時，所有敵方手下受 2 點傷害", foe.board.filter(func(m: Dictionary) -> bool: return m.hp > 0).is_empty() and me.secrets.is_empty())
-	dev_check("夜市飛賊：暗招翻開時 +2/+2", fly.atk == 3 + 2 and fly.hp == 2 + 2)
+	dev_check("夜市飛賊：暗招翻開時 +1/+1", fly.atk == 3 + 1 and fly.hp == 2 + 1)
 	dev_check("巷口扒手：暗招翻開時偷對手 1 張手牌", me.hand.size() == 1 and foe.hand.size() == 1)
 	G.active = 1
 	foe.board = []
@@ -16771,6 +16822,37 @@ func dev_uitest_thief() -> void:
 	await attack(att, me.hero)
 	await resolve_deaths()
 	dev_check("天羅地網：攻擊英雄的手下被消滅，攻擊取消", foe.board.is_empty() and me.hero.hp == mhp)
+	# ---- 暗招最多 6 個
+	me = dev_alley_game()
+	foe = P(1)
+	me.hand = ["c_al_peel", "c_al_slap", "c_al_tip", "c_al_recipe", "c_al_check", "c_al_third", "c_al_ice"].map(func(id: String) -> Dictionary: return {uid = next_uid(), id = id})
+	for i in 6:
+		await play_card(0, me.hand[0].uid, null)
+	dev_check("暗招最多蓋 6 個，第 7 個不能蓋", me.secrets.size() == 6 and why_unplayable(0, me.hand[0].uid).contains("6 個"))
+	dev_check("6 個暗招的小圓牌排得下，不會超出攤販那一欄", secret_x(6, 5) >= 0.0 and secret_x(6, 0) == secret_x(3, 0))
+	render()
+	await pause(0.8)
+	await shot(dir + "/uitest_thief_six.png")
+	# ---- 夜市樁腳俠：在場上時，打出的暗招不用蓋，直接發動
+	me.secrets = []
+	summon(0, "c_th_rigger")
+	summon(0, "c_th_flyer")
+	var fl2: Dictionary = me.board[1]
+	summon(1, "big_doll")
+	foe.hand = [{uid = next_uid(), id = "lil"}]
+	me["quest"] = {id = "c_mxxbd9o8fu", n = 0}
+	me.hand = ["c_th_crowd", "c_al_recipe", "c_al_recipe", "c_th_closing"].map(func(id: String) -> Dictionary: return {uid = next_uid(), id = id})
+	dev_check("夜市樁腳俠：場上有它時，同名的暗招也能打", why_unplayable(0, me.hand[1].uid) == "")
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("夜市樁腳俠：人多手雜不用蓋，直接消滅一個敵方手下", foe.board.filter(func(m: Dictionary) -> bool: return m.hp > 0).is_empty() and me.secrets.is_empty())
+	dev_check("直接發動也算暗招翻開：夜市飛賊 +1/+1", fl2.atk == 4 and fl2.hp == 3)
+	dev_check("直接發動也算設下暗招，任務會累積", int(me.quest.n) == 1)
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("偷學手藝直接發動：從對手手牌隨機複製一張", me.hand.size() == 3 and me.hand[2].id == "lil" and me.secrets.is_empty() and foe.hand.size() == 1)
+	destroy(me.board[0])
+	await resolve_deaths()
+	await play_card(0, me.hand[1].uid, null)
+	dev_check("樁腳俠不在了：暗招照常蓋著", not secret_now(0) and me.secrets.size() == 1 and me.secrets[0].id == "c_th_closing")
 	# ---- 電腦會用角色卡
 	me = dev_alley_game()
 	foe = P(1)
