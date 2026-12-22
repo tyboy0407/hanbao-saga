@@ -37,6 +37,14 @@
 			"color": "5b3a94",
 			"base_commons": true,
 			"cover": "alley"
+		},
+		{
+			"id": "s_thief",
+			"name": "夜市神偷幫",
+			"desc": "巷子裡的神偷們：先蓋暗招，翻開的時候大家一起動手",
+			"color": "2e3a59",
+			"base_commons": true,
+			"cover": "thief"
 		}
 	],
 	"cards": [
@@ -2646,7 +2654,7 @@
 			"cost": 1,
 			"rar": 0,
 			"cls": "neutral",
-			"text": "對手攻擊你的手下時，【凍結】那個手下（攻擊取消）。",
+			"text": "對手攻擊你的手下時，【凍結】那個手下（攻擊取消），抽 1 張牌。",
 			"auto_text": false,
 			"art_desc": "地上一片香蕉皮",
 			"secret": {
@@ -2655,6 +2663,10 @@
 			"play": [
 				{
 					"op": "freeze_target"
+				},
+				{
+					"op": "draw",
+					"n": 1
 				}
 			]
 		},
@@ -2666,7 +2678,7 @@
 			"cost": 2,
 			"rar": 0,
 			"cls": "neutral",
-			"text": "對手攻擊你的英雄時，對那個手下造成 4 點傷害。",
+			"text": "對手攻擊你的英雄時，對那個手下造成 4 點傷害（攻擊取消）。",
 			"auto_text": false,
 			"art_desc": "彈開攻擊的鍋蓋",
 			"secret": {
@@ -2676,6 +2688,9 @@
 				{
 					"op": "damage_target",
 					"n": 4
+				},
+				{
+					"op": "negate"
 				}
 			]
 		},
@@ -2687,7 +2702,7 @@
 			"cost": 1,
 			"rar": 0,
 			"cls": "neutral",
-			"text": "對手使用攤販能力時，抽 2 張牌。",
+			"text": "對手使用攤販能力時，抽 3 張牌。",
 			"auto_text": false,
 			"art_desc": "塞滿鈔票零錢的玻璃罐",
 			"secret": {
@@ -2696,7 +2711,7 @@
 			"play": [
 				{
 					"op": "draw",
-					"n": 2
+					"n": 3
 				}
 			]
 		},
@@ -2708,7 +2723,7 @@
 			"cost": 2,
 			"rar": 0,
 			"cls": "neutral",
-			"text": "對手的回合，你的手下陣亡時，複製那張牌，再召喚一隻 1/1 的夜市野貓。",
+			"text": "對手的回合，你的手下陣亡時，複製那張牌，再召喚兩隻 1/1 的夜市野貓。",
 			"auto_text": false,
 			"art_desc": "叼著魚來報恩的浪貓",
 			"secret": {
@@ -2720,7 +2735,7 @@
 				},
 				{
 					"op": "summon",
-					"count": 1,
+					"count": 2,
 					"id": "cat"
 				}
 			]
@@ -2730,7 +2745,7 @@
 			"series": "s_alley",
 			"name": "偷學手藝",
 			"type": "secret",
-			"cost": 2,
+			"cost": 1,
 			"rar": 1,
 			"cls": "neutral",
 			"text": "對手打出手下時，複製那張牌，放進你的手牌。",
@@ -2750,7 +2765,7 @@
 			"series": "s_alley",
 			"name": "衛生抽查",
 			"type": "secret",
-			"cost": 2,
+			"cost": 1,
 			"rar": 1,
 			"cls": "neutral",
 			"text": "對手打出手下時，把那個手下的攻擊力變成 1，抽 1 張牌。",
@@ -2778,7 +2793,7 @@
 			"cost": 1,
 			"rar": 1,
 			"cls": "neutral",
-			"text": "對手在一回合內打出第 3 張牌時，召喚一個 3/3 的大布偶，抽 1 張牌。",
+			"text": "對手在一回合內打出第 3 張牌時，召喚兩個 3/3 的大布偶，抽 1 張牌。",
 			"auto_text": false,
 			"art_desc": "集點卡蓋滿三個章",
 			"secret": {
@@ -2787,7 +2802,7 @@
 			"play": [
 				{
 					"op": "summon",
-					"count": 1,
+					"count": 2,
 					"id": "big_doll"
 				},
 				{
@@ -2804,7 +2819,7 @@
 			"cost": 2,
 			"rar": 2,
 			"cls": "neutral",
-			"text": "對手攻擊你的英雄時，【凍結】所有敵人（攻擊取消）。",
+			"text": "對手攻擊你的英雄時，【凍結】所有敵人（攻擊取消），抽 1 張牌。",
 			"auto_text": false,
 			"art_desc": "從二樓潑下來的一桶冰水",
 			"secret": {
@@ -2813,6 +2828,10 @@
 			"play": [
 				{
 					"op": "freeze_enemies"
+				},
+				{
+					"op": "draw",
+					"n": 1
 				}
 			]
 		},
@@ -2824,7 +2843,7 @@
 			"cost": 2,
 			"rar": 2,
 			"cls": "neutral",
-			"text": "對手打出法術時，讓那張法術失效。",
+			"text": "對手打出法術時，讓那張法術失效，你的英雄回復 3 點生命。",
 			"auto_text": false,
 			"art_desc": "驗鈔燈照出假鈔",
 			"secret": {
@@ -2833,6 +2852,10 @@
 			"play": [
 				{
 					"op": "negate"
+				},
+				{
+					"op": "heal_hero",
+					"n": 3
 				}
 			]
 		},
@@ -2841,10 +2864,10 @@
 			"series": "s_alley",
 			"name": "平安符",
 			"type": "secret",
-			"cost": 2,
+			"cost": 1,
 			"rar": 3,
 			"cls": "neutral",
-			"text": "你的英雄要倒下時，留下 1 點生命並回復 10 點生命。",
+			"text": "你的英雄要倒下時，留下 1 點生命並回復 10 點生命，抽 2 張牌。",
 			"auto_text": false,
 			"art_desc": "紅色的平安符發著光",
 			"secret": {
@@ -2854,6 +2877,10 @@
 				{
 					"op": "heal_hero",
 					"n": 10
+				},
+				{
+					"op": "draw",
+					"n": 2
 				}
 			]
 		},
@@ -3018,8 +3045,8 @@
 			"cost": 1,
 			"rar": 4,
 			"cls": "goldfish",
-			"text": "設下 4 個暗招。\n獎勵：燒掉對手牌庫最上面的 4 張牌，隨機偷走對手 2 張手牌。",
-			"auto_text": true,
+			"text": "設下 4 個暗招。\n獎勵：獲得角色卡【廖添丁】。",
+			"auto_text": false,
 			"art_desc": "",
 			"quest": {
 				"k": "secret",
@@ -3027,12 +3054,8 @@
 			},
 			"play": [
 				{
-					"op": "burn_deck",
-					"n": 4
-				},
-				{
-					"op": "steal_hand",
-					"n": 2
+					"op": "give_card",
+					"id": "c_hero_liao"
 				}
 			]
 		},
@@ -3184,6 +3207,576 @@
 					"op": "steal_deck",
 					"n": 1
 				},
+				{
+					"op": "pick",
+					"from": "secret"
+				}
+			]
+		},
+		{
+			"id": "c_th_first",
+			"series": "s_thief",
+			"name": "先下手為強",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手打出這回合的第一張牌之後，抽 1 張牌，再隨機蓋下 1 張暗招。",
+			"auto_text": false,
+			"art_desc": "握拳衝出起跑線的小偷",
+			"secret": {
+				"k": "foe_first"
+			},
+			"play": [
+				{
+					"op": "draw",
+					"n": 1
+				},
+				{
+					"op": "random_secret",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_hijack",
+			"series": "s_thief",
+			"name": "黑吃黑",
+			"type": "secret",
+			"cost": 1,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手打出 5 費以上的牌之後，複製那張牌，放進你的手牌。",
+			"auto_text": false,
+			"art_desc": "兩隻手同時抓住一袋錢",
+			"secret": {
+				"k": "foe_big"
+			},
+			"play": [
+				{
+					"op": "copy_trig"
+				}
+			]
+		},
+		{
+			"id": "c_th_crowd",
+			"series": "s_thief",
+			"name": "人多手雜",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手打出手下後，場上有 3 個以上手下時，消滅那個手下。",
+			"auto_text": false,
+			"art_desc": "擠成一團的人群裡伸出一隻手",
+			"secret": {
+				"k": "foe_swarm"
+			},
+			"play": [
+				{
+					"op": "destroy_target"
+				}
+			]
+		},
+		{
+			"id": "c_th_closing",
+			"series": "s_thief",
+			"name": "收攤突襲",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手的回合結束時，對所有敵方手下造成 2 點傷害。",
+			"auto_text": false,
+			"art_desc": "拉下一半的鐵捲門後面閃著眼睛",
+			"secret": {
+				"k": "foe_end"
+			},
+			"play": [
+				{
+					"op": "damage_enemy_minions",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_th_night",
+			"series": "s_thief",
+			"name": "夜半偷襲",
+			"type": "secret",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對手的回合結束時，隨機對敵人造成 1 點傷害，共 3 次。",
+			"auto_text": false,
+			"art_desc": "月亮下面拿著彈弓的影子",
+			"secret": {
+				"k": "foe_end"
+			},
+			"play": [
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 3
+				}
+			]
+		},
+		{
+			"id": "c_th_smoke",
+			"series": "s_thief",
+			"name": "障眼法",
+			"type": "secret",
+			"cost": 2,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "對手打出法術時，複製那張法術，再隨機蓋下 1 張暗招。",
+			"auto_text": false,
+			"art_desc": "一團冒出來的紫色煙霧",
+			"secret": {
+				"k": "foe_spell"
+			},
+			"play": [
+				{
+					"op": "copy_trig"
+				},
+				{
+					"op": "random_secret",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_net",
+			"series": "s_thief",
+			"name": "天羅地網",
+			"type": "secret",
+			"cost": 3,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "對手攻擊你的英雄時，消滅那個手下（攻擊取消）。",
+			"auto_text": false,
+			"art_desc": "從天上罩下來的大網",
+			"secret": {
+				"k": "atk_hero"
+			},
+			"play": [
+				{
+					"op": "destroy_target"
+				}
+			]
+		},
+		{
+			"id": "c_th_empty",
+			"series": "s_thief",
+			"name": "空城計",
+			"type": "secret",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對手使用攤販能力時，隨機蓋下 1 張暗招，你的英雄回復 3 點生命。",
+			"auto_text": false,
+			"art_desc": "空蕩蕩的攤子只剩一把扇子",
+			"secret": {
+				"k": "foe_power"
+			},
+			"play": [
+				{
+					"op": "random_secret",
+					"n": 1
+				},
+				{
+					"op": "heal_hero",
+					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_th_lookout",
+			"series": "s_thief",
+			"name": "把風小弟",
+			"type": "minion",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】你每有一個蓋著的暗招，自己 +1/+1。",
+			"auto_text": false,
+			"art_desc": "踮腳尖張望的小弟",
+			"atk": 1,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "secret_buff",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_pocket",
+			"series": "s_thief",
+			"name": "巷口扒手",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【暗招翻開】隨機偷對手 1 張手牌。",
+			"auto_text": false,
+			"art_desc": "手伸進別人口袋的扒手",
+			"atk": 2,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"on_flip": [
+				{
+					"op": "steal_hand",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_lockpick",
+			"series": "s_thief",
+			"name": "開鎖師傅",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】從你的牌庫拿 1 張暗招，直接蓋上。",
+			"auto_text": false,
+			"art_desc": "拿著一串鑰匙和鐵絲的師傅",
+			"atk": 2,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "set_secret",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_rookie",
+			"series": "s_thief",
+			"name": "神偷學徒",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】【三選一】暗招卡。",
+			"auto_text": false,
+			"art_desc": "背著太大的布袋的學徒",
+			"atk": 2,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "pick",
+					"from": "secret"
+				}
+			]
+		},
+		{
+			"id": "c_th_advisor",
+			"series": "s_thief",
+			"name": "暗巷軍師",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "你的暗招少 1 費。",
+			"auto_text": false,
+			"art_desc": "搖著羽扇的軍師",
+			"secret_cheap": 1,
+			"atk": 2,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0
+		},
+		{
+			"id": "c_th_flyer",
+			"series": "s_thief",
+			"name": "夜市飛賊",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【暗招翻開】自己 +2/+2。",
+			"auto_text": false,
+			"art_desc": "在屋頂上跳躍的飛賊",
+			"atk": 3,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"on_flip": [
+				{
+					"op": "buff_self",
+					"a": 2,
+					"h": 2
+				}
+			]
+		},
+		{
+			"id": "c_th_fence",
+			"series": "s_thief",
+			"name": "贓物販子",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】如果你有蓋著的暗招，獲得 2 枚銅板。",
+			"auto_text": false,
+			"art_desc": "打開一個塞滿東西的皮箱",
+			"atk": 3,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "coin_if",
+					"n": 2,
+					"cond": "has_secret"
+				}
+			]
+		},
+		{
+			"id": "c_th_masked",
+			"series": "s_thief",
+			"name": "蒙面俠盜",
+			"type": "minion",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【登場】隨機蓋下 1 張暗招。",
+			"auto_text": false,
+			"art_desc": "蒙著眼罩、披著披風的俠盜",
+			"atk": 3,
+			"hp": 4,
+			"kw": [
+				"stealth"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "random_secret",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_guard",
+			"series": "s_thief",
+			"name": "鐵窗守衛",
+			"type": "minion",
+			"cost": 5,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【暗招翻開】你的所有手下 +1/+1。",
+			"auto_text": false,
+			"art_desc": "拿著警棍站在鐵窗前的守衛",
+			"atk": 4,
+			"hp": 6,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"on_flip": [
+				{
+					"op": "buff_all",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_phantom",
+			"series": "s_thief",
+			"name": "千面怪盜",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】隨機蓋下 1 張暗招，然後你每有一個暗招，自己 +1/+1。",
+			"auto_text": false,
+			"art_desc": "一手拿著好幾張面具的怪盜",
+			"atk": 4,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "random_secret",
+					"n": 1
+				},
+				{
+					"op": "secret_buff",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_boss",
+			"series": "s_thief",
+			"name": "巷口老大",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】從你的牌庫拿暗招直接蓋上，最多 3 張。\n【暗招翻開】隨機對敵人造成 2 點傷害。",
+			"auto_text": false,
+			"art_desc": "叼著牙籤、穿花襯衫的老大",
+			"atk": 6,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "set_secret",
+					"n": 3
+				}
+			],
+			"on_flip": [
+				{
+					"op": "damage_random_enemy",
+					"n": 2,
+					"times": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_signal",
+			"series": "s_thief",
+			"name": "暗號",
+			"type": "spell",
+			"cost": 0,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【三選一】暗招卡。",
+			"auto_text": false,
+			"art_desc": "比出暗號手勢的手",
+			"play": [
+				{
+					"op": "pick",
+					"from": "secret"
+				}
+			]
+		},
+		{
+			"id": "c_th_backup",
+			"series": "s_thief",
+			"name": "備案",
+			"type": "spell",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "從你的牌庫拿 1 張暗招直接蓋上，抽 1 張牌。",
+			"auto_text": false,
+			"art_desc": "寫著 B 計畫的筆記本",
+			"play": [
+				{
+					"op": "set_secret",
+					"n": 1
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_th_deal",
+			"series": "s_thief",
+			"name": "黑市交易",
+			"type": "spell",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "隨機蓋下 2 張暗招。",
+			"auto_text": false,
+			"art_desc": "黑暗中握手交換包裹",
+			"play": [
+				{
+					"op": "random_secret",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_th_wanted",
+			"series": "s_thief",
+			"name": "通緝令",
+			"type": "spell",
+			"cost": 3,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "對一個手下造成 4 點傷害，再隨機蓋下 1 張暗招。",
+			"auto_text": false,
+			"art_desc": "貼在牆上的通緝海報",
+			"play": [
+				{
+					"op": "damage_target",
+					"n": 4
+				},
+				{
+					"op": "random_secret",
+					"n": 1
+				}
+			],
+			"target": "minion"
+		},
+		{
+			"id": "c_th_thief",
+			"series": "s_thief",
+			"name": "夜市怪盜",
+			"type": "hero",
+			"cost": 5,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "英雄能力變成「順手牽羊」（2 費）：隨機蓋下 1 張暗招。\n變身時隨機蓋下 2 張暗招。",
+			"auto_text": false,
+			"art_desc": "戴大禮帽和單片眼鏡的怪盜頭像",
+			"power_name": "順手牽羊",
+			"power_cost": 2,
+			"power_text": "隨機蓋下 1 張暗招。",
+			"play": [
+				{
+					"op": "random_secret",
+					"n": 2
+				}
+			],
+			"power": [
+				{
+					"op": "random_secret",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_hero_liao",
+			"series": "s_alley",
+			"name": "廖添丁",
+			"type": "hero",
+			"cost": 3,
+			"rar": 4,
+			"cls": "goldfish",
+			"text": "英雄能力變成「神出鬼沒」（1 費）：【三選一】暗招卡。\n變身時也【三選一】暗招卡。",
+			"auto_text": false,
+			"art_desc": "戴鴨舌帽、蒙著半張臉的義賊頭像",
+			"token": true,
+			"power_name": "神出鬼沒",
+			"power_cost": 1,
+			"power_text": "【三選一】暗招卡。",
+			"play": [
+				{
+					"op": "pick",
+					"from": "secret"
+				}
+			],
+			"power": [
 				{
 					"op": "pick",
 					"from": "secret"

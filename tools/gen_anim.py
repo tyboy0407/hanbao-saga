@@ -1391,6 +1391,39 @@ def build():
     a("c_mxxbtwib8t", move([7, 8, 9, 10, 11], [(0, 0), (1, -1), (1, -1), (0, 0), (-1, 1), (-1, 1), (0, 0), (0, 0)]), wag([5, 6], (4, 12), deg=4, period=8),  # 髒髒的
       move([13], UP8), move([14], UP8, phase=4))
 
+    # ---- 夜市神偷幫（暗招系列）和角色卡
+    a("c_hero_liao", breathe(21, still=[0, 1]), blink([6, 8]), wag([9, 10, 11], (16, 17), deg=4, period=16), fx("glint", rect=(7, 4, 30, 12), at=10, span=6))
+    a("pw_c_hero_liao", move([1, 2], UP8), move([3, 4], UP8, phase=4), move([5, 6], UP8, phase=2), show([7], ev(lambda f: f % 8 < 4)))
+    a("c_th_thief", breathe(21, still=[0, 1, 2]), wag([10], (21, 16), deg=12, period=8), move([4, 5, 6], rep((0, 0), 12) + rep((0, -1), 4)),
+      fx("glint", rect=(17, 11, 21, 16), at=6, span=4))
+    a("c_th_first", move([4, 5, 6, 7, 8, 9], [(0, 0), (0, 0), (1, 0), (2, 0), (2, 0), (1, 0), (0, 0), (0, 0)]), show([1, 2, 3], ev(lambda f: f % 8 in (2, 3, 4, 5))),
+      show([12], ev(lambda f: f % 4 < 2)))
+    a("c_th_hijack", move([4, 5], [(0, 0), (-1, 0), (-1, 0), (0, 0)] * 2), move([6, 7], [(0, 0), (1, 0), (1, 0), (0, 0)] * 2, phase=2),
+      wag([0, 1, 2, 3], (16, 20), deg=4, period=8), show([8], ev(lambda f: f % 8 < 5)))
+    a("c_th_crowd", move([0, 1, 2, 10], UP8), move([3, 4, 5, 11], UP8, phase=4), move([6, 7, 8, 9], UP8, phase=2), wag([12, 13, 14, 15], (16, 12), deg=8, period=8))
+    a("c_th_closing", show([8], ev(lambda f: f % 16 not in (6, 7))), show([9], ev(lambda f: f % 16 not in (12, 13))),
+      move([1, 2, 3, 4, 5, 6], rep((0, 0), 12) + rep((0, 1), 4)))
+    a("c_th_night", move([8], [(0, 0), (0, 0), (-1, 1), (-1, 1), (0, 0), (0, 0), (0, 0), (0, 0)]), show([2], ev(lambda f: f % 8 < 6)),
+      fx("sparkle", pts=[(4, 4, 4), (11, 9, 14), (28, 20, 24)]))
+    a("c_th_smoke", pulse([0, 1, 2, 3, 4, 5, 6], 16, 18, rep((1, 1), 4) + rep((1.06, 1.06), 4)), show([7], ev(lambda f: f % 8 < 4)), show([8], ev(lambda f: f % 16 < 10)))
+    a("c_th_net", wag([0, 1, 2, 3, 4, 5, 6], (16, 0), deg=4, period=16), fx("glint", rect=(1, 4, 31, 27), at=8, span=8))
+    a("c_th_empty", wag([8, 9, 10, 11, 12, 13, 14], (16, 21), deg=8, period=16), wave([0, 1, 2, 3, 4], 2, period=8), fx("sparkle", pts=[(6, 14, 6), (26, 16, 20)]))
+    a("c_th_lookout", move([1, 2, 3, 4, 5, 6, 7], rep((0, 0), 4) + rep((1, 0), 4) + rep((0, 0), 4) + rep((-1, 0), 4)), show([8], ev(lambda f: f % 8 < 4)), blink([3]))
+    a("c_th_pocket", move([5, 6, 7], [(0, 0), (0, 0), (1, -1), (1, -1), (2, -1), (1, -1), (0, 0), (0, 0)]), move([3, 4], rep((0, 0), 5) + rep((0, -1), 3)))
+    a("c_th_lockpick", wag([2, 3, 4, 5, 6, 7], (9, 11), deg=8, period=8), fx("glint", rect=(17, 14, 29, 26), at=12, span=6))
+    a("c_th_rookie", wag([0, 1, 2, 3], (12, 8), deg=5, period=16), move([4, 5, 6, 7, 8, 9], UP8), blink([8]))
+    a("c_th_advisor", breathe(22, still=[0]), wag([7, 8, 9, 10], (18, 29), deg=10, period=8), blink([5]))
+    a("c_th_flyer", move([3, 4, 5, 6, 7, 8, 9], [(0, 0), (0, -1), (0, -2), (0, -2), (0, -1), (0, 0), (0, 0), (0, 0)]), show([10], ev(lambda f: f % 4 < 2)))
+    a("c_th_fence", fx("glint", rect=(7, 14, 26, 20), at=8, span=8), fx("sparkle", pts=[(10, 15, 4), (24, 17, 20)]))
+    a("c_th_masked", breathe(22, still=[0, 1]), blink([6]), show([9], ev(lambda f: f % 16 in (4, 5, 6))), fx("glint", rect=(8, 13, 24, 15), at=14, span=6))
+    a("c_th_guard", breathe(22, still=[9, 10, 11, 12]), wag([8], (24, 31), deg=8, period=16), blink([6]))
+    a("c_th_phantom", wag([0, 1, 2], (8, 15), deg=8, period=8), wag([3, 4, 5], (16, 13), deg=6, period=8, phase=2), wag([6, 7, 8], (23, 15), deg=8, period=8, phase=4))
+    a("c_th_boss", breathe(20, still=[0, 1, 2]), wag([8], (19, 18), deg=10, period=8), fx("glint", rect=(8, 11, 24, 14), at=10, span=6))
+    a("c_th_signal", wag([0, 1, 2, 3, 4, 5, 6], (15, 27), deg=5, period=16), show([8], ev(lambda f: f % 8 < 5)))
+    a("c_th_backup", wag([9, 10], (24, 16), deg=6, period=8), fx("glint", rect=(13, 8, 17, 16), at=4, span=6))
+    a("c_th_deal", move([1, 2, 3, 4], [(0, 0), (0, -1), (0, 0), (0, 1)] * 2), fx("sparkle", pts=[(4, 22, 4), (27, 24, 18)]))
+    a("c_th_wanted", wag([0, 1, 2, 3, 4, 5, 6, 7], (16, 2), deg=3, period=16), fx("glint", rect=(11, 10, 19, 19), at=12, span=6))
+
 
 if __name__ == "__main__":
     main()

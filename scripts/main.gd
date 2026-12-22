@@ -68,7 +68,7 @@ const LV_BOSS := 3
 const SOLO_LOSE := 20     # 打輸電腦的安慰獎
 const HARD_EXTRA := 3     # 困難：電腦比玩家多幾張強卡
 const AI_QUEST := 0.4    # 電腦帶任務卡的機會
-const AI_SECRET := 0.5   # 電腦帶暗招的機會
+const AI_SECRET := 0.3   # 電腦帶暗招的機會（暗招調強之後從 0.5 降下來，巡迴全破率才維持在 9～10%）
 const BOSS_HP := 45       # 引趴斯波：電腦英雄的生命
 const BOSS_CARDS := 2     # 引趴斯波：電腦起手多拿幾張牌
 # 簡單的電腦會犯的錯（每次要做那件事之前擲一次骰子）
@@ -82,7 +82,8 @@ const QUEST_AT := Rect2(392, 18, 66, 76)    # 任務進度牌：攤販能力的�
 const W_FACE := 0.45    # 對手英雄每一點生命
 const W_SELF := 0.3     # 自己英雄每一點生命
 const W_HAND := 1.5     # 每一張手牌
-const W_BURN := 0.6     # 對手牌庫的每一張（燒牌庫的效果用）：燒 3 張以上才比少一張手牌（W_HAND）划算
+const W_BURN := 0.6
+const W_FORM := 4.0     # 對手牌庫的每一張（燒牌庫的效果用）：燒 3 張以上才比少一張手牌（W_HAND）划算
 const W_LOADED := 1.2   # 灌鉛骰子每剩一次（兩次比一張手牌多一點，電腦才會用）
 const W_ENEMY := 1.1    # 對手的手下比自己的手下多算一點（清場優先）
 const STAKE_MIN := 100                                 # 連線對戰押注的範圍
@@ -5359,7 +5360,7 @@ func player_view(p: Dictionary, own: bool) -> Dictionary:
 	return {pi = 1 - p.pi, hero_id = p.hero_id, hero = hero, coins = p.coins, max_coins = p.max_coins,
 		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), tplay = int(p.get("tplay", 0)), cos = p.get("cos", {}),
 		secrets = secrets_of(p.pi).map(func(c: Dictionary) -> Dictionary: return c.duplicate() if own else {uid = 0, id = ""}),   # 對手的暗招只給張數
-		quest = p.get("quest", {}).duplicate(), qdone = int(p.get("qdone", 0)), cplay = int(p.get("cplay", 0))}
+		quest = p.get("quest", {}).duplicate(), qdone = int(p.get("qdone", 0)), cplay = int(p.get("cplay", 0)), form = str(p.get("form", ""))}
 
 
 func snapshot_for_guest() -> Dictionary:
@@ -5438,7 +5439,7 @@ func remote_action(k: String, u: int, x: int) -> void:
 					ok = target != null and uids(valid_targets(1, pw.target)).has(x)
 				else:
 					target = null
-					ok = not (pw.eff.op == "summon" and p.board.size() >= MAX_BOARD)
+					ok = not (power_full(pw, p))
 				if ok:
 					act(use_power.bind(1, target))
 		"end":
@@ -5546,6 +5547,10 @@ func apply_fx(m: Dictionary) -> void:
 			var tpi := clampi(int(m.get("pi", 1)), 0, 1)
 			trick_stat(tpi, "secret_flips")
 			trick_show(tpi, str(m.get("id", "")), "暗招發動！", SECRET_C, secret_spot(tpi, 0))
+		"form":
+			var fid := str(m.get("id", ""))
+			if DB.CARDS.has(fid):
+				form_fx(clampi(int(m.get("pi", 1)), 0, 1), fid)
 		"qdone":
 			var qpi := clampi(int(m.get("pi", 1)), 0, 1)
 			trick_stat(qpi, "quest_cards")
@@ -5656,6 +5661,11 @@ func card_cost(pi: int, id: String) -> int:
 	var cost := int(d.cost)
 	if d.type == "minion" and int(P(pi).get("mplay", 0)) == 0:
 		cost = maxi(0, cost - fld("cheap"))
+	if d.type == "secret":   # 場上有【暗招便宜】的手下
+		for m in P(pi).board:
+			if m.hp > 0:
+				cost -= int(DB.CARDS[m.id].get("secret_cheap", 0))
+		cost = maxi(0, cost)
 	return cost
 
 
@@ -5724,6 +5734,9 @@ func field_turn_end(pi: int) -> void:
 
 ## 這位玩家的攤販能力（攤販專屬的招牌加持會改它的費用和效果；沒有加持就是原本那一份）。
 func power_of(pi: int) -> Dictionary:
+	var form := form_of(pi)
+	if form != "":
+		return form_power(form)
 	var base: Dictionary = DB.HEROES[P(pi).hero_id].power
 	var mods := ["ck_oil", "bb_pearl", "tf_heal", "ic_cheap", "gf_cheap", "wk_lid"].filter(func(id: String) -> bool: return boon(pi, id) > 0)
 	var free: bool = srule("free_power") > 0   # 攤販踢館的「火力加碼」
@@ -5751,6 +5764,31 @@ func power_of(pi: int) -> Dictionary:
 	if free:
 		pw.cost = 0
 	return pw
+
+
+## 這一邊打出了哪張角色卡（沒有就是空字串）。
+func form_of(pi: int) -> String:
+	if G.is_empty():
+		return ""
+	var f := str(P(pi).get("form", ""))
+	return f if DB.CARDS.has(f) else ""
+
+
+## 角色卡換上的英雄能力。圖示有 pw_<卡片代號> 就用它，沒有就用卡圖。
+func form_power(id: String) -> Dictionary:
+	var d: Dictionary = DB.CARDS[id]
+	var steps: Array = d.power
+	var pimg := "pw_" + id
+	var pw := {name = d.power_name, cost = int(d.power_cost), art = d.art, img = pimg if art_tex(pimg) != null else id,
+		eff = steps[0] if steps.size() == 1 else steps, text = str(d.get("power_text", d.get("text", "")))}
+	if srule("free_power") > 0:
+		pw.cost = 0
+	return pw
+
+
+## 這個能力是召喚手下，而場上已經滿了。
+func power_full(pw: Dictionary, p: Dictionary) -> bool:
+	return p.board.size() >= MAX_BOARD and pw.eff is Dictionary and str(pw.eff.op) == "summon"
 
 
 ## 攤販踢館的特殊規則的數字（沒有這條規則就是 0；見 story.gd）。
@@ -5804,10 +5842,14 @@ func story_foe_turn() -> void:
 
 ## 這一邊的攤販叫什麼、用哪張圖、說什麼（攤販踢館的對手可能不是攤販）。
 func hero_name(pi: int) -> String:
+	if form_of(pi) != "":
+		return str(DB.CARDS[form_of(pi)].name)
 	return str(P(pi).get("alias", {}).get("name", DB.HEROES[P(pi).hero_id].name))
 
 
 func hero_img(pi: int) -> String:
+	if form_of(pi) != "":
+		return form_of(pi)
 	return str(P(pi).get("alias", {}).get("img", "hero_" + str(P(pi).hero_id)))
 
 
@@ -6096,6 +6138,10 @@ func cond_ok(cond: String, pi: int, me) -> bool:
 			return my.hand.size() > en.hand.size()
 		"hp_lower":
 			return my.hero.hp < en.hero.hp
+		"has_secret":
+			return not secrets_of(pi).is_empty()
+		"foe_secret":
+			return not secrets_of(1 - pi).is_empty()
 	return false
 
 
@@ -6118,6 +6164,8 @@ func why_unplayable(pi: int, uid: int) -> String:
 			return "最多只能蓋 %d 個暗招" % DB.MAX_SECRETS
 	if d.type == "quest" and not p.get("quest", {}).is_empty():
 		return "先完成手上的任務"
+	if d.type == "hero" and form_of(pi) == str(c.id):
+		return "你已經是【%s】了" % d.name
 	if d.type == "spell" and d.has("target") and valid_targets(pi, d.target).is_empty():
 		return "沒有可以指定的目標"
 	return ""
@@ -6385,6 +6433,37 @@ func do_pick(pi: int, from: String) -> void:
 	log_msg("%s從三張卡裡挑了一張" % who(pi))
 
 
+## 直接蓋下一張暗招：from_deck 從自己的牌庫拿，不然隨機挑一張這位攤販能用的。同名的和蓋滿了就不行。
+func put_secret(pi: int, from_deck: bool) -> void:
+	var p := P(pi)
+	if not p.has("secrets"):
+		p["secrets"] = []
+	if p.secrets.size() >= DB.MAX_SECRETS:
+		float_text(p.hero.uid, "暗招蓋滿了", CREAM)
+		return
+	var have: Array = p.secrets.map(func(s: Dictionary) -> String: return DB.base_of(str(s.id)))
+	var ids: Array = []
+	if from_deck:
+		for c in p.deck:
+			if DB.CARDS[c.id].type == "secret" and not have.has(DB.base_of(str(c.id))):
+				ids.append(c)
+	else:
+		ids = pick_pool(pi, "secret").filter(func(id: String) -> bool: return not have.has(DB.base_of(id)))
+	if ids.is_empty():
+		float_text(p.hero.uid, "沒有暗招可以蓋", CREAM)
+		return
+	var got = ids.pick_random()
+	var id := str(got if got is String else got.id)
+	if not (got is String):
+		erase_uid(p.deck, got.uid)
+	p.secrets.append({uid = next_uid(), id = id})
+	quest_tick(pi, "secret")
+	if not dry:
+		log_msg("%s蓋下一張暗招" % who(pi))
+		await secret_set_fx(pi, id, char_pos(p.hero.uid))
+		render()
+
+
 ## 停下來等這一邊挑一張。對局被放棄的話，流程就停在這裡。
 func ask_pick(pi: int, ids: Array, from: String) -> String:
 	var gid := game_id
@@ -6512,6 +6591,12 @@ func spring(k: String, trig = null, card: String = "") -> bool:
 		trig_stop = false
 		render()
 		await wait(0.4)
+		for m in P(pi).board.duplicate():
+			if m.hp > 0 and DB.CARDS[m.id].has("on_flip") and G.over == "":
+				float_text(m.uid, "暗招翻開！", Color("d9c2ff"), "buff")
+				await run_effect(DB.CARDS[m.id].on_flip, pi, m, null)
+				render()
+				await wait(0.3)
 	return stopped
 
 
@@ -6916,6 +7001,25 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 				discard_cards(pi, n)
 			"burn_deck":
 				burn_deck(1 - pi, n)
+			"give_card":
+				var gid := str(e.get("id", ""))
+				if DB.CARDS.has(gid):
+					if my.hand.size() >= MAX_HAND:
+						float_text(my.hero.uid, "手牌滿了", CREAM)
+					else:
+						my.hand.append({uid = next_uid(), id = gid})
+						float_text(my.hero.uid, "拿到【%s】" % DB.CARDS[gid].name, PICK, "steal")
+						log_msg("%s拿到一張【%s】" % [who(pi), DB.CARDS[gid].name])
+			"set_secret":
+				for i in n:
+					await put_secret(pi, true)
+			"random_secret":
+				for i in n:
+					await put_secret(pi, false)
+			"secret_buff":
+				var k := secrets_of(pi).size()
+				if me != null and k > 0:
+					buff(me, e.a * k, e.h * k)
 			"freeze_target":
 				freeze(target)
 			"freeze_enemies":
@@ -7079,6 +7183,24 @@ func play_card(pi: int, uid: int, target) -> void:
 			fx_note("%s接下任務：%s" % [who(pi), DB.QUESTS[d.quest.k].text.replace("{n}", str(d.quest.n))], hero_boxes[pi].position.y + (-44.0 if pi == 0 else 116.0), PICK)
 		render()
 		await wait(0.3)
+	elif d.type == "hero":
+		p["form"] = card.id
+		p.power_used = false   # 換了新的能力：這回合可以馬上用
+		if flying != null and is_instance_valid(flying):
+			flying.create_tween().tween_property(flying, "modulate:a", 0.0, 0.12 * speed).set_delay(0.22 * speed)
+			await move_card(flying, char_pos(p.hero.uid), 0.3, 0.32)
+			if is_instance_valid(flying):
+				flying.queue_free()
+		if not dry:
+			log_msg("%s變成了【%s】" % [who(pi), d.name])
+			form_fx(pi, card.id)
+		render()
+		await wait(0.5)
+		if d.has("play"):
+			await effect_fx(pi, d.play, char_pos(p.hero.uid), null)
+			await run_effect(d.play, pi, null, null)
+		render()
+		await wait(0.3)
 	elif d.type == "field":
 		var old: Dictionary = G.get("field", {})
 		set_field(pi, card.id)
@@ -7116,11 +7238,33 @@ func play_card(pi: int, uid: int, target) -> void:
 	if landed != null and landed.hp > 0 and find_char(landed.uid) != null:
 		await spring("foe_minion", landed, card.id)
 		await resolve_deaths()
+		if G.over == "" and landed.hp > 0 and find_char(landed.uid) != null and live_count(pi) >= 3:
+			await spring("foe_swarm", landed, card.id)
+			await resolve_deaths()
 	await after_play(pi, card.id)
 
 
-## 一張牌完全結算之後：看看是不是這回合的第 3 張。
+## 變身的演出：頭像閃一下、冒星星。
+func form_fx(pi: int, id: String) -> void:
+	net_fx({k = "form", pi = 1 - pi, id = id})
+	if quiet():
+		return
+	var at := char_pos(P(pi).hero.uid)
+	snd("quest_done", 1.15)
+	ring(at, GOLD, 20.0, 110.0, 0.45, 8.0)
+	burst(at, SECRET_C, 18, 260.0, 0.7, 6.0, 120.0)
+	set_mood(pi, "happy", 1400)
+	fx_note("%s變成了%s！" % [who(pi), DB.CARDS[id].name], hero_boxes[pi].position.y + (-44.0 if pi == 0 else 116.0), GOLD)
+
+
+## 一張牌完全結算之後：看看是不是這回合的第 1 張、5 費以上、第 3 張。
 func after_play(_pi: int, id: String) -> void:
+	if G.over == "" and id != "coin" and int(P(_pi).get("cplay", 0)) == 1:
+		await spring("foe_first", null, id)
+		await resolve_deaths()
+	if G.over == "" and id != "coin" and DB.CARDS.has(id) and int(DB.CARDS[id].cost) >= 5:
+		await spring("foe_big", null, id)
+		await resolve_deaths()
 	if G.over == "" and id != "coin" and int(P(_pi).get("cplay", 0)) == 3:
 		await spring("foe_third")
 		await resolve_deaths()
@@ -7225,6 +7369,11 @@ func start_turn(pi: int) -> void:
 
 
 func end_turn(pi: int) -> void:
+	if not secrets_of(1 - pi).is_empty():
+		await spring("foe_end")
+		await resolve_deaths()
+		if G.over != "":
+			return
 	for m in P(pi).board.duplicate():
 		var d: Dictionary = DB.CARDS[m.id]
 		if d.has("end_turn") and m.hp > 0:
@@ -7378,7 +7527,7 @@ func legal_actions(pi: int) -> Array:
 		if pw.has("target"):
 			for t in uids(valid_targets(pi, pw.target)):
 				out.append({k = "power", u = 0, t = t})
-		elif not (pw.eff.op == "summon" and p.board.size() >= MAX_BOARD):
+		elif not (power_full(pw, p)):
 			out.append({k = "power", u = 0, t = 0})
 	return out
 
@@ -7492,6 +7641,7 @@ func eval_state(pi: int) -> float:
 		v += 1.0
 	v += field_value(pi)
 	v += trick_value(pi)
+	v += (W_FORM if form_of(pi) != "" else 0.0) - (W_FORM if form_of(1 - pi) != "" else 0.0)   # 變身了：每回合多一個好用的能力
 	v += mini(int(my.get("loaded", 0)), 3) * W_LOADED - mini(int(en.get("loaded", 0)), 3) * W_LOADED
 	return v
 
@@ -7676,7 +7826,7 @@ func ai_pick_card(pi: int):
 				target = ai_target(pi, d.get("ai", {}), v, d.type == "minion")
 				if target == null:
 					continue
-		cands.append({uid = c.uid, target = target, score = 50.0 if d.type == "quest" else d.cost + (0.5 if d.type == "minion" else 0.0), cost = d.cost})
+		cands.append({uid = c.uid, target = target, score = 50.0 if d.type == "quest" else 45.0 if d.type == "hero" else d.cost + (0.5 if d.type == "minion" else 0.0), cost = d.cost})
 	var best = null
 	for c in cands:
 		if best == null or c.score > best.score:
@@ -7771,7 +7921,7 @@ func ai_power(pi: int):
 		if t == null:
 			return null
 		return {target = t}
-	if pw.eff.op == "summon" and p.board.size() >= MAX_BOARD:
+	if power_full(pw, p):
 		return null
 	if pw.has("ai_cond") and not ai_cond(pw.ai_cond, pi):
 		return null
@@ -8132,8 +8282,10 @@ func tips_for(d: Dictionary) -> Array:
 	for k in ["battlecry", "deathrattle", "end_turn", "spell_power"]:
 		if d.has(k):
 			out.append(DB.KW[k])
-	if ["field", "secret", "quest"].has(d.type):
+	if ["field", "secret", "quest", "hero"].has(d.type):
 		out.append(DB.KW[d.type])
+	if d.has("on_flip"):
+		out.append(DB.KW.on_flip)
 	if DB.has_pick(d):
 		out.append(DB.KW.pick)
 	if DB.has_freeze(d):
@@ -8159,7 +8311,8 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	var land_card: bool = d.type == "field"   # 領域：淡綠色的底、方正的金框
 	var sly: bool = d.type == "secret"       # 暗招：紫色的底
 	var task: bool = d.type == "quest"       # 任務：黃色的訂單紙
-	var paper := Color("e3efd2") if land_card else Color("e6d8f7") if sly else Color("f9e7b0") if task else PAPER
+	var role: bool = d.type == "hero"        # 角色卡：淡紅色的底
+	var paper := Color("e3efd2") if land_card else Color("e6d8f7") if sly else Color("f9e7b0") if task else Color("f7d9cf") if role else PAPER
 	var body_style := sb(paper, INK, roundi(3 * k), roundi(12 * k), Color(0, 0, 0, 0.45), 6)
 	if glow.a > 0.0:
 		body_style = sb(paper, INK, roundi(3 * k), roundi(12 * k), glow, 14)
@@ -8199,6 +8352,9 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	elif sly or task:
 		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("3b2163") if sly else Color("b07a10"), INK, maxi(1, roundi(1.5 * k)), roundi((8 if sly else 3) * k)))
 		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "暗招" if sly else "任務", roundi(10 * k), Color.WHITE, true)
+	elif role:
+		panel(c, Rect2(40 * k, 156 * k, 44 * k, 16 * k), sb(Color("a8322d"), GOLD, maxi(1, roundi(1.5 * k)), roundi(8 * k)))
+		label(c, Rect2(40 * k, 155 * k, 44 * k, 17 * k), "角色", roundi(10 * k), Color.WHITE, true)
 	else:
 		badge(c, Vector2(11, 165) * k, 15 * k, str(d.atk), ATK_C, Color.WHITE, roundi(18 * k), false)
 		badge(c, Vector2(113, 165) * k, 15 * k, str(d.hp), HP_C, Color.WHITE, roundi(18 * k))
@@ -9828,11 +9984,11 @@ func draw_face(pi: int) -> void:
 	var mood := mood_now(pi)
 	mood_shown[pi] = mood
 	clear(box)
-	var alias: bool = p.has("alias")
+	var alias: bool = p.has("alias") or form_of(pi) != ""   # 換了別人的臉：沒有表情圖，改在角落畫記號
 	var img := hero_img(pi)
 	if mood != "" and not alias:
 		img = "face/%s_%s" % [p.hero_id, mood]
-	art_node(box, Rect2(6, 6, 96, 96), img, DB.HEROES[p.hero_id].art, 60, META.HERO_AMBIENT[p.hero_id] if cos_hero(pi) else "")
+	art_node(box, Rect2(6, 6, 96, 96), img, DB.HEROES[p.hero_id].art, 60, META.HERO_AMBIENT[p.hero_id] if cos_hero(pi) and form_of(pi) == "" else "")
 	if mood != "" and alias:
 		var mk: Array = MOOD_MARKS[mood]
 		var c := plain(box, Rect2(78, 4, 25, 25))
@@ -11582,7 +11738,7 @@ func show_game_over() -> void:
 	for pi in 2:   # 兩邊的攤販：贏的笑、輸的哭
 		var fb := plain(over_layer, Rect2(104 if pi == 0 else 1026, 250, 150, 150))
 		panel(fb, Rect2(0, 0, 150, 150), sb(Color(DB.CLS_COLOR[P(pi).hero_id]), INK, 5, 26))
-		var fimg := hero_img(pi) if P(pi).has("alias") else "face/%s_%s" % [P(pi).hero_id, mood_now(pi)]
+		var fimg := hero_img(pi) if P(pi).has("alias") or form_of(pi) != "" else "face/%s_%s" % [P(pi).hero_id, mood_now(pi)]
 		art_node(fb, Rect2(11, 11, 128, 128), fimg, "", 60)
 		draw_frame(fb, 150, int(cos_look(pi).get("frame", 0)), int(cos_look(pi).get("star", 0)))
 		label(over_layer, Rect2(54 if pi == 0 else 976, 410, 250, 28), hero_name(pi), 18, CREAM, true)
@@ -11942,7 +12098,7 @@ func click_power() -> void:
 		snd("card_pick")
 		render()
 		return
-	if pw.eff.op == "summon" and p.board.size() >= MAX_BOARD:
+	if power_full(pw, p):
 		hint("場上已經滿了！")
 		return
 	do_action("power", 0, null)
@@ -12334,6 +12490,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_toss()
+			elif OS.get_cmdline_user_args().has("--only=thief"):   # 只跑角色卡和夜市神偷幫
+				sim = true
+				await frames(3)
+				await dev_uitest_thief()
 			elif OS.get_cmdline_user_args().has("--only=alley"):   # 只跑三選一、暗招、任務、夜市季、收藏家、稱號那一段
 				sim = true
 				await frames(3)
@@ -14724,6 +14884,7 @@ func dev_uitest() -> void:
 	await dev_uitest_field()
 	await dev_uitest_alley()
 	await dev_uitest_toss()
+	await dev_uitest_thief()
 	show_start()
 
 
@@ -16180,7 +16341,7 @@ func dev_uitest_alley() -> void:
 	dev_check("滿三送一：第三張牌才翻開", me.board.any(func(m: Dictionary) -> bool: return m.id == "big_doll") and me.secrets.size() == 1)
 	var h1: int = me.hand.size()
 	await spring("foe_power")
-	dev_check("小費罐：對手用攤販能力就抽牌", me.hand.size() == h1 + 2 and me.secrets.is_empty())
+	dev_check("小費罐：對手用攤販能力就抽牌", me.hand.size() == h1 + int(cards.c_al_tip.play[0].n) and me.secrets.is_empty())
 	# ---- 任務
 	me = dev_alley_game()
 	foe = P(1)
@@ -16464,6 +16625,163 @@ func dev_uitest_toss() -> void:
 	apply_fx({k = "toss", pi = 1, ids = ["cat", "egg"], deck = true})
 	await frames(2)
 	dev_check("連線時客人那邊也看得到燒牌的特效", fx.get_child_count() > n0)
+	speed = keep_speed
+	G = {}
+	DB.load_custom()
+
+
+## 角色卡（廖添丁、夜市怪盜）、拿指定的卡、直接蓋暗招、暗招翻開的手下、新的翻開時機。
+func dev_uitest_thief() -> void:
+	DB.load_custom()
+	var keep_speed := speed
+	var cards := DB.CARDS
+	var dir := OS.get_user_data_dir()
+	var all: Array = DB.pool("", "s_thief")
+	dev_check("夜市神偷幫有 24 張卡，每一張的圖和動畫都在", all.size() == 24 and all.all(func(id) -> bool:
+		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
+	dev_check("角色卡廖添丁有圖，但不會出現在卡包、圖鑑和三選一", cards.has("c_hero_liao") and cards.c_hero_liao.type == "hero"
+		and ResourceLoader.exists("res://art/c_hero_liao.png") and not DB.pool().has("c_hero_liao") and DB.is_solo("c_hero_liao"))
+	var long: Array = []
+	for id in all + ["c_hero_liao", "c_mxxbd9o8fu"]:
+		for k in [1.0, 2.0]:
+			var txt := card_text(cards[id])
+			if font.get_multiline_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, 108 * k, card_text_size(txt, k)).y > 49 * k:
+				long.append(cards[id].name)
+	if not long.is_empty():
+		print("說明放不下的卡：", long)
+	dev_check("新卡的說明都放得下", long.is_empty())
+	dev_check("新的翻開時機有 4 種", ["foe_first", "foe_big", "foe_swarm", "foe_end"].all(func(k) -> bool: return DB.SECRETS.has(k)))
+	# ---- 挖西廖添丁：任務完成拿到角色卡
+	var me := dev_alley_game()
+	var foe := P(1)
+	me["quest"] = {id = "c_mxxbd9o8fu", n = 0}
+	quest_tick(0, "secret", 99)
+	await quest_pay()
+	dev_check("挖西廖添丁：任務完成，拿到角色卡廖添丁", me.hand.size() == 1 and me.hand[0].id == "c_hero_liao")
+	# ---- 打出廖添丁：名字、頭像、能力都換掉，馬上三選一一張暗招
+	me.power_used = true
+	var hp0: int = me.hero.hp
+	var deck0: int = me.deck.size()
+	bot_turn = true   # 讓電腦幫忙挑，不用停下來等
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("變成廖添丁：名字和頭像換掉，生命和牌庫不變", form_of(0) == "c_hero_liao" and hero_name(0) == "廖添丁" and hero_img(0) == "c_hero_liao"
+		and me.hero.hp == hp0 and me.deck.size() == deck0)
+	dev_check("變身時馬上三選一一張暗招", me.hand.size() == 1 and cards[me.hand[0].id].type == "secret")
+	var pw := power_of(0)
+	dev_check("英雄能力換成 1 費的暗招三選一，這回合可以馬上用", int(pw.cost) == 1 and pw.eff.op == "pick" and pw.eff.from == "secret" and power_ready(0))
+	var c0: int = me.coins
+	await use_power(0, null)
+	bot_turn = false
+	dev_check("用能力：花 1 枚銅板，拿到一張暗招", me.coins == c0 - 1 and me.hand.size() == 2 and cards[me.hand[1].id].type == "secret")
+	me.hand.append({uid = next_uid(), id = "c_hero_liao"})
+	dev_check("已經是廖添丁了，不能再變一次", why_unplayable(0, me.hand[2].uid).contains("已經是"))
+	var sv: Dictionary = snapshot_for_guest()
+	dev_check("連線：對手那邊也看得到你變身了", str(sv.players[1].form) == "c_hero_liao")
+	speed = 1.0
+	render()
+	await pause(0.8)
+	await shot(dir + "/uitest_thief_hero.png")
+	speed = keep_speed
+	var n0: int = fx.get_child_count()
+	apply_fx({k = "form", pi = 1, id = "c_hero_liao"})
+	await frames(2)
+	dev_check("連線時客人那邊也演變身", fx.get_child_count() > n0)
+	# ---- 夜市怪盜（可以收集的角色卡）：變身時蓋 2 張暗招，能力蓋 1 張
+	me = dev_alley_game()
+	foe = P(1)
+	me.hand = [{uid = next_uid(), id = "c_th_thief"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("夜市怪盜：變身時隨機蓋下 2 張不一樣的暗招", hero_name(0) == "夜市怪盜" and me.secrets.size() == 2 and me.secrets[0].id != me.secrets[1].id)
+	await use_power(0, null)
+	dev_check("夜市怪盜的能力：再蓋 1 張，蓋滿 3 張", me.secrets.size() == 3)
+	await use_power(0, null)
+	dev_check("蓋滿了再用也不會出錯", me.secrets.size() == 3)
+	# ---- 直接蓋暗招、你每有一個暗招就強化、暗招便宜、有暗招才拿銅板
+	me = dev_alley_game()
+	foe = P(1)
+	me.deck.append({uid = next_uid(), id = "c_al_peel"})
+	var dn: int = me.deck.size()
+	me.hand = [{uid = next_uid(), id = "c_th_lockpick"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("開鎖師傅：從牌庫拿暗招直接蓋上", me.secrets.size() == 1 and me.secrets[0].id == "c_al_peel" and me.deck.size() == dn - 1)
+	me.hand = [{uid = next_uid(), id = "c_th_lockpick"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("牌庫沒有暗招了：只上場，不會出錯", me.secrets.size() == 1 and me.board.size() == 2)
+	me.hand = [{uid = next_uid(), id = "c_th_deal"}]
+	await play_card(0, me.hand[0].uid, null)
+	var ss: Array = me.secrets.map(func(s: Dictionary) -> String: return str(s.id))
+	dev_check("黑市交易：隨機蓋 2 張，不會和已經蓋的同名", ss.size() == 3 and ss[1] != ss[0] and ss[2] != ss[0] and ss[2] != ss[1])
+	me.hand = [{uid = next_uid(), id = "c_th_lookout"}]
+	await play_card(0, me.hand[0].uid, null)
+	var look: Dictionary = me.board[me.board.size() - 1]
+	dev_check("把風小弟：有 3 個暗招，變成 4/4", look.atk == 4 and look.hp == 4)
+	var c1: int = me.coins
+	me.hand = [{uid = next_uid(), id = "c_th_fence"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("贓物販子：有暗招就拿 2 枚銅板", me.coins == c1 - 3 + 2)
+	summon(0, "c_th_advisor")
+	dev_check("暗巷軍師：暗招少 1 費，手下不會", card_cost(0, "c_al_slap") == int(cards.c_al_slap.cost) - 1 and card_cost(0, "lil") == int(cards.lil.cost))
+	# ---- 新的翻開時機
+	me = dev_alley_game()
+	foe = P(1)
+	G.active = 1
+	foe.coins = 30
+	me.secrets = [{uid = next_uid(), id = "c_th_first"}]
+	var h0: int = me.hand.size()
+	foe.hand = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}]
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("先下手為強：對手打出第一張牌之後，抽 1 張、再蓋 1 張", me.hand.size() == h0 + 1 and me.secrets.size() == 1)
+	me.secrets = [{uid = next_uid(), id = "c_th_first"}]
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("第二張牌不會翻開", me.secrets.size() == 1 and me.secrets[0].id == "c_th_first")
+	var big := ""
+	for id in DB.pool("neutral"):
+		if cards[id].type == "minion" and int(cards[id].cost) >= 5 and not cards[id].has("battlecry"):
+			big = str(id)
+			break
+	me.secrets = [{uid = next_uid(), id = "c_th_hijack"}]
+	me.hand = []
+	foe.hand = [{uid = next_uid(), id = big}]
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("黑吃黑：對手打出 5 費以上的牌，複製一張給你", big != "" and me.hand.size() == 1 and me.hand[0].id == big and me.secrets.is_empty())
+	foe.board = []
+	summon(1, "lil")
+	summon(1, "lil")
+	me.secrets = [{uid = next_uid(), id = "c_th_crowd"}]
+	foe.hand = [{uid = next_uid(), id = "lil"}]
+	await play_card(1, foe.hand[0].uid, null)
+	dev_check("人多手雜：對手場上到 3 個手下，消滅剛上場的那個", foe.board.filter(func(m: Dictionary) -> bool: return m.hp > 0).size() == 2 and me.secrets.is_empty())
+	summon(0, "c_th_flyer")
+	summon(0, "c_th_pocket")
+	var fly: Dictionary = me.board[0]
+	me.secrets = [{uid = next_uid(), id = "c_th_closing"}]
+	foe.hand = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}]
+	me.hand = []
+	await end_turn(1)
+	dev_check("收攤突襲：對手的回合結束時，所有敵方手下受 2 點傷害", foe.board.filter(func(m: Dictionary) -> bool: return m.hp > 0).is_empty() and me.secrets.is_empty())
+	dev_check("夜市飛賊：暗招翻開時 +2/+2", fly.atk == 3 + 2 and fly.hp == 2 + 2)
+	dev_check("巷口扒手：暗招翻開時偷對手 1 張手牌", me.hand.size() == 1 and foe.hand.size() == 1)
+	G.active = 1
+	foe.board = []
+	summon(1, "big_doll")
+	var att: Dictionary = foe.board[0]
+	att.attacks_left = 1
+	var mhp: int = me.hero.hp
+	me.secrets = [{uid = next_uid(), id = "c_th_net"}]
+	await attack(att, me.hero)
+	await resolve_deaths()
+	dev_check("天羅地網：攻擊英雄的手下被消滅，攻擊取消", foe.board.is_empty() and me.hero.hp == mhp)
+	# ---- 電腦會用角色卡
+	me = dev_alley_game()
+	foe = P(1)
+	G.active = 1
+	foe.coins = 5
+	foe.hand = [{uid = next_uid(), id = "c_th_thief"}, {uid = next_uid(), id = "cat"}]
+	var ap = ai_pick_card(1)
+	dev_check("簡單和普通的電腦：有角色卡就先變身", ap != null and ap.uid == foe.hand[0].uid)
+	foe.power_used = true
+	var a1 = await think(1)
+	dev_check("困難的電腦：也會先變身", a1 != null and a1.k == "play" and a1.u == foe.hand[0].uid)
 	speed = keep_speed
 	G = {}
 	DB.load_custom()

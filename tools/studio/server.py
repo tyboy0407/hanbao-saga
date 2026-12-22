@@ -30,7 +30,7 @@ HOSTS = {"127.0.0.1:%d" % PORT, "localhost:%d" % PORT}
 ID_RE = {"series": re.compile(r"^s_[a-z0-9_]{1,22}$"), "card": re.compile(r"^c_[a-z0-9_]{1,22}$")}
 COLOR_RE = re.compile(r"^[0-9a-f]{6}$")
 ART_RE = re.compile(r"^/art/([a-z0-9_]{1,24})\.png$")
-TRIGGERS = ("battlecry", "deathrattle", "end_turn", "on_roll", "play")
+TRIGGERS = ("battlecry", "deathrattle", "end_turn", "on_roll", "on_flip", "play", "power")
 DICE_OPS = ("roll", "duel", "triple")   # 手氣：擲骰子
 NAME_MAX, TEXT_MAX, DESC_MAX = 10, 60, 60
 save_lock = threading.Lock()
@@ -118,8 +118,8 @@ def clean(data, base):
             raise Invalid("%s的代號有問題" % what)
         ids.add(cid)
         kind = c.get("type")
-        if kind not in ("minion", "spell", "field", "secret", "quest"):
-            raise Invalid("%s的類型要是手下、法術、領域、暗招或任務" % what)
+        if kind not in ("minion", "spell", "field", "secret", "quest", "hero"):
+            raise Invalid("%s的類型要是手下、法術、領域、暗招、任務或角色卡" % what)
         out = {
             "id": cid, "series": c.get("series") if c.get("series") in seen else "base", "name": name, "type": kind,
             "cost": as_int(c.get("cost"), 0, 10, what + "的費用"), "rar": as_int(c.get("rar"), 0, len(base["rarity"]) - 1, what + "的稀有度"),
@@ -128,6 +128,13 @@ def clean(data, base):
             "art_desc": as_text(c.get("art_desc"), 200, what + "的卡圖描述"),
         }
         triggers = ("battlecry",) if kind == "field" else ("play",)
+        if c.get("token") is True:
+            out["token"] = True   # 不放進卡包，只能用效果拿到
+        if kind == "hero":      # 角色卡：變身時的效果（play）和換上的英雄能力（power）
+            triggers = ("play", "power")
+            out["power_name"] = as_text(c.get("power_name"), 8, what + "的英雄能力名字", True)
+            out["power_cost"] = as_int(c.get("power_cost", 2), 0, 10, what + "的英雄能力費用")
+            out["power_text"] = as_text(c.get("power_text"), TEXT_MAX, what + "的英雄能力說明")
         when = {}   # 暗招：翻開的時機，決定能用哪些效果
         if kind == "secret":
             f = c.get("secret") if isinstance(c.get("secret"), dict) else {}
@@ -151,7 +158,10 @@ def clean(data, base):
             if rule.get("id"):
                 out["field"]["id"] = str(f.get("id", ""))
         if kind == "minion":
-            triggers = ("battlecry", "deathrattle", "end_turn", "on_roll")
+            triggers = ("battlecry", "deathrattle", "end_turn", "on_roll", "on_flip")
+            cheap = as_int(c.get("secret_cheap") or 0, 0, 3, what + "的暗招便宜")
+            if cheap:
+                out["secret_cheap"] = cheap
             out["atk"] = as_int(c.get("atk"), 0, 20, what + "的攻擊力")
             out["hp"] = as_int(c.get("hp"), 1, 30, what + "的生命")
             kw = c.get("kw") if isinstance(c.get("kw"), list) else []
@@ -180,10 +190,10 @@ def clean(data, base):
                 spec = ops[e["op"]]
                 if spec.get("trig") and not when.get("stop" if e["op"] == "negate" else "card"):
                     raise Invalid("%s：這個效果要配合的暗招時機不對" % what)
-                if e["op"] == "pick" and key not in ("battlecry", "play"):
-                    raise Invalid("%s：三選一只能放在登場、法術、暗招或任務獎勵" % what)
+                if e["op"] == "pick" and key not in ("battlecry", "play", "power"):
+                    raise Invalid("%s：三選一只能放在登場、法術、暗招、任務獎勵或角色卡" % what)
                 if "target" in spec:
-                    if key not in ("battlecry", "play") or kind in ("field", "quest") or (kind == "secret" and not when.get("minion")):
+                    if key not in ("battlecry", "play") or kind in ("field", "quest", "hero") or (kind == "secret" and not when.get("minion")):
                         raise Invalid("%s：要指定目標的效果只能放在登場或法術" % what)
                     targeted = kind != "secret"
                 if e["op"] in DICE_OPS:
@@ -196,6 +206,10 @@ def clean(data, base):
                 if spec.get("id"):
                     if not isinstance(e.get("id"), str) or not re.match(r"^[a-z0-9_]{2,24}$", e["id"]):
                         raise Invalid("%s要召喚的手下沒有選" % what)
+                    step["id"] = e["id"]
+                if spec.get("card"):
+                    if not isinstance(e.get("id"), str) or not re.match(r"^[a-z0-9_]{2,24}$", e["id"]) or e["id"] == cid:
+                        raise Invalid("%s要拿的卡沒有選" % what)
                     step["id"] = e["id"]
                 if spec.get("from"):
                     if e.get("from") not in base.get("picks", {}):
@@ -218,6 +232,8 @@ def clean(data, base):
                 out[key] = clean_steps
         if kind in ("spell", "secret", "quest") and "play" not in out:
             raise Invalid("%s至少要有一個效果" % what)
+        if kind == "hero" and "power" not in out:
+            raise Invalid("%s是角色卡，要有英雄能力" % what)
         if targeted:
             out["target"] = c.get("target") if c.get("target") in base["targets"] else "any"
         cards.append(out)
@@ -229,6 +245,8 @@ def clean(data, base):
             for e in c.get(key, []):
                 if e["op"] == "summon" and e["id"] not in minions:
                     raise Invalid("卡片「%s」要召喚的手下不存在" % c["name"])
+                if e["op"] == "give_card" and e["id"] not in builtin | ids:
+                    raise Invalid("卡片「%s」要拿的卡不存在" % c["name"])
     return {"series": series, "cards": cards}
 
 

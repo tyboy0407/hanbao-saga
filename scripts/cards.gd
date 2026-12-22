@@ -11,6 +11,7 @@ const KW := {
 	deathrattle = {name = "收攤", tip = "這個手下陣亡時觸發。"},
 	end_turn = {name = "打烊", tip = "在你的回合結束時觸發。"},
 	spell_power = {name = "重口味", tip = "你的法術傷害增加。"},
+	on_flip = {name = "暗招翻開", tip = "你的暗招翻開時觸發（這時候是對手的回合）。"},
 	freeze = {name = "凍結", tip = "被凍結的手下，下一個回合不能攻擊；英雄被凍結則不能用攤販能力。"},
 	stealth = {name = "躲攤下", tip = "敵人不能攻擊它，也不能用法術或能力指定它，直到它自己出手攻擊。範圍和隨機效果還是打得到。"},
 	poison = {name = "有毒", tip = "被它造成傷害的手下直接陣亡（鍋蓋擋得住）。"},
@@ -22,6 +23,7 @@ const KW := {
 	pick = {name = "三選一", tip = "亮出三張卡，挑一張放進手牌。"},
 	secret = {name = "暗招", tip = "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 3 張，同名的只能蓋一張。"},
 	quest = {name = "任務", tip = "一副牌只能帶一張，開場一定在手上。打出後開始累積，完成就拿獎勵。"},
+	hero = {name = "角色卡", tip = "打出後你變成這個角色：頭像、名字和英雄能力都換掉，生命和牌組不變。這場對戰一直有效。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
 const MINION_KW := ["taunt", "charge", "shield", "stealth", "poison", "lifesteal", "reborn"]
@@ -340,7 +342,7 @@ static func pool(group: String = "", series: String = "") -> Array:
 	var out: Array = []
 	for id in CARDS:
 		var d: Dictionary = CARDS[id]
-		if not d.has("rar") or d.has("up"):
+		if not d.has("rar") or d.has("up") or d.get("token", false):
 			continue
 		if (group == "" or d.get("cls", "neutral") == group) and (series == "" or d.get("series", "base") == series):
 			out.append(str(id))
@@ -378,9 +380,9 @@ static func field_in(deck: Array) -> String:
 	return ""
 
 
-## 一副牌組總共只能帶一張的類型：領域和任務。
+## 一副牌組總共只能帶一張的類型：領域、任務和角色卡。
 static func is_solo(id: String) -> bool:
-	return CARDS.has(id) and ["field", "quest"].has(CARDS[id].type)
+	return CARDS.has(id) and ["field", "quest", "hero"].has(CARDS[id].type)
 
 
 ## 這副牌組裡，類型是 type 的第一張卡（沒有就是空字串）。
@@ -418,8 +420,10 @@ const PACK_COVERS := [
 	{id = "lantern", name = "憨燈籠"}, {id = "stall", name = "小吃攤"}, {id = "goldfish", name = "金魚池"},
 	{id = "ice", name = "剉冰山"}, {id = "wok", name = "快炒鍋"}, {id = "firework", name = "夜空煙火"},
 	{id = "animals", name = "動物幫"}, {id = "game", name = "遊戲攤"}, {id = "alley", name = "暗巷"},
+	{id = "thief", name = "神偷幫"},
 ]
 const COVER_WORDS := [
+	["thief", "偷盜賊"],
 	["alley", "巷暗密"],
 	["game", "戲骰獎"],
 	["firework", "煙慶祭節"], ["goldfish", "魚撈水"], ["ice", "冰雪涼凍"], ["wok", "炒鍋辣火炸"], ["stall", "攤吃經典"], ["lantern", "燈廟"], ["animals", "動物貓狗鼠鴿"],
@@ -467,7 +471,7 @@ const FIELDS := {
 }
 
 ## 效果積木。args：需要的數字；target：要指定目標（"any" 誰都行、"minion" 只能指定手下）；
-## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下；cond：要選一個條件（見 CONDS）。
+## dmg：是傷害（放在法術裡會吃到【重口味】加成）；id：要指定召喚哪個手下；card：要指定一張卡（放進 id）；cond：要選一個條件（見 CONDS）。
 const OPS := {
 	damage_target = {args = ["n"], target = "any", dmg = true},
 	heal_target = {args = ["n"], target = "any"},
@@ -512,6 +516,10 @@ const OPS := {
 	discard_all = {args = []},
 	discard = {args = ["n"]},
 	burn_deck = {args = ["n"]},
+	give_card = {args = [], card = true},
+	set_secret = {args = ["n"]},
+	random_secret = {args = ["n"]},
+	secret_buff = {args = ["a", "h"]},
 }
 ## 三選一（pick）可以從哪裡挑（順序就是工作室選單的順序）。候選名單在 main.gd 的 pick_pool()。
 const PICKS := {
@@ -529,6 +537,10 @@ const SECRETS := {
 	foe_third = {label = "對手在一回合內打出第 3 張牌時"},
 	my_death = {label = "對手的回合，你的手下陣亡時", card = true},
 	low_hp = {label = "你的英雄要倒下時，留下 1 點生命並"},
+	foe_first = {label = "對手打出這回合的第一張牌之後", card = true},
+	foe_big = {label = "對手打出 5 費以上的牌之後", card = true},
+	foe_swarm = {label = "對手打出手下後，場上有 3 個以上手下時", minion = true, card = true},
+	foe_end = {label = "對手的回合結束時"},
 }
 const MAX_SECRETS := 3
 ## 任務：打出之後開始累積，{n} 是要做幾次。累積的地方在 main.gd，找 quest_tick(" 就看得到。
@@ -550,7 +562,7 @@ const QUESTS := {
 ## 還有 dice（哪一個數字直接用骰子的點數，例如 dice = "n"）。一直算到下一次擲骰子為止。
 const DICE_OPS := ["roll", "duel", "triple"]
 const DICE_ARGS := ["n", "count", "times"]   # 可以改用點數的數字
-const TRIGGER_KEYS := ["battlecry", "deathrattle", "end_turn", "on_roll", "play"]
+const TRIGGER_KEYS := ["battlecry", "deathrattle", "end_turn", "on_roll", "on_flip", "play", "power"]   # power：角色卡換上的英雄能力
 ## coin_if 可以選的條件（順序就是工作室選單的順序）。判斷寫在 main.gd 的 cond_ok()。
 const CONDS := {
 	enemy_frozen = "有敵人被凍結",
@@ -562,6 +574,8 @@ const CONDS := {
 	hand_fewer = "你的手牌比對手少",
 	hand_more = "你的手牌比對手多",
 	hp_lower = "你的英雄生命比對手低",
+	has_secret = "你有蓋著的暗招",
+	foe_secret = "對手有蓋著的暗招",
 }
 const FREEZE_OPS := ["freeze_target", "freeze_enemies", "freeze_random"]
 const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10], lo = [1, 6], hi = [1, 6]}
@@ -664,9 +678,11 @@ static func add_custom(data: Dictionary) -> Array:
 			if not d.has(key):
 				continue
 			var keep: Array = d[key].filter(func(e: Dictionary) -> bool:
+				if e.op == "give_card":
+					return CARDS.has(e.id) and e.id != id
 				return e.op != "summon" or (CARDS.has(e.id) and CARDS[e.id].type == "minion"))
 			if keep.size() != d[key].size():
-				warn.append("卡片「%s」要召喚的手下不存在，已拿掉那個效果" % d.name)
+				warn.append("卡片「%s」要召喚的手下或要拿的卡不存在，已拿掉那個效果" % d.name)
 			if keep.is_empty():
 				d.erase(key)
 			else:
@@ -675,6 +691,11 @@ static func add_custom(data: Dictionary) -> Array:
 			if d.field.has("id") and not (CARDS.has(d.field.id) and CARDS[d.field.id].type == "minion"):
 				CARDS.erase(id)
 				warn.append("跳過卡片「%s」：領域要召喚的手下不存在" % d.name)
+			continue
+		if d.type == "hero":
+			if not d.has("power"):
+				CARDS.erase(id)
+				warn.append("跳過卡片「%s」：角色卡要有英雄能力" % d.name)
 			continue
 		if not ["minion", "spell"].has(d.type) and d.has("play"):
 			continue   # 暗招和任務：什麼時候打出來由 main.gd 自己判斷
@@ -707,8 +728,8 @@ static func _build_card(c: Dictionary):
 	if cname == "":
 		return "沒有名稱"
 	var type := str(c.get("type", ""))
-	if not ["minion", "spell", "field", "secret", "quest"].has(type):
-		return "類型要是手下、法術、領域、暗招或任務"
+	if not ["minion", "spell", "field", "secret", "quest", "hero"].has(type):
+		return "類型要是手下、法術、領域、暗招、任務或角色卡"
 	var d := {name = cname, art = "？", custom = true, type = type, series = "base",
 		cost = _int(c.get("cost"), 0, 10), rar = _int(c.get("rar"), 0, RARITY.size() - 1)}
 	var text := str(c.get("text", "")).strip_edges()
@@ -720,7 +741,17 @@ static func _build_card(c: Dictionary):
 	var cls := str(c.get("cls", "neutral"))
 	if HEROES.has(cls):
 		d.cls = cls
+	if c.get("token", false) == true:
+		d.token = true   # 只能用效果拿到：不放進卡包、圖鑑和三選一
 	var keys: Array = ["play"]
+	if type == "hero":   # 角色卡：play 是變身時的效果，power 是換上的英雄能力
+		keys = ["play", "power"]
+		var pname := str(c.get("power_name", "")).strip_edges()
+		d.power_name = pname if pname != "" else cname
+		d.power_cost = _int(c.get("power_cost"), 0, 10, 2)
+		var ptext := str(c.get("power_text", "")).strip_edges()
+		if ptext != "":
+			d.power_text = ptext   # 能力的說明（滑過英雄能力時顯示）
 	if type == "field":
 		var raw = c.get("field", {})
 		var k := str(raw.get("k", "")) if raw is Dictionary else ""
@@ -747,7 +778,10 @@ static func _build_card(c: Dictionary):
 			return "任務要選一個目標"
 		d.quest = {k = k, n = _int(raw.get("n"), 1, 40, 1)}
 	if type == "minion":
-		keys = ["battlecry", "deathrattle", "end_turn", "on_roll"]   # on_roll：自己每擲一次骰子
+		keys = ["battlecry", "deathrattle", "end_turn", "on_roll", "on_flip"]   # on_roll：自己每擲一次骰子；on_flip：自己的暗招翻開
+		var cheap := _int(c.get("secret_cheap"), 0, 3)
+		if cheap > 0:
+			d.secret_cheap = cheap   # 在場上時，你的暗招少 N 費
 		d.atk = _int(c.get("atk"), 0, 20)
 		d.hp = _int(c.get("hp"), 1, 30, 1)
 		var kw: Array = []
@@ -787,12 +821,12 @@ static func _build_card(c: Dictionary):
 				if key == "on_roll":
 					continue   # 擲骰時再擲骰會沒完沒了
 				rolled = true
-			if op == "pick" and key != "battlecry" and key != "play":
-				continue   # 三選一要有人挑：只能放在登場、法術、暗招和任務獎勵
+			if op == "pick" and not ["battlecry", "play", "power"].has(key):
+				continue   # 三選一要有人挑：只能放在登場、法術、暗招、任務獎勵和角色卡
 			if spec.has("trig") and not (spring.get("stop", false) if op == "negate" else spring.get("card", false)):
 				continue
 			if spec.has("target"):
-				if (key != "battlecry" and key != "play") or type == "field" or type == "quest":
+				if (key != "battlecry" and key != "play") or ["field", "quest", "hero"].has(type):
 					continue   # 收攤和打烊發動時沒辦法讓玩家指定目標
 				if type == "secret":
 					if not spring.get("minion", false):
@@ -802,7 +836,7 @@ static func _build_card(c: Dictionary):
 			var step := {op = op}
 			for a in spec.args:
 				step[a] = _int(e.get(a), ARG_RANGE[a][0], ARG_RANGE[a][1], 1)
-			if spec.has("id"):
+			if spec.has("id") or spec.has("card"):
 				step.id = str(e.get("id", ""))
 			if spec.has("from"):
 				step.from = str(e.get("from", ""))
