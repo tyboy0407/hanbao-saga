@@ -24,6 +24,7 @@ const KW := {
 	secret = {name = "暗招", tip = "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 6 張，同名的只能蓋一張。"},
 	quest = {name = "任務", tip = "一副牌只能帶一張，開場一定在手上。打出後開始累積，完成就拿獎勵。"},
 	secret_now = {name = "暗招直接發動", tip = "它在場上時，你打出的暗招不用蓋，馬上發動效果（不佔暗招的位置）。要對象的效果隨機挑一個敵方手下，要複製的牌從對手的手牌隨機複製一張。"},
+	count = {name = "本場紀錄", tip = "看這一局你做過幾次那件事。正在打出的這張牌自己不算。"},
 	hero = {name = "角色卡", tip = "打出後你變成這個角色：頭像、名字和英雄能力都換掉，生命和牌組不變。這場對戰一直有效。\n換上的能力這一回合就能用（原本的能力用過了也可以）。讓能力變便宜的招牌加持照樣有效，改原本能力效果的加持就沒有了。"},
 }
 ## 手下可以帶的關鍵字（卡牌工作室的勾選框也照這個順序）。
@@ -578,6 +579,38 @@ const CONDS := {
 	has_secret = "你有蓋著的暗招",
 	foe_secret = "對手有蓋著的暗招",
 }
+## 本場紀錄：這一局裡「你」做過幾次某件事（一局從頭算到尾，不會歸零）。label：這項紀錄的名字；did：說明文字用的句子，{n} 是次數。
+## 效果可以多寫 cnt（看哪一項紀錄），再選一種用法：
+##   per = N：每做過 N 次，效果就多一份（PER_ARGS 裡的數字乘上份數；一次都沒做過就沒有效果），cap 是最多算幾份；
+##   need = N：做過 N 次以上才發動（數字不變）。
+## 正在打出的這張牌、正在用的能力自己不算。累積的地方在 main.gd，找 note_did(" 就看得到；怎麼算份數看 cnt_times()。
+const COUNTS := {
+	secret = {label = "設下的暗招", unit = "個", did = "設下過 {n} 個暗招"},
+	flip = {label = "翻開的暗招", unit = "個", did = "翻開過 {n} 個暗招"},
+	spell = {label = "打出的法術", unit = "張", did = "打出過 {n} 張法術"},
+	minion = {label = "打出的手下", unit = "個", did = "打出過 {n} 個手下"},
+	power = {label = "用過的能力", unit = "次", did = "用過 {n} 次攤販能力"},
+	dice = {label = "擲過的骰子", unit = "次", did = "擲過 {n} 次骰子"},
+	pick = {label = "三選一", unit = "次", did = "做過 {n} 次三選一"},
+	discard = {label = "捨棄的手牌", unit = "張", did = "捨棄過 {n} 張手牌"},
+	steal = {label = "拿到對手的牌", unit = "張", did = "從對手那裡拿過 {n} 張牌"},
+	freeze = {label = "凍結的敵人", unit = "個", did = "凍結過 {n} 個敵人"},
+	attack = {label = "手下攻擊", unit = "次", did = "用手下攻擊過 {n} 次"},
+	heal = {label = "回復的生命", unit = "點", did = "回復過 {n} 點生命"},
+	died = {label = "陣亡的友方手下", unit = "個", did = "有 {n} 個友方手下陣亡"},
+	kill = {label = "陣亡的敵方手下", unit = "個", did = "有 {n} 個敵方手下陣亡"},
+	quest = {label = "完成的任務", unit = "個", did = "完成過 {n} 個任務"},
+}
+## 「每做過 N 次多一份」時，哪個效果的哪些數字要乘上份數。不在這裡的效果只能用「做過 N 次以上才發動」。
+const PER_ARGS := {
+	damage_target = ["n"], heal_target = ["n"], buff_target = ["a", "h"], damage_enemy_hero = ["n"], damage_enemy_minions = ["n"],
+	damage_all_enemies = ["n"], damage_all_minions = ["n"], damage_random_enemy = ["times"], heal_hero = ["n"], draw = ["n"],
+	gain_coin = ["n"], summon = ["count"], buff_others = ["a", "h"], buff_all = ["a", "h"], buff_self = ["a", "h"],
+	damage_random_minion = ["n"], damage_own_others = ["n"], load_dice = ["n"], buff_dolls = ["a", "h"], destroy_random = ["n"],
+	steal_hand = ["n"], steal_deck = ["n"], copy_deck = ["n"], discard = ["n"], burn_deck = ["n"], set_secret = ["n"], random_secret = ["n"],
+}
+const CNT_RANGE := {per = [1, 10], need = [1, 30], cap = [0, 30]}   # cap 0 是不設上限
+const NO_CNT_OPS := ["roll", "duel", "triple", "coin_if"]   # 骰子本身、已經有條件的效果，不能再看本場紀錄
 const FREEZE_OPS := ["freeze_target", "freeze_enemies", "freeze_random"]
 const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10], lo = [1, 6], hi = [1, 6]}
 const TARGET_SPECS := ["any", "enemy", "minion", "enemy_minion", "friendly_minion"]
@@ -851,6 +884,16 @@ static func _build_card(c: Dictionary):
 					step.cond = str(CONDS.keys()[0])
 			if spec.get("dmg", false) and key == "play":
 				step.spell = true
+			var ck := str(e.get("cnt", ""))
+			if COUNTS.has(ck) and not NO_CNT_OPS.has(op):   # 看本場紀錄：每 N 次多一份，或做過 N 次以上才發動
+				step.cnt = ck
+				if e.has("need") or not PER_ARGS.has(op):
+					step.need = _int(e.get("need"), CNT_RANGE.need[0], CNT_RANGE.need[1], 1)
+				else:
+					step.per = _int(e.get("per"), CNT_RANGE.per[0], CNT_RANGE.per[1], 1)
+					var cap := _int(e.get("cap"), CNT_RANGE.cap[0], CNT_RANGE.cap[1], 0)
+					if cap > 0:
+						step.cap = cap
 			if rolled and not DICE_OPS.has(op):
 				var lo := _int(e.get("lo"), 1, 6, 1)
 				var hi := _int(e.get("hi"), 1, 6, 6)
@@ -887,6 +930,8 @@ static func _derive_ai(d: Dictionary) -> void:
 		match e.op:
 			"damage_target":
 				d.ai = {kind = "damage", n = e.n, spell = e.get("spell", false)}
+				if e.has("per"):
+					d.ai.step = e   # 傷害要乘上本場紀錄的份數（main.gd 的 ai_target 會算）
 			"heal_target":
 				d.ai = {kind = "heal", n = e.n}
 			"buff_target":
@@ -968,6 +1013,17 @@ static func has_pick(d: Dictionary) -> bool:
 			if e.op == "pick":
 				return true
 	return false
+
+
+## 這張卡看哪幾項本場紀錄（COUNTS 的代號，不重複）。
+static func count_keys(d: Dictionary) -> Array:
+	var out: Array = []
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e.has("cnt") and not out.has(e.cnt):
+				out.append(e.cnt)
+	return out
 
 
 ## 站在場上就會影響骰子的手下。
@@ -1087,6 +1143,8 @@ static func _up_card(id: String, kind: String):
 			if not d.has("play") or not d.has("text") or d.type == "quest":
 				return null
 			var list: Array = d.play if d.play is Array else [d.play]
+			if list.any(func(e: Dictionary) -> bool: return e.has("cnt")):
+				return null   # 看本場紀錄的卡：說明裡多了「每做過 1 次」的數字，會換錯地方，不提供「加量」
 			var text: String = d.text
 			var at := 0
 			var changed := false

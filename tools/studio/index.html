@@ -292,6 +292,14 @@ function opFits(c, op, key) {
 function dropBad(c) {
   for (const key of triggersOf(c)) if (c[key]) { c[key] = c[key].filter((e) => opFits(c, e.op, key)); if (!c[key].length) delete c[key]; }
 }
+/** 這個效果能不能看本場紀錄；能不能用「每做過 N 次多一份」（要有數字可以乘） */
+const canCount = (op) => !!B().counts && !B().no_cnt_ops.includes(op);
+const canPer = (op) => !!B().per_args[op];
+/** 本場紀錄的句子：「你這場每設下過 1 個暗招」「如果你這場設下過至少 3 個暗招」 */
+function countText(e) {
+  const did = B().counts[e.cnt]?.did || "做過 {n} 次";
+  return e.need ? `如果你這場${did.replace(" {n}", `至少 ${e.need}`)}，` : `你這場每${did.replace("{n}", e.per || 1)}，`;
+}
 function newStep(op) {
   const step = { op };
   for (const a of B().ops[op].args) step[a] = a === "times" ? 2 : 1;
@@ -353,10 +361,10 @@ function phrase(e, c) {
 }
 /** 一個時機的說明。擲過骰子之後的效果，前面會寫點數條件。 */
 function phrases(c, key) {
-  let out = "", sep = "", rolled = key === "on_roll", dice = "roll";
+  let out = "", sep = "", rolled = key === "on_roll", dice = "roll", fresh = false;   // fresh：上一格剛擲完骰子
   for (const e of c[key] || []) {
     if (DICE_OPS.includes(e.op)) {
-      out += (out ? "。" : "") + ({ duel: "雙方各擲一次骰子", triple: "擲 3 次骰子" }[e.op] || "擲骰子"); sep = "，"; rolled = true; dice = e.op;
+      out += (out ? "。" : "") + ({ duel: "雙方各擲一次骰子", triple: "擲 3 次骰子" }[e.op] || "擲骰子"); sep = "，"; rolled = true; dice = e.op; fresh = true;
       continue;
     }
     const lo = e.lo || 1, hi = e.hi || 6;
@@ -366,7 +374,11 @@ function phrases(c, key) {
     }
     // 數字用骰子的點數：把那個數字換成「等同點數」
     const text = rolled && e.dice ? phrase({ ...e, [e.dice]: 99 }, c).replace(/ ?99 ?點/, "等同點數的").replace(/ ?99 ?(個|張|次|枚)/, "（點數）$1") : phrase(e, c);
-    out += sep + when + text; sep = rolled ? "；" : "，";
+    if (e.cnt) {   // 看本場紀錄的效果前後用分號隔開，才看得出哪一句是照次數算的
+      out += (!out ? "" : fresh ? sep : "；") + when + countText(e) + text + (!e.need && e.cap > 0 ? `（最多 ${e.cap} 次）` : ""); sep = "；"; fresh = false;
+      continue;
+    }
+    out += sep + when + text; sep = rolled ? "；" : "，"; fresh = false;
   }
   return out.replaceAll("擲骰子，手氣 ", "手氣 ");
 }
@@ -495,6 +507,19 @@ function stepHTML(c, key, e, i) {
     const can = spec.args.filter((a) => ["n", "count", "times"].includes(a));
     args += `<label class="arg">點數<input type="number" min="1" max="6" value="${e.lo || 1}" data-trg="${key}" data-i="${i}" data-k="lo" aria-label="最少幾點">～<input type="number" min="1" max="6" value="${e.hi || 6}" data-trg="${key}" data-i="${i}" data-k="hi" aria-label="最多幾點">才發動</label>`;
     if (can.length) args += `<label class="arg">用骰子點數當<select data-trg="${key}" data-i="${i}" data-k="dice">${opt("", "（不用）", e.dice || "")}${can.map((a) => opt(a, ui.args[a], e.dice || "")).join("")}</select></label>`;
+  }
+  if (canCount(e.op)) {                                          // 本場紀錄：每做過幾次多一份，或做過幾次以上才發動
+    const at = `data-trg="${key}" data-i="${i}"`, R = B().cnt_range;
+    args += `<label class="arg">本場紀錄<select ${at} data-k="cnt" data-re="1">${opt("", "（不看）", e.cnt || "")}${
+      Object.entries(B().counts).map(([id, x]) => opt(id, x.label, e.cnt || "")).join("")}</select></label>`;
+    if (e.cnt) {
+      const per = !e.need;
+      args += `<label class="arg"><select class="wide" ${at} data-k="cmode" data-re="1">${
+        canPer(e.op) ? opt("per", "每做過 N 次，效果多一份", per ? "per" : "need") : ""}${opt("need", "做過 N 次以上才發動", per ? "per" : "need")}</select></label>`;
+      args += per ? `<label class="arg">N<input type="number" min="${R.per[0]}" max="${R.per[1]}" value="${e.per || 1}" ${at} data-k="per"></label>`
+        + `<label class="arg">最多<input type="number" min="${R.cap[0]}" max="${R.cap[1]}" value="${e.cap || 0}" ${at} data-k="cap" aria-label="最多算幾份，0 是不限">份（0 不限）</label>`
+        : `<label class="arg">N<input type="number" min="${R.need[0]}" max="${R.need[1]}" value="${e.need}" ${at} data-k="need"></label>`;
+    }
   }
   return `<div class="step"><select class="op" aria-label="效果" data-trg="${key}" data-i="${i}" data-k="op" data-re="1">${options}</select>${args}
     <button class="btn small grey" data-act="delStep" data-trg="${key}" data-i="${i}" aria-label="拿掉這個效果">✕</button></div>`;
@@ -701,6 +726,14 @@ function onEdit(ev) {
       c[el.dataset.trg][+el.dataset.i] = newStep(el.value);
       const targeted = triggersOf(c).flatMap((key) => c[key] || []).filter((x) => B().ops[x.op].target).length;
       if (targeted <= 1) delete c.target;   // 換了效果：目標對象回到那個效果的預設
+    }
+    else if (k === "cnt" || k === "cmode") {             // 本場紀錄：換一項紀錄，或換用法
+      if (k === "cnt" && !el.value) { delete e.cnt; delete e.per; delete e.cap; delete e.need; }
+      else {
+        if (k === "cnt") e.cnt = el.value;
+        const need = k === "cmode" ? el.value === "need" : !!e.need || !canPer(e.op);
+        if (need) { e.need = e.need || 3; delete e.per; delete e.cap; } else { e.per = e.per || 1; delete e.need; }
+      }
     }
     else if (k === "id" || k === "cond" || k === "dice" || k === "from") e[k] = el.value;
     else if (ev.type === "change" || el.value !== "") e[k] = num(el);

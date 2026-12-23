@@ -229,6 +229,20 @@ def clean(data, base):
                         step["hi"] = max(lo, hi)
                     if e.get("dice") in ("n", "count", "times") and e["dice"] in spec["args"]:
                         step["dice"] = e["dice"]
+                if e.get("cnt"):   # 看本場紀錄：每做過 N 次多一份（per、cap），或做過 N 次以上才發動（need）
+                    rng = base.get("cnt_range", {})
+                    if e["cnt"] not in base.get("counts", {}) or e["op"] in base.get("no_cnt_ops", ()):
+                        raise Invalid("%s：這個效果不能看本場紀錄" % what)
+                    step["cnt"] = e["cnt"]
+                    if e.get("need"):
+                        step["need"] = as_int(e["need"], rng["need"][0], rng["need"][1], what + "的本場紀錄次數")
+                    elif e["op"] not in base.get("per_args", {}):
+                        raise Invalid("%s：這個效果沒有數字可以加倍，只能用「做過 N 次以上才發動」" % what)
+                    else:
+                        step["per"] = as_int(e.get("per", 1), rng["per"][0], rng["per"][1], what + "的本場紀錄次數")
+                        cap = as_int(e.get("cap") or 0, rng["cap"][0], rng["cap"][1], what + "的本場紀錄上限")
+                        if cap:
+                            step["cap"] = cap
                 clean_steps.append(step)
             if clean_steps:
                 out[key] = clean_steps

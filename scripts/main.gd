@@ -5619,7 +5619,8 @@ func player_view(p: Dictionary, own: bool) -> Dictionary:
 	return {pi = 1 - p.pi, hero_id = p.hero_id, hero = hero, coins = p.coins, max_coins = p.max_coins,
 		deck = deck, hand = hand, board = board, fatigue = p.fatigue, power_used = p.power_used, loaded = int(p.get("loaded", 0)), mplay = int(p.get("mplay", 0)), tplay = int(p.get("tplay", 0)), cos = p.get("cos", {}),
 		secrets = secrets_of(p.pi).map(func(c: Dictionary) -> Dictionary: return c.duplicate() if own else {uid = 0, id = ""}),   # 對手的暗招只給張數
-		quest = p.get("quest", {}).duplicate(), qdone = int(p.get("qdone", 0)), cplay = int(p.get("cplay", 0)), form = str(p.get("form", ""))}
+		quest = p.get("quest", {}).duplicate(), qdone = int(p.get("qdone", 0)), cplay = int(p.get("cplay", 0)), form = str(p.get("form", "")),
+		did = p.get("did", {}).duplicate()}
 
 
 func snapshot_for_guest() -> Dictionary:
@@ -5909,6 +5910,7 @@ func mk_player(pi: int, hero_id: String, ids: Array) -> Dictionary:
 		hero = {uid = next_uid(), is_hero = true, owner = pi, hp = 30, max_hp = 30, atk = 0, hit_at = -9999, frozen = 0},
 		coins = 0, max_coins = 0, deck = deck, hand = [], board = [], fatigue = 0, power_used = false, rerolls = 0, loaded = 0, mplay = 0, tplay = 0,
 		secrets = [], quest = {}, qdone = 0, cplay = 0,   # 蓋著的暗招；進行中的任務 {id, n}；完成過幾個任務；這回合打了幾張牌
+		did = {},   # 本場紀錄：這一局做過幾次某件事（代號見 cards.gd 的 COUNTS）
 	}
 
 
@@ -6080,6 +6082,9 @@ func dud_reason(pi: int, eff, from_hand: bool) -> String:
 	for e in (eff if eff is Array else [eff]):
 		if not (e is Dictionary):
 			return ""
+		if e.has("cnt") and cnt_times(e, pi) <= 0:
+			why = "「%s」還不夠，現在沒有效果" % DB.COUNTS[e.cnt].label
+			continue
 		match str(e.get("op", "")):
 			"summon":
 				if p.board.size() < MAX_BOARD:
@@ -6344,6 +6349,7 @@ func discard_cards(pi: int, n: int) -> int:
 	if gone.is_empty():
 		float_text(p.hero.uid, "沒有手牌可以丟", CREAM)
 		return 0
+	note_did(pi, "discard", gone.size())
 	log_msg("%s捨棄了 %d 張手牌：%s" % [who(pi), gone.size(), card_names(gone)])
 	float_text(p.hero.uid, "捨棄 %d 張手牌" % gone.size(), Color("ff9c6b"), "discard")
 	toss_fx(pi, gone, false)
@@ -6478,7 +6484,7 @@ func why_unplayable(pi: int, uid: int) -> String:
 		return "你已經是【%s】了" % d.name
 	if d.type == "spell" and d.has("target") and valid_targets(pi, d.target).is_empty():
 		return "沒有可以指定的目標"
-	if d.type == "spell" and d.has("play") and not d.has("target"):
+	if d.type == "spell" and d.has("play"):
 		return dud_reason(pi, d.play, true)   # 打了完全沒作用的法術（暗招蓋滿了還要蓋…）先擋下來，不白扣銅板
 	return ""
 
@@ -6661,7 +6667,7 @@ func roll_shots(list: Array, from: int, roll: int, pi: int, me, target) -> void:
 	for i in range(from, list.size()):
 		if DB.DICE_OPS.has(list[i].op):
 			break
-		if step_hits(list[i], roll):
+		if step_hits(list[i], roll) and cnt_times(list[i], pi) > 0:
 			hits.append(list[i])
 	if not hits.is_empty():
 		render()
@@ -6748,6 +6754,7 @@ func do_pick(pi: int, from: String) -> void:
 				break
 		erase_uid(my.deck, card.uid)
 	my.hand.append(card)
+	note_did(pi, "pick")
 	float_text(my.hero.uid, "挑到一張牌", PICK, "steal")
 	log_msg("%s從三張卡裡挑了一張" % who(pi))
 
@@ -6777,6 +6784,7 @@ func put_secret(pi: int, from_deck: bool) -> void:
 		erase_uid(p.deck, got.uid)
 	p.secrets.append({uid = next_uid(), id = id})
 	quest_tick(pi, "secret")
+	note_did(pi, "secret")
 	if not dry:
 		log_msg("%s蓋下一張暗招" % who(pi))
 		await secret_set_fx(pi, id, char_pos(p.hero.uid))
@@ -6911,6 +6919,7 @@ func spring(k: String, trig = null, card: String = "") -> bool:
 		trig_card = card
 		await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), trig)
 		await run_effect(d.play, pi, null, trig)
+		note_did(pi, "flip")
 		stopped = stopped or trig_stop
 		trig_stop = false
 		render()
@@ -6953,6 +6962,8 @@ func instant_secret(pi: int, id: String) -> void:
 	if not dry:
 		await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), trig)
 	await run_effect(d.play, pi, null, trig)
+	note_did(pi, "secret")   # 直接發動也算設下過、翻開過（這一張自己的效果不算自己）
+	note_did(pi, "flip")
 	trig_stop = false
 	trig_card = ""
 	render()
@@ -7058,6 +7069,50 @@ func trick_show(pi: int, id: String, title_text: String, col: Color, from: Vecto
 		fade_free(n)
 
 
+# ---- 本場紀錄：P(pi).did = {代號: 這一局做過幾次}。代號和說明在 cards.gd 的 COUNTS ----
+
+## 這幾項跟任務算的是同一件事，quest_tick() 會順便記。暗招、法術、手下、能力要等那張牌結算完才記（自己不算），所以另外記。
+const DID_WITH_QUEST := ["attack", "heal", "freeze", "steal", "dice"]
+
+
+## pi 做了 n 次 k 這件事。電腦在心裡試打時也照記（試打用的是複製出來的局面）。
+func note_did(pi: int, k: String, n: int = 1) -> void:
+	if n <= 0 or G.is_empty() or pi < 0 or pi > 1:
+		return
+	var p := P(pi)
+	if not p.has("did"):
+		p["did"] = {}
+	p.did[k] = int(p.did.get(k, 0)) + n
+
+
+func did_n(pi: int, k: String) -> int:
+	return int(P(pi).get("did", {}).get(k, 0))
+
+
+## 這個效果現在算幾份：沒寫 cnt 的固定 1 份；per 是每做過幾次算一份（cap 是上限）；need 是做過幾次以上才有 1 份。0 就是不發動。
+func cnt_times(e: Dictionary, pi: int) -> int:
+	if not e.has("cnt"):
+		return 1
+	var have := did_n(pi, str(e.cnt))
+	if e.has("need"):
+		return 1 if have >= int(e.need) else 0
+	var k: int = have / maxi(1, int(e.get("per", 1)))
+	return mini(k, int(e.cap)) if int(e.get("cap", 0)) > 0 else k
+
+
+## 手牌上的小標：這張卡看本場紀錄的第一個效果現在算幾份（「×3」），或離門檻還差多少（「2/3」）。
+## 回傳 [字, 現在有沒有效果]；不看紀錄的卡回傳空陣列。
+func cnt_chip(id: String, pi: int) -> Array:
+	var d: Dictionary = DB.CARDS[id]
+	for key in DB.TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e.has("cnt"):
+				var text: String = ("%d/%d" % [mini(did_n(pi, str(e.cnt)), int(e.need)), int(e.need)]) if e.has("need") else "×%d" % cnt_times(e, pi)
+				return [text, cnt_times(e, pi) > 0]
+	return []
+
+
 # ---- 任務：P(pi).quest = {id, n 累積了多少}；完成的次數記在 qdone ----
 
 func quest_goal(id: String) -> int:
@@ -7066,6 +7121,8 @@ func quest_goal(id: String) -> int:
 
 ## pi 做了 n 次 k 這件事。獎勵等動作結算時（resolve_deaths）再發。
 func quest_tick(pi: int, k: String, n: int = 1) -> void:
+	if DID_WITH_QUEST.has(k):
+		note_did(pi, k, n)
 	var q: Dictionary = P(pi).get("quest", {})
 	if n <= 0 or q.is_empty() or DB.CARDS[q.id].quest.k != k:
 		return
@@ -7090,6 +7147,7 @@ func quest_pay() -> void:
 			await trick_show(pi, q.id, "任務完成！", GOLD, (hero_boxes[pi] as Control).position + QUEST_AT.get_center())
 			await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), null)
 		await run_effect(d.play, pi, null, null)
+		note_did(pi, "quest")
 		render()
 		await wait(0.4)
 
@@ -7168,6 +7226,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 	var list: Array = eff if eff is Array else [eff]
 	var my := P(pi)
 	var en := P(1 - pi)
+	var told: Array = []   # 這一串裡已經報過數字的本場紀錄
 	for step_i in list.size():
 		var e: Dictionary = list[step_i]
 		if e.op == "roll":
@@ -7198,6 +7257,22 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			continue
 		if not step_hits(e, roll):
 			continue
+		if e.has("cnt"):   # 看本場紀錄：算出幾份，數字乘上去；一份都沒有就跳過
+			var k := cnt_times(e, pi)
+			if not dry and (k > 0 or me == null) and not told.has(e.cnt):
+				told.append(e.cnt)   # 同一項紀錄只報一次
+				var info: Dictionary = DB.COUNTS[e.cnt]
+				float_text(me.uid if me != null else my.hero.uid, "%s %d %s" % [info.label, did_n(pi, str(e.cnt)), info.unit], PICK if k > 0 else CREAM)
+			if k <= 0:
+				continue
+			if e.has("per"):
+				e = e.duplicate()
+				var rolled_arg := str(e.get("dice", "")) if roll > 0 else ""
+				if rolled_arg != "":   # 數字是擲出來的：先換成點數再乘
+					e[rolled_arg] = roll
+					e.erase("dice")
+				for a in DB.PER_ARGS.get(e.op, []):
+					e[a] = int(e[a]) * k
 		var by_dice: String = e.get("dice", "") if roll > 0 else ""
 		var n: int = roll if by_dice == "n" else int(e.get("n", 0))
 		if e.get("spell", false):
@@ -7421,6 +7496,8 @@ func resolve_deaths() -> void:
 		for m in dead:
 			death_fx(m.uid, m.id)
 			tally(1 - m.owner, "kills", 1)
+			note_did(m.owner, "died")
+			note_did(1 - m.owner, "kill")
 			if m.owner == 1:
 				meta_event("kill")
 		if speed > 0.0:
@@ -7519,6 +7596,7 @@ func play_card(pi: int, uid: int, target) -> void:
 	if sly:
 		p.secrets.append({uid = next_uid(), id = card.id})
 		quest_tick(pi, "secret")
+		note_did(pi, "secret")
 		await secret_set_fx(pi, card.id, from)
 		render()
 		await wait(0.3)
@@ -7639,6 +7717,8 @@ func form_fx(pi: int, id: String) -> void:
 
 ## 一張牌完全結算之後：看看是不是這回合的第 1 張、5 費以上、第 3 張。
 func after_play(_pi: int, id: String) -> void:
+	if id != "coin" and DB.CARDS.has(id) and ["spell", "minion"].has(DB.CARDS[id].type):
+		note_did(_pi, str(DB.CARDS[id].type))   # 本場紀錄：等這張牌結算完才記，所以它自己的效果不算自己
 	if G.over == "" and id != "coin" and int(P(_pi).get("cplay", 0)) == 1:
 		await spring("foe_first", null, id)
 		await resolve_deaths()
@@ -7701,6 +7781,7 @@ func use_power(pi: int, target) -> void:
 		coach_done("power")
 	await power_fx(pi, pw, target)
 	await run_effect(pw.eff, pi, null, target)
+	note_did(pi, "power")
 	render()
 	await wait(0.45)
 	await resolve_deaths()
@@ -8271,6 +8352,8 @@ func ai_target(pi: int, ai: Dictionary, v: Array, force: bool):
 	match ai.get("kind", ""):
 		"damage":
 			var n: int = ai.get("n", 1)
+			if ai.has("step"):
+				n *= cnt_times(ai.step, pi)   # 傷害看本場紀錄：乘上現在的份數
 			if ai.get("spell", false):
 				n = sdmg(pi, n)
 			if enemy_hero != null and enemy_hero.hp <= n:
@@ -8723,6 +8806,11 @@ func tips_for(d: Dictionary) -> Array:
 		out.append(DB.KW.luck)
 	if DB.has_dolls(d):
 		out.append(DB.KW.doll)
+	for ck in DB.count_keys(d):   # 本場紀錄：對戰中順便寫出雙方現在各幾次
+		var info: Dictionary = DB.COUNTS[ck]
+		var live: bool = not G.is_empty() and G.get("phase", "") == "play" and not start_layer.visible   # 回到選單看圖鑑時不要寫上一場的數字
+		out.append({name = "本場紀錄：%s" % info.label,
+			tip = ("你 %d %s，對手 %d %s。正在打出的這張牌自己不算。" % [did_n(0, ck), info.unit, did_n(1, ck), info.unit]) if live else DB.KW.count.tip})
 	for k in DB.KW:   # 文字裡提到的關鍵字（例如「獲得【鍋蓋】」）也要解釋
 		if str(d.get("text", "")).contains("【%s】" % DB.KW[k].name) and not out.has(DB.KW[k]):
 			out.append(DB.KW[k])
@@ -9415,6 +9503,10 @@ func render_hand() -> void:
 		slot.add_child(card)
 		if card_cost(0, c.id) != int(DB.CARDS[c.id].cost):   # 領域讓它變便宜：費用換成綠色
 			badge(card, Vector2(9, 9), 17, str(card_cost(0, c.id)), COIN, Color("7dff6a"), 19)
+		var chip := cnt_chip(c.id, 0)
+		if not chip.is_empty():   # 看本場紀錄的卡：現在算幾份（或離門檻還差多少）；還沒有效果時是灰的。放左邊，手牌疊起來才不會被蓋住
+			var chip_text := str(chip[0])
+			badge(card, Vector2(14, 44), 14, chip_text, Color("4a2f7a") if chip[1] else Color("5c5566"), PICK if chip[1] else Color("d8cfee"), 14 if chip_text.length() <= 2 else 11, false)
 		if picked:
 			card.position = Vector2(0, -70)
 			slot.z_index = 4
@@ -10278,6 +10370,8 @@ func effect_fx(pi: int, eff, src: Vector2, target, skip: int = 0, spell: bool = 
 	for e in (eff if eff is Array else [eff]):
 		if DB.DICE_OPS.has(e.op):
 			break   # 骰子還沒擲，不知道會中哪一個：等擲完再演（見 roll_shots）
+		if cnt_times(e, pi) <= 0:
+			continue   # 本場紀錄還不夠：這個效果不會發動
 		var col := op_color(e.op)
 		var hit: Array = []
 		match e.op:
@@ -12985,6 +13079,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_toss()
+			elif OS.get_cmdline_user_args().has("--only=count"):   # 只跑本場紀錄（依照這場做過幾次的效果）
+				sim = true
+				await frames(3)
+				await dev_uitest_count()
 			elif OS.get_cmdline_user_args().has("--only=thief"):   # 只跑角色卡和夜市神偷幫
 				sim = true
 				await frames(3)
@@ -13497,6 +13595,7 @@ func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 		var card := id.get_slice("@", 0)
 		var won := 0.0
 		var turns := 0
+		var did_end := {}   # 帶這張卡（這個系列）的那一邊，結束時的本場紀錄
 		for i in count:
 			var hid: String = heroes[i % heroes.size()]
 			var fid := hid
@@ -13538,8 +13637,11 @@ func dev_simcard(count: int, copies: int, what: PackedStringArray) -> void:
 			else:
 				won += 0.5
 			turns += G.turn
+			dev_did_add(did_end, 0 if first else 1)
 			await get_tree().process_frame
 		var d: Dictionary = DB.CARDS.get(card, {name = "整副", cost = 0, rar = 0})
+		if OS.get_cmdline_user_args().has("--did"):
+			print("  本場紀錄（這一邊結束時的平均）：" + dev_did_text(did_end))
 		print("CARD %s %s 費%d 稀%d 勝率 %.1f%%（%d 場，平均 %.1f 回合）" % [id, d.name, int(d.cost), int(d.get("rar", 0)), 100.0 * won / maxi(1, count), count, float(turns) / maxi(1, count)])
 	print("SIMCARD OK")
 
@@ -13573,6 +13675,7 @@ func dev_dumpdb(path: String) -> void:
 		heroes.append({id = str(hid), name = DB.HEROES[hid].name, color = DB.CLS_COLOR[hid]})
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
 		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS, picks = DB.PICKS, secrets = DB.SECRETS, quests = DB.QUESTS,
+		counts = DB.COUNTS, per_args = DB.PER_ARGS, cnt_range = DB.CNT_RANGE, no_cnt_ops = DB.NO_CNT_OPS,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -13622,6 +13725,8 @@ func dev_sim(count: int) -> void:
 	var wins := {}
 	var turns := 0
 	var stats := [[0, 0], [0, 0], [0, 0]]   # 三種對戰各自的 [先手方勝場, 場數]
+	var did_mid := {}   # 本場紀錄的平均：第 6 回合打完時、對戰結束時（幫看紀錄的卡定價用）
+	var did_end := {}
 	for i in count:
 		var h0: String = ids[i % ids.size()]
 		var h1: String = ids[(i / ids.size() + i + 1) % ids.size()]
@@ -13641,8 +13746,13 @@ func dev_sim(count: int) -> void:
 		while G.over == "" and guard < 200:
 			guard += 1
 			await dev_auto_round()
+			if guard == 6 and G.over == "":   # 第 6 回合打完：中盤的本場紀錄
+				dev_did_add(did_mid, 0)
+				dev_did_add(did_mid, 1)
 			if guard % 5 == 0:
 				await get_tree().process_frame
+		dev_did_add(did_end, 0)
+		dev_did_add(did_end, 1)
 		stats[kind][1] += 1
 		if G.over == "win":
 			stats[kind][0] += 1
@@ -13653,7 +13763,22 @@ func dev_sim(count: int) -> void:
 	for k in wins:
 		print("%s x%d" % [k, wins[k]])
 	print("先手方勝場：完整牌組互打 %d/%d｜基本牌組對電腦 %d/%d｜隨機牌組 %d/%d" % (stats[0] + stats[1] + stats[2]))
+	print("本場紀錄平均（每位玩家）第 6 回合打完｜結束時：" + dev_did_text(did_mid) + "｜" + dev_did_text(did_end))
 	print("SIM OK：%d 場，平均 %.1f 個回合，金幣 %d" % [count, float(turns) / maxi(1, count), prof.coins])
+
+
+## 把 pi 這一局的本場紀錄加進 acc（acc.n 是加了幾位玩家）。
+func dev_did_add(acc: Dictionary, pi: int) -> void:
+	acc["n"] = int(acc.get("n", 0)) + 1
+	for k in DB.COUNTS:
+		acc[k] = int(acc.get(k, 0)) + did_n(pi, k)
+
+
+func dev_did_text(acc: Dictionary) -> String:
+	var parts: Array = []
+	for k in DB.COUNTS:
+		parts.append("%s %.1f" % [DB.COUNTS[k].label, float(acc.get(k, 0)) / maxi(1, int(acc.get("n", 0)))])
+	return "、".join(parts)
 
 
 func shot(path: String) -> void:
@@ -15386,6 +15511,7 @@ func dev_uitest() -> void:
 	await dev_uitest_alley()
 	await dev_uitest_toss()
 	await dev_uitest_thief()
+	await dev_uitest_count()
 	show_start()
 
 
@@ -17465,6 +17591,193 @@ func dev_uitest_toss() -> void:
 	apply_fx({k = "toss", pi = 1, ids = ["cat", "egg"], deck = true})
 	await dev_until(func() -> bool: return fx.get_child_count() > n0, 60)
 	dev_check("連線時客人那邊也看得到燒牌的特效", fx.get_child_count() > n0)
+	speed = keep_speed
+	G = {}
+	DB.load_custom()
+
+
+## 本場紀錄（--uitest --only=count）：依照這場做過幾次來算的效果。十五項紀錄怎麼累積、每 N 次多一份、上限、門檻、
+## 骰子點數再乘份數、打了沒效果會擋下來、電腦怎麼判斷、手牌上的小標和說明、連線的快照。
+func dev_uitest_count() -> void:
+	DB.load_custom()
+	var keep_speed := speed
+	DB.add_custom({cards = [
+		{id = "c_cx_s1", name = "測試暗招甲", type = "secret", cost = 1.0, rar = 0.0, text = "對手使用攤販能力時，抽 1 張牌。",
+			secret = {k = "foe_power"}, play = [{op = "draw", n = 1.0}]},
+		{id = "c_cx_s2", name = "測試暗招乙", type = "secret", cost = 1.0, rar = 0.0, text = "對手的回合結束時，抽 1 張牌。",
+			secret = {k = "foe_end"}, play = [{op = "draw", n = 1.0}]},
+		{id = "c_cx_dart", name = "測試飛鏢", type = "spell", cost = 1.0, rar = 0.0, text = "你這場每設下過 1 個暗招，對一個隨機敵人造成 1 點傷害。",
+			play = [{op = "damage_random_enemy", n = 1.0, times = 1.0, cnt = "secret", per = 1.0}]},
+		{id = "c_cx_read", name = "測試讀書", type = "spell", cost = 1.0, rar = 0.0, text = "你這場每打出過 2 張法術，抽 1 張牌（最多 2 次）。",
+			play = [{op = "draw", n = 1.0, cnt = "spell", per = 2.0, cap = 2.0}]},
+		{id = "c_cx_need", name = "測試大招", type = "spell", cost = 1.0, rar = 0.0, text = "如果你這場打出過至少 3 張法術，對敵方英雄造成 5 點傷害。",
+			play = [{op = "damage_enemy_hero", n = 5.0, cnt = "spell", need = 3.0}]},
+		{id = "c_cx_grow", name = "測試老兵", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 0.0, text = "【登場】你這場每打出過 1 個手下，自己 +1/+1。",
+			battlecry = [{op = "buff_self", a = 1.0, h = 1.0, cnt = "minion", per = 1.0}]},
+		{id = "c_cx_wipe", name = "測試掃街", type = "spell", cost = 1.0, rar = 0.0, text = "如果你這場有至少 2 個友方手下陣亡，消滅所有敵方手下。",
+			play = [{op = "destroy_enemies", cnt = "died", per = 1.0, need = 2.0}]},
+		{id = "c_cx_snipe", name = "測試狙擊", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "你這場每用過 1 次攤販能力，對一個敵人造成 2 點傷害。",
+			play = [{op = "damage_target", n = 2.0, cnt = "power", per = 1.0}]},
+		{id = "c_cx_luck", name = "測試賭一把", type = "spell", cost = 1.0, rar = 0.0, text = "擲骰子，你這場每打出過 1 張法術，對敵方英雄造成等同點數的傷害。",
+			play = [{op = "roll"}, {op = "damage_enemy_hero", n = 1.0, dice = "n", cnt = "spell", per = 1.0}]},
+		{id = "c_cx_mix", name = "測試混搭", type = "spell", cost = 1.0, rar = 0.0, text = "抽 1 張牌；你這場每擲過 1 次骰子，獲得 1 枚銅板。",
+			play = [{op = "draw", n = 1.0}, {op = "gain_coin", n = 1.0, cnt = "dice", per = 1.0}, {op = "coin_if", n = 1.0, cond = "hp_lower", cnt = "dice", per = 1.0}]},
+		{id = "c_cx_ghost", name = "測試守靈", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 0.0, text = "【收攤】你這場每有 1 個友方手下陣亡，召喚一個小弟（最多 2 次）。",
+			deathrattle = [{op = "summon", count = 1.0, id = "lil", cnt = "died", per = 1.0, cap = 2.0}]},
+	]})
+	var cards := DB.CARDS
+	var dart: Dictionary = cards.c_cx_dart.play[0]
+	dev_check("看本場紀錄的自訂卡讀得進來（紀錄、每幾次、上限、門檻）", str(dart.cnt) == "secret" and int(dart.per) == 1 and not dart.has("cap")
+		and int(cards.c_cx_read.play[0].per) == 2 and int(cards.c_cx_read.play[0].cap) == 2 and int(cards.c_cx_need.play[0].need) == 3 and not cards.c_cx_need.play[0].has("per"))
+	dev_check("沒有數字可以乘的效果只能用門檻；已經有條件的效果不能再看紀錄", int(cards.c_cx_wipe.play[0].need) == 2 and not cards.c_cx_wipe.play[0].has("per")
+		and not cards.c_cx_mix.play[2].has("cnt") and str(cards.c_cx_mix.play[1].cnt) == "dice")
+	# ---- 一次都沒做過：沒有效果，先擋下來
+	var me := dev_alley_game()
+	var foe_p := P(1)
+	me.hand = [{uid = next_uid(), id = "c_cx_dart"}]
+	dev_check("還沒設下過暗招：飛鏢打了沒效果，先擋下來並說明原因", why_unplayable(0, me.hand[0].uid).contains("設下的暗招") and cnt_chip("c_cx_dart", 0) == ["×0", false])
+	# ---- 設下兩個暗招（一個從手牌打、一個用效果蓋），飛鏢打 2 點
+	me.hand = [{uid = next_uid(), id = "c_cx_s1"}, {uid = next_uid(), id = "c_cx_dart"}]
+	await play_card(0, me.hand[0].uid, null)
+	me.deck.append({uid = next_uid(), id = "c_cx_s2"})
+	await put_secret(0, true)
+	dev_check("從手牌打出、用效果蓋下的暗招都算", did_n(0, "secret") == 2 and did_n(1, "secret") == 0 and secrets_of(0).size() == 2)
+	var hp0: int = foe_p.hero.hp
+	dev_check("手牌小標寫現在算幾份", cnt_chip("c_cx_dart", 0) == ["×2", true] and why_unplayable(0, me.hand[0].uid) == "")
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("設下過 2 個暗招：飛鏢造成 2 次 1 點傷害", foe_p.hero.hp == hp0 - 2)
+	dev_check("打出的法術等結算完才記一張", did_n(0, "spell") == 1)
+	# ---- 暗招翻開
+	G.active = 1
+	await spring("foe_power")
+	G.active = 0
+	dev_check("暗招翻開算一次，只翻開條件符合的那張", did_n(0, "flip") == 1 and secrets_of(0).size() == 1 and did_n(0, "secret") == 2)
+	# ---- 每 2 張一份、上限 2 份；自己這張不算
+	me.hand = [{uid = next_uid(), id = "c_cx_read"}]
+	dev_check("打出過 1 張法術、每 2 張才一份：還沒有效果", why_unplayable(0, me.hand[0].uid) != "")
+	me.did["spell"] = 3
+	var hand0: int = me.hand.size()
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("打出過 3 張法術、每 2 張一份：抽 1 張", me.hand.size() == hand0 - 1 + 1 and did_n(0, "spell") == 4)
+	me.did["spell"] = 9
+	me.hand = [{uid = next_uid(), id = "c_cx_read"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("打出過 9 張法術：最多算 2 份，只抽 2 張", me.hand.size() == 2)
+	# ---- 門檻
+	me.did["spell"] = 2
+	me.hand = [{uid = next_uid(), id = "c_cx_need"}]
+	dev_check("門檻 3 張、只打過 2 張：小標寫 2/3，不能打", cnt_chip("c_cx_need", 0) == ["2/3", false] and why_unplayable(0, me.hand[0].uid) != "")
+	me.did["spell"] = 5
+	hp0 = foe_p.hero.hp
+	dev_check("超過門檻：小標寫到門檻為止", cnt_chip("c_cx_need", 0) == ["3/3", true])
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("打過 5 張、門檻 3 張：照原本的數字 5 點，不會乘", foe_p.hero.hp == hp0 - 5)
+	# ---- 手下的登場：自己不算
+	me.hand = [{uid = next_uid(), id = "c_cx_grow"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("第一個手下登場：還沒打出過別的手下，不強化", me.board[0].atk == 1 and me.board[0].hp == 1 and did_n(0, "minion") == 1)
+	me.hand = [{uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "c_cx_grow"}]
+	await play_card(0, me.hand[0].uid, null)
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("打出過 2 個手下：登場 +2/+2", me.board[2].atk == 3 and me.board[2].hp == 3 and did_n(0, "minion") == 3)
+	# ---- 陣亡的紀錄、沒有數字的效果配門檻、收攤看自己也算
+	me.board = [mk_minion("c_cx_ghost", 0)]
+	foe_p.board = [mk_minion("cat", 1), mk_minion("egg", 1)]
+	me.hand = [{uid = next_uid(), id = "c_cx_wipe"}]
+	dev_check("友方還沒有手下陣亡：掃街不能打", why_unplayable(0, me.hand[0].uid) != "")
+	me.board[0].hp = 0
+	await resolve_deaths()
+	dev_check("手下陣亡：自己這邊記陣亡、對手那邊記消滅", did_n(0, "died") == 1 and did_n(1, "kill") == 1 and did_n(0, "kill") == 0)
+	dev_check("收攤看陣亡的紀錄：自己剛陣亡也算，召喚 1 個", me.board.size() == 1 and me.board[0].id == "lil")
+	me.board[0].hp = 0
+	await resolve_deaths()
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("陣亡 2 個之後：掃街消滅所有敵方手下", foe_p.board.is_empty() and did_n(1, "died") == 2 and did_n(0, "kill") == 2)
+	# ---- 其他幾項紀錄
+	me = dev_alley_game()
+	foe_p = P(1)
+	foe_p.board = [mk_minion("steak", 1)]
+	foe_p.hand = [{uid = next_uid(), id = "cat"}]
+	me.hand = [{uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "egg"}]
+	me.hero.hp = 20
+	await roll_die(0)
+	discard_cards(0, 1)
+	steal(0, false)
+	freeze(foe_p.board[0], 0)
+	heal(me.hero, 3, 0)
+	fast_sim = true   # 三選一不要停下來等人挑
+	await do_pick(0, "minion")
+	fast_sim = false
+	me.board = [mk_minion("cat", 0)]
+	me.board[0].sick = false
+	me.board[0].attacks_left = 1
+	await attack(me.board[0], foe_p.hero)
+	dev_check("擲骰子、捨棄、偷牌、凍結、回復、三選一、攻擊都各記一筆", did_n(0, "dice") == 1 and did_n(0, "discard") == 1 and did_n(0, "steal") == 1
+		and did_n(0, "freeze") == 1 and did_n(0, "heal") == 3 and did_n(0, "pick") == 1 and did_n(0, "attack") == 1)
+	await use_power(0, foe_p.hero)
+	dev_check("用過攤販能力記一次", did_n(0, "power") == 1)
+	# ---- 指定目標的效果：傷害乘份數，電腦也用乘過的數字挑目標
+	await use_power(0, foe_p.hero)
+	foe_p.board = [mk_minion("steak", 1)]
+	foe_p.board[0].hp = 4
+	foe_p.board[0].max_hp = 4
+	me.hand = [{uid = next_uid(), id = "c_cx_snipe"}]
+	var pick_t = ai_target(0, cards.c_cx_snipe.ai, valid_targets(0, "enemy"), false)
+	dev_check("電腦挑目標時用乘過的傷害：2 次能力 × 2 點，剛好打掉 4 點生命的手下", pick_t != null and pick_t.uid == foe_p.board[0].uid)
+	await play_card(0, me.hand[0].uid, foe_p.board[0])
+	dev_check("用過 2 次能力：狙擊造成 4 點傷害", foe_p.board.is_empty())
+	# ---- 骰子點數再乘份數；同一串裡不看紀錄的效果照常
+	me.did["spell"] = 2
+	dev_dice = [4]
+	hp0 = foe_p.hero.hp
+	me.hand = [{uid = next_uid(), id = "c_cx_luck"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("擲出 4 點、打出過 2 張法術：造成 8 點傷害", foe_p.hero.hp == hp0 - 8 and dev_dice.is_empty())
+	me.did["dice"] = 0
+	me.coins = 5
+	me.hand = [{uid = next_uid(), id = "c_cx_mix"}]
+	dev_check("有一個效果不看紀錄：照樣可以打", why_unplayable(0, me.hand[0].uid) == "")
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("沒擲過骰子：只抽牌，不給銅板", me.hand.size() == 1 and me.coins == 4)
+	# ---- 黑白切加量、說明、連線快照
+	dev_check("看本場紀錄的卡不能加量（說明裡的數字會換錯），其他升級照常", DB.upgrade("c_cx_dart", "more") == "" and DB.upgrade("c_cx_mix", "more") == ""
+		and DB.upgrade("c_cx_dart", "draw") != "" and DB.upgrade("c_cx_mix", "cost") != "")
+	me.did["secret"] = 2
+	foe_p["did"] = {secret = 1}
+	var tip_text := str(tips_for(cards.c_cx_dart))
+	dev_check("對戰中的說明寫出雙方現在各幾次", tip_text.contains("本場紀錄：設下的暗招") and tip_text.contains("你 2 個，對手 1 個"))
+	dev_check("連線的客人拿得到雙方的本場紀錄", int(player_view(me, false).did.secret) == 2 and int(player_view(foe_p, true).did.secret) == 1)
+	# ---- 電腦：有份數才打、沒有就不打；困難的電腦試打時不會動到真正的紀錄
+	me = dev_alley_game()
+	foe_p = P(1)
+	G.active = 1
+	foe_p.power_used = true
+	foe_p.hand = [{uid = next_uid(), id = "c_cx_dart"}]
+	me.hero.hp = 3   # 三支飛鏢剛好打倒：有份數的話一定值得出
+	dev_check("電腦：一份都沒有的法術不出", ai_pick_card(1) == null and await think(1) == null)
+	foe_p["did"] = {secret = 3}
+	var act = await think(1)
+	dev_check("電腦：有 3 份、剛好能贏就會打", ai_pick_card(1) != null and act != null and act.k == "play" and act.u == foe_p.hand[0].uid)
+	dev_check("電腦試打之後，紀錄和手牌都沒被動到", did_n(1, "secret") == 3 and did_n(1, "spell") == 0 and foe_p.hand.size() == 1 and not dry)
+	# ---- 畫面：手牌上的小標、滑過去的說明
+	me = dev_alley_game()
+	speed = 1.0
+	me["did"] = {secret = 3, spell = 2}
+	me.hand = [{uid = next_uid(), id = "c_cx_dart"}, {uid = next_uid(), id = "c_cx_need"}, {uid = next_uid(), id = "c_cx_grow"}, {uid = next_uid(), id = "cat"}]
+	render()
+	await frames(3)
+	var chips := 0
+	for c in me.hand:
+		for ch in (nodes[c.uid] as Control).get_children():
+			if ch is Label and ["×3", "2/3", "×0"].has(ch.text):
+				chips += 1
+	dev_check("手牌上看紀錄的三張卡各有一個小標，普通的卡沒有", chips == 3)
+	await get_tree().create_timer(0.9).timeout   # 等手牌飛進來
+	await shot(OS.get_user_data_dir() + "/uitest_count_hand.png")
+	show_preview("c_cx_dart", nodes[me.hand[0].uid], "hand")
+	await frames(3)
+	await shot(OS.get_user_data_dir() + "/uitest_count.png")
+	hide_preview()
 	speed = keep_speed
 	G = {}
 	DB.load_custom()
