@@ -17790,7 +17790,7 @@ func dev_uitest_thief() -> void:
 	var cards := DB.CARDS
 	var dir := OS.get_user_data_dir()
 	var all: Array = DB.pool("", "s_thief")
-	dev_check("夜市神偷幫有 25 張卡，每一張的圖和動畫都在", all.size() == 25 and all.all(func(id) -> bool:
+	dev_check("夜市神偷幫至少有 25 張卡（之後在工作室加的也算），每一張的圖和動畫都在", all.size() >= 25 and all.all(func(id) -> bool:
 		return ResourceLoader.exists("res://art/%s.png" % id) and ResourceLoader.exists("res://art/anim/%s.png" % id)))
 	dev_check("角色卡廖添丁有圖，但不會出現在卡包、圖鑑和三選一", cards.has("c_hero_liao") and cards.c_hero_liao.type == "hero"
 		and ResourceLoader.exists("res://art/c_hero_liao.png") and not DB.pool().has("c_hero_liao") and DB.is_solo("c_hero_liao"))

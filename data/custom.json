@@ -3799,6 +3799,51 @@
 			"hp": 6,
 			"kw": [],
 			"spell_power": 0
+		},
+		{
+			"id": "c_my05a42ri1",
+			"series": "s_thief",
+			"name": "怪盜雞排",
+			"type": "minion",
+			"cost": 8,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "【登場】你這場每翻開過 1 個暗招，對一個隨機敵人造成 1 點傷害。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 7,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 1,
+					"cnt": "flip",
+					"per": 1
+				}
+			]
+		},
+		{
+			"id": "c_my05cdz8b1",
+			"series": "s_thief",
+			"name": "拉進垃圾車",
+			"type": "spell",
+			"cost": 4,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "如果你這場翻開過至少 6 個暗招，燒掉對手牌庫最上面的 5 張牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "burn_deck",
+					"n": 5,
+					"cnt": "flip",
+					"need": 6
+				}
+			]
 		}
 	]
 }
