@@ -1035,6 +1035,21 @@ def s_legend_enter(r):
     return reverb(b, 0.22, 0.22)
 
 
+@sfx("secret_flip", fo=0.12)
+def s_secret_flip(r):
+    """暗招翻開：蓋著的牌「唰」地掀起來，接一個使壞的小調兩連音和一聲悶響（中計了）。"""
+    b = buf(0.95)
+    put(b, whoosh(r, sec(0.16), 700.0, 5200.0, q=1.3, peak=0.8), 0.0, 0.8)       # 掀牌
+    put(b, burst(r, 0.02, 1200.0, 5000.0, 0.004), 0.15, 0.5)                     # 啪
+    t0 = 0.17
+    put(b, boom(r, 0.32, 150.0, 60.0, 0.09), t0, 0.5)                            # 悶響
+    put(b, stab(("D4", "F4", "Ab4"), 0.16, 0.12), t0, 0.75)                      # 使壞的減和弦
+    put(b, stab(("D4", "F4", "A4", "D5"), 0.5, 0.2), t0 + 0.15, 0.9)             # 落在小調上
+    seq_put(b, "D6:.5 A5:.5 D6:1", 0.15, i_koto, at=t0, g=0.5)                   # 撥弦點一下
+    put(b, sparkles(r, 0.35, 5, ("D7", "F7", "A7")), t0 + 0.2, 0.18)
+    return reverb(b, 0.2, 0.16)
+
+
 @sfx("top_enter", fo=0.3, drive=1.4)
 def s_top_enter(r):
     b = buf(2.5)
@@ -1624,7 +1639,244 @@ def music_boss():
                  rev_tau=0.18, rev_mix=0.2, rms_db=-18.3)
 
 
-MUSIC = [("music_menu", music_menu), ("music_battle", music_battle), ("music_boss", music_boss)]
+# ---------------------------------------------------------------- 夜市黑白切：巷子裡東挑西揀
+
+def music_cut():
+    """D 多利亞調式，112 BPM，16 小節：A A'（走路低音、搖擺的鈸）B（長音、鼓變少）A''（加小鐘）。"""
+    S = Song("music_cut", 112, 16)
+    r = S.rng
+    CH = {"Dm": ("D2", ("D3", "F3", "A3", "C4")), "G": ("G2", ("G3", "B3", "D4", "F4")),
+          "F": ("F2", ("F3", "A3", "C4", "E4")), "C": ("C3", ("C3", "E3", "G3", "C4")),
+          "Am": ("A2", ("A3", "C4", "E4", "G4")), "As": ("A2", ("A3", "D4", "E4", "A4"))}
+    WALK = {"Dm": (0, 7, 9, 10), "G": (0, 7, 9, 10), "F": (0, 7, 9, 7), "C": (0, 7, 9, 7), "Am": (0, 7, 10, 7), "As": (0, 7, 10, 7)}
+    prog = bars_of("Dm G Dm G | Dm G F,C Dm | F C Dm Am | Dm G F,As Dm,As")
+    head = "D5:.5 F5:.5 -:.5 A5:.5 G5:.5 F5:.5 D5:1"
+    # 主奏：撥弦，句子中間故意空半拍（東張西望）
+    S.line("lead", i_koto, 1, head + " | B4:.5 D5:.5 -:.5 G5:.5 F5:1 D5:1 | "
+           "D5:.5 F5:.5 -:.5 A5:.5 C6:.5 A5:.5 G5:1 | F5:.5 G5:.5 F5:.5 D5:.5 B4:1 -:1")
+    S.line("lead", i_koto, 5, head + " | B4:.5 D5:.5 -:.5 G5:.5 A5:1 B5:1 | "
+           "C6:1 A5:.5 F5:.5 G5:1 E5:.5 C5:.5 | D5:1.5 A4:.5 D5:1 -:1")
+    S.line("lead", i_koto, 13, head + " | B4:.5 D5:.5 -:.5 G5:.5 F5:.5 G5:.5 A5:1 | "
+           "C6:.5 A5:.5 F5:.5 A5:.5 E5:1 A5:1 | D5:1.5 -:.5 A4:.5 C5:.5 E5:1")
+    # B 段換成笛子的長音
+    S.line("flute", i_lead, 9, "A5:1.5 C6:.5 A5:1 F5:1 | G5:1.5 E5:.5 G5:1 C6:1 | "
+           "A5:1 F5:.5 D5:.5 F5:1 A5:1 | E5:2 -:1 A4:.5 C5:.5")
+    S.line("flute", i_lead, 4, "-:2.5 A5:.5 B5:.5 D6:.5", g=0.8)                # A 段句尾接話
+    S.line("flute", i_lead, 8, "-:2.5 D6:.5 C6:.5 A5:.5", g=0.8)
+    S.line("bell", i_bell, 13, "-:2 A5:1 F5:1 | D5:2 -:2 | -:2 C6:1 A5:1 | -:1 A5:.5 C6:.5 D6:1.5 -:.5")
+
+    kit = {"k": d_kick(r), "s": d_snare(r), "h": d_hat(r), "oh": d_hat(r, True), "hi": d_block(1180.0), "lo": d_block(790.0),
+           "sh": d_shaker(r), "dr": d_softdrum(r), "ding": d_ding()}
+    top = midi("G3")
+    for bi, chs in enumerate(prog):
+        bar = bi + 1
+        sec_b = 9 <= bar <= 12
+        # 低音：一拍一個音地走（根音、五度、六度、七度）
+        for k in range(4):
+            c = chs[k * len(chs) // 4]
+            m = midi(CH[c][0])
+            mm = m + (WALK[c][k] if len(chs) == 1 else (0, 7)[k % 2])
+            if mm > top:
+                mm -= 12
+            if sec_b and k in (1, 3):
+                continue                                                 # B 段只踩一、三拍
+            S.put("bass", cached(i_bass, hz(mm), S.beat * (1.7 if sec_b else 0.8), style="soft"), bi * 4 + k)
+            if not sec_b and k in (1, 3):                                # 走路低音的小墊步
+                S.put("bass", cached(i_bass, hz(mm), S.beat * 0.2, style="soft"), bi * 4 + k + 0.75, 0.55)
+        # 反拍的撥弦和弦
+        for k in range(4):
+            tones = CH[chs[k * len(chs) // 4]][1]
+            if sec_b:
+                S.put("pluck", cached(i_pluck, nf(tones[(1, 2, 3, 2)[k]]), S.beat * 0.6), bi * 4 + k, 0.8)
+            else:
+                for j in (1, 2, 3):
+                    S.put("pluck", cached(i_pluck, nf(tones[j]), S.beat * 0.22), bi * 4 + k + 0.5, 0.8 if k % 2 == 0 else 1.0)
+        if sec_b or bar >= 13:
+            for nm in CH[chs[0]][1][1:]:
+                S.put("pad", cached(i_pad, nf(nm), 4 * S.beat), bi * 4)
+        # 鼓：搖擺的鈸，木魚接話
+        if sec_b:
+            S.hits(kit["dr"], bar, "x.........x.....", 1.6)
+            S.hits(kit["sh"], bar, "x..ox..ox..ox..o", 0.9)
+            S.hits(kit["hi"], bar, "....x.......x...", 1.7)
+            if bar == 12:
+                S.hits(kit["lo"], bar, "..........x.xx.x", 1.8)
+                S.hits(kit["s"], bar, "..............oo", 2.2)
+        else:
+            last = bar in (8, 16)
+            S.hits(kit["k"], bar, "x.........x....." if bar % 2 else "x......x..x.....", 2.5)
+            S.hits(kit["s"], bar, "....x.......x..." if not last else "....x.......x.oo", 2.2)
+            S.hits(kit["h"], bar, "x..ox..ox..ox..o", 1.1)
+            S.hits(kit["hi"], bar, "......x........." if bar % 2 else "......x..x......", 1.5)
+            if bar % 4 == 0:
+                S.hits(kit["lo"], bar, ".............x.x", 1.6)
+                S.hits(kit["oh"], bar, "..............x.", 0.9)
+        if bar in (1, 9, 13):
+            S.put("drums", kit["ding"], bi * 4, 1.0)
+    return S.mix({"lead": 1.0, "flute": 0.75, "bell": 0.4, "pluck": 0.42, "bass": 0.85, "pad": 0.22},
+                 echo=("lead", "flute"), sends={"lead": 0.7, "flute": 0.9, "bell": 1.0, "pluck": 0.4, "drums": 0.15},
+                 rev_tau=0.2, rev_mix=0.2, rms_db=-19.0)
+
+
+# ---------------------------------------------------------------- 夜市巡迴：一攤接一攤的遊行
+
+def music_tour():
+    """D 大調五聲，126 BPM，16 小節：A A'（進行曲小鼓、跳動的低音）B（靜一點、鋪底）A''（撥弦高八度一起唱）。"""
+    S = Song("music_tour", 126, 16)
+    r = S.rng
+    CH = {"D": ("D2", ("D3", "F#3", "A3", "D4")), "G": ("G2", ("G3", "B3", "D4", "G4")),
+          "A": ("A2", ("A3", "C#4", "E4", "A4")), "Bm": ("B2", ("B3", "D4", "F#4", "B4"))}
+    prog = bars_of("D D G A | D Bm G,A D | Bm G D A | D Bm G,A D,A")
+    head = "F#5:.5 A5:.5 B5:1 A5:.5 F#5:.5 E5:.5 F#5:.5"
+    a1 = head + " | A5:1 D6:1 B5:.5 A5:.5 F#5:1 | B5:.5 D6:.5 B5:.5 A5:.5 G5:1 B5:1 | A5:.5 B5:.5 A5:.5 E5:.5 E5:1 -:1"
+    a2 = head + " | D6:1 B5:.5 A5:.5 F#5:1 B5:1 | B5:.5 A5:.5 G5:.5 B5:.5 A5:.5 C#6:.5 E6:1 | D6:2 -:1 A5:.5 B5:.5"
+    a3 = head + " | D6:.5 B5:.5 D6:.5 E6:.5 D6:1 B5:1 | B5:.5 D6:.5 D6:1 C#6:.5 A5:.5 E5:1 | D6:1.5 A5:.5 E5:.5 F#5:.5 A5:1"
+    S.line("lead", i_lead, 1, a1, style="bright")
+    S.line("lead", i_lead, 5, a2, style="bright")
+    S.line("lead", i_lead, 9, "D6:1.5 B5:.5 F#5:1 B5:1 | D6:1.5 B5:.5 G5:1 B5:1 | "
+           "A5:1 F#5:.5 A5:.5 D6:1 E6:1 | E6:1.5 C#6:.5 A5:1 -:1", style="mellow")
+    S.line("lead", i_lead, 13, a3, style="bright")
+    S.line("koto", i_koto, 13, a3, tr=-12)                                       # 最後一段：撥弦低八度一起唱
+    S.line("koto", i_koto, 4, "-:2.5 E5:.5 A5:.5 C#6:.5")
+    S.line("koto", i_koto, 12, "-:2 A4:.5 C#5:.5 E5:.5 A5:.5")
+    S.line("bell", i_bell, 5, "-:2 D6:1 A5:1 | F#5:2 -:2 | -:2 B5:1 C#6:1 | -:1 F#5:.5 A5:.5 D6:1.5 -:.5")
+
+    kit = {"k": d_kick(r), "s": d_snare(r), "h": d_hat(r), "oh": d_hat(r, True), "th": d_tom(r, 175.0), "tl": d_tom(r, 120.0),
+           "hi": d_block(1180.0), "sh": d_shaker(r), "cr": d_crash(r), "ding": d_ding()}
+    top = midi("E3")
+    for bi, chs in enumerate(prog):
+        bar = bi + 1
+        sec_b = 9 <= bar <= 12
+        # 低音：根音和高八度跳來跳去
+        for k in range(8):
+            m = midi(CH[chs[k * len(chs) // 8]][0])
+            if sec_b:
+                if k % 2:
+                    continue
+                mm = (m, m, fifth_of(m, top), m)[k // 2]
+                S.put("bass", cached(i_bass, hz(mm), S.beat * 0.8, style="soft"), bi * 4 + k * 0.5)
+            else:
+                mm = (m, m + 12, m, m + 12, m, m + 12, fifth_of(m, top), m + 12)[k]
+                S.put("bass", cached(i_bass, hz(mm), S.beat * 0.36, style="drive"), bi * 4 + k * 0.5, 1.0 if k % 2 == 0 else 0.7)
+        # 撥弦：反拍的兩個音
+        for k in range(4):
+            tones = CH[chs[k * len(chs) // 4]][1]
+            if sec_b:
+                for j, t in ((0, 0.0), (2, 0.5)):
+                    S.put("pluck", cached(i_pluck, nf(tones[(j + k) % 4]), S.beat * 0.45), bi * 4 + k + t, 0.8)
+            else:
+                for j in (2, 3):
+                    S.put("pluck", cached(i_pluck, nf(tones[j]), S.beat * 0.25), bi * 4 + k + 0.5)
+        if sec_b:
+            for nm in CH[chs[0]][1][1:]:
+                S.put("pad", cached(i_pad, nf(nm), 4 * S.beat), bi * 4)
+        # 鼓：進行曲
+        if sec_b:
+            S.hits(kit["k"], bar, "x.......x.......", 2.4)
+            S.hits(kit["sh"], bar, "x.x.x.x.x.x.x.x.", 0.9)
+            S.hits(kit["hi"], bar, "....x.......x.x.", 1.6)
+            if bar == 12:                                                # 小鼓滾奏接回主題
+                for i in range(8, 16):
+                    S.put("drums", kit["s"], bi * 4 + i * 0.25, 2.3 * (0.25 + 0.75 * (i - 8) / 7.0))
+        else:
+            last = bar in (8, 16)
+            S.hits(kit["k"], bar, "x.......x.....x." if bar % 2 == 0 else "x.......x.......", 2.7)
+            S.hits(kit["s"], bar, "....x.oo....x.o." if bar % 2 else "....x.oo....xoxo", 2.3)
+            S.hits(kit["h"], bar, "x.x.x.x.x.x.x.x.", 1.0)
+            if bar % 2 == 0 and not last:
+                S.hits(kit["oh"], bar, "..............x.", 0.9)
+            if bar >= 13:
+                S.hits(kit["hi"], bar, "..x...x...x...x.", 1.2)
+            if last:
+                S.hits(kit["th"], bar, "........x.x.....", 2.1)
+                S.hits(kit["tl"], bar, "............x.xx", 2.1)
+        if bar in (1, 5, 13):
+            S.put("drums", kit["cr"], bi * 4, 0.8)
+        if bar in (1, 9, 13):
+            S.put("drums", kit["ding"], bi * 4, 1.0)
+    return S.mix({"lead": 1.0, "koto": 0.6, "bell": 0.4, "pluck": 0.45, "bass": 0.8, "pad": 0.16},
+                 echo=("lead",), sends={"lead": 0.8, "koto": 0.7, "bell": 1.0, "pluck": 0.4, "drums": 0.12},
+                 rev_tau=0.19, rev_mix=0.2)
+
+
+# ---------------------------------------------------------------- 攤販踢館：上門討教
+
+def music_story():
+    """E 小調，120 BPM，16 小節：A A'（馬蹄節奏、胡琴感的長句）B（大調轉亮、鼓變少）C（最高潮，加和聲，停在屬和弦）。"""
+    S = Song("music_story", 120, 16)
+    r = S.rng
+    CH = {"Em": ("E2", ("E3", "G3", "B3", "E4")), "D": ("D2", ("D3", "F#3", "A3", "D4")), "C": ("C3", ("C3", "E3", "G3", "C4")),
+          "G": ("G2", ("G3", "B3", "D4", "G4")), "Bm": ("B2", ("B3", "D4", "F#4", "B4")), "B": ("B2", ("B3", "D#4", "F#4", "B4"))}
+    prog = bars_of("Em Em C D | Em Em C,D Em | G D C Bm | Em C D B")
+    head = "E5:1.5 G5:.5 B5:2"
+    S.line("lead", i_lead, 1, head + " | A5:.5 B5:.5 A5:.5 G5:.5 E5:2 | E5:1.5 G5:.5 C6:1.5 B5:.5 | A5:1 F#5:.5 A5:.5 D5:1 -:1")
+    S.line("lead", i_lead, 5, head + " | D6:.5 E6:.5 D6:.5 B5:.5 G5:1 B5:1 | C6:1 E6:1 D6:1 A5:1 | B5:2.5 -:.5 E5:.5 G5:.5")
+    S.line("lead", i_lead, 9, "B5:1 D6:1 B5:.5 A5:.5 G5:1 | A5:1 F#5:1 A5:.5 B5:.5 A5:1 | "
+           "G5:1 E5:1 G5:.5 A5:.5 C6:1 | B5:2 F#5:1 B5:1")
+    S.line("lead", i_lead, 13, "E6:1.5 D6:.5 B5:1 G5:1 | C6:1.5 B5:.5 G5:1 E5:1 | "
+           "D5:.5 F#5:.5 A5:.5 D6:.5 E6:1 D6:1 | B5:1.5 D#6:.5 B5:1 F#5:1")
+    S.line("harm", i_lead, 13, "G5:1.5 G5:.5 G5:1 E5:1 | E5:1.5 E5:.5 E5:1 C5:1 | -:2 A5:1 A5:1 | F#5:1.5 F#5:.5 F#5:1 D#5:1", style="harm")
+    S.line("ans", i_koto, 2, "-:2 B4:.5 E5:.5 G5:.5 B5:.5")                      # 撥弦在長音後面接話
+    S.line("ans", i_koto, 4, "-:3 D5:.5 F#5:.5")
+    S.line("ans", i_koto, 8, "-:1 B4:.5 E5:.5 G5:.5 E5:.5 -:1")
+    S.line("ans", i_koto, 12, "-:2 F#5:.25 B5:.25 D6:.5 F#5:.5 B5:.5")
+
+    kit = {"k": d_kick(r), "s": d_snare(r, True), "h": d_hat(r), "th": d_tom(r, 165.0), "tl": d_tom(r, 105.0),
+           "sh": d_shaker(r), "wb": d_block(940.0), "cr": d_crash(r), "gong": nrm(gong(sec(1.6), nf("E4"), 0.5, bend=-0.03))}
+    for bi, chs in enumerate(prog):
+        bar = bi + 1
+        sec_b = 9 <= bar <= 12
+        for k in range(4):
+            c = chs[k * len(chs) // 4]
+            m = midi(CH[c][0])
+            tones = CH[c][1]
+            if sec_b:                                                    # B 段：一拍一個長一點的音
+                if k in (0, 2):
+                    S.put("bass", cached(i_bass, hz(m), S.beat * 1.6, style="soft"), bi * 4 + k)
+                for j, t in ((0, 0.0), (2, 0.5)):
+                    S.put("pluck", cached(i_pluck, nf(tones[(j + k) % 4]), S.beat * 0.45), bi * 4 + k + t, 0.8)
+            else:                                                        # 馬蹄：長、短短
+                for t, d, g in ((0.0, 0.42, 1.0), (0.5, 0.2, 0.7), (0.75, 0.2, 0.8)):
+                    S.put("bass", cached(i_bass, hz(m if not (k == 3 and t > 0) else fifth_of(m, midi("E3"))), S.beat * d, style="drive"),
+                          bi * 4 + k + t, g)
+                for t, j, g in ((0.0, 3, 1.0), (0.5, 1, 0.65), (0.75, 2, 0.75)):
+                    S.put("pluck", cached(i_pluck, nf(tones[j]), S.beat * 0.22), bi * 4 + k + t, g)
+        if sec_b or bar >= 13:
+            for nm in CH[chs[0]][1][1:]:
+                S.put("pad", cached(i_pad, nf(nm), 4 * S.beat), bi * 4)
+        # 鼓：大鼓一樣踩馬蹄，小鼓在二、四拍
+        if sec_b:
+            S.hits(kit["tl"], bar, "x.....x.x.......", 2.2)
+            S.hits(kit["sh"], bar, "x.xxx.xxx.xxx.xx", 0.8)
+            S.hits(kit["wb"], bar, "....x.......x...", 1.5)
+            if bar == 12:
+                S.hits(kit["th"], bar, "........x.xx....", 2.2)
+                S.hits(kit["tl"], bar, "............x.xx", 2.3)
+        elif bar == 16:                                                  # 最後一小節：小鼓越打越大聲，接回開頭
+            S.hits(kit["k"], bar, "x.......x.......", 2.8)
+            S.hits(kit["tl"], bar, "x.xxx.xx........", 2.0)
+            for i in range(8, 16):
+                S.put("drums", kit["s"], bi * 4 + i * 0.25, 2.5 * (0.25 + 0.75 * (i - 8) / 7.0) ** 1.2)
+        else:
+            S.hits(kit["k"], bar, "x.....x.x.x....." if bar % 2 else "x.....x.x.....x.", 2.8)
+            S.hits(kit["s"], bar, "....x.......x...", 2.5)
+            S.hits(kit["tl"], bar, "..xx..........xx" if bar % 4 == 0 else "..xx....", 1.6)
+            S.hits(kit["h"], bar, "x.xxx.xxx.xxx.xx", 1.0)
+            if bar >= 13:
+                S.hits(kit["wb"], bar, "...x..x......x..", 1.1)
+            if bar == 8:
+                S.hits(kit["th"], bar, "..........x.x...", 2.2)
+        if bar in (1, 9, 13):
+            S.put("drums", kit["gong"], bi * 4, 1.7)
+        if bar in (1, 5, 13):
+            S.put("drums", kit["cr"], bi * 4, 0.85)
+    return S.mix({"lead": 1.0, "harm": 0.5, "ans": 0.6, "pluck": 0.4, "bass": 0.85, "pad": 0.26},
+                 echo=("lead", "ans"), sends={"lead": 0.9, "harm": 0.7, "ans": 0.8, "pluck": 0.4, "drums": 0.14},
+                 rev_tau=0.22, rev_mix=0.22)
+
+
+MUSIC = [("music_menu", music_menu), ("music_battle", music_battle), ("music_boss", music_boss),
+         ("music_cut", music_cut), ("music_tour", music_tour), ("music_story", music_story)]
 
 
 # ============================================================ 輸出與檢查
