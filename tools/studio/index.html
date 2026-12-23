@@ -536,7 +536,7 @@ function cardForm(c) {
     <label class="f">費用（銅板）<input type="number" min="0" max="10" value="${c.cost}" data-f="cost"></label>
     ${minion ? `<label class="f">攻擊力<input type="number" min="0" max="20" value="${c.atk}" data-f="atk"></label>
     <label class="f">生命<input type="number" min="1" max="30" value="${c.hp}" data-f="hp"></label>` : ""}
-    <label class="f w2">稀有度<select data-f="rar">${rar}</select></label>
+    <label class="f w2">稀有度<select data-f="rar" data-re="1">${rar}</select></label>
     <label class="f w2">誰能用<select data-f="cls">${cls}</select></label>
     <label class="f w2">卡包系列<select data-f="series" data-re="1">${series}</select></label>
   </div>
@@ -639,6 +639,18 @@ function updateHints() {
   if (w) w.textContent = shownText(c).replace(/\n/g, "").length > 30 ? "描述有點長，卡面可能塞不下，看一下右邊的預覽。" : "";
 }
 
+/** 頂級憨包的專屬登場秀：花樣、稱號、台詞（三格都可以不填） */
+function showHTML(c) {
+  const B = S.base;
+  if (!B.shows || c.rar !== B.rarity.length - 1) return "";
+  const sh = c.show || {};
+  const opts = `<option value="">自動（照攤販挑）</option>` + Object.entries(B.shows).map(([k, t]) => `<option value="${k}" ${sh.theme === k ? "selected" : ""}>${esc(t.name)}</option>`).join("");
+  return `<h3>專屬登場秀</h3><p class="hint">頂級憨包打出來的時候，會演一段大約 5 秒的過場：放大的卡圖、稱號、名字和一句台詞。下面三格都可以不填，遊戲會自己挑。</p>
+      <label class="f">滿場飛的花樣<select data-sh="theme">${opts}</select></label>
+      <label class="f">稱號（名字上面那一行，最多 ${B.show_tag_max} 個字）<input type="text" maxlength="${B.show_tag_max}" value="${esc(sh.tag || "")}" data-sh="tag" placeholder="例：夜市首富"></label>
+      <label class="f">登場台詞（最多 ${B.show_say_max} 個字）<input type="text" maxlength="${B.show_say_max}" value="${esc(sh.say || "")}" data-sh="say" placeholder="例：恭喜發財，銅板拿來！"></label>`;
+}
+
 function renderView() {
   const c = curCard();
   let html = "";
@@ -646,7 +658,7 @@ function renderView() {
     html += `<h2>預覽</h2><div id="stage">${cardHTML(c, 2)}</div>
       <h3>卡圖</h3><p class="hint">${art.has(c.id) ? "這張卡已經有像素圖了。想重畫的話，改下面的描述再請 Claude 重畫。" : "還沒有圖，遊戲裡會先用問號卡代替。"}</p>
       <label class="f">想要的圖（寫給 Claude 看，越具體越好）
-      <textarea maxlength="200" data-f="art_desc" placeholder="例：一隻戴著墨鏡的章魚，手上拿著烤肉夾">${esc(c.art_desc)}</textarea></label>`;
+      <textarea maxlength="200" data-f="art_desc" placeholder="例：一隻戴著墨鏡的章魚，手上拿著烤肉夾">${esc(c.art_desc)}</textarea></label>${showHTML(c)}`;
   } else {
     html += `<h2>怎麼用</h2><ol class="hint" style="padding-left:20px;margin:0">
       <li>左邊選一個卡包系列，或按「＋新系列」開一個新的。</li>
@@ -706,6 +718,12 @@ function onEdit(ev) {
     return;
   }
   if (!c) return;
+  if (el.dataset.sh) {                                  // 頂級憨包的登場秀
+    const sh = { ...(c.show || {}) }, v = el.value.trim();
+    if (v) sh[el.dataset.sh] = v; else delete sh[el.dataset.sh];
+    if (Object.keys(sh).length) c.show = sh; else delete c.show;
+    setDirty(); return;
+  }
   let rerender = !!el.dataset.re;
   if (el.dataset.kw) {
     c.kw = minionKw().filter((k) => (k === el.dataset.kw ? el.checked : c.kw.includes(k)));
