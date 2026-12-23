@@ -291,7 +291,22 @@ var anim_tick := -1
 var opt_layer: Control
 var banner_bg: Panel
 var stage_base := Vector2.ZERO    # 舞台原本的位置（畫面震動時會暫時偏離）
-var shake_amp := 0.0
+var trauma := 0.0             # 畫面震動的「震度」0～1：每秒照實際時間掉 SHAKE_DECAY，震幅是它的平方（小事幾乎不晃，大事才晃得明顯）
+var feel_usec := 0            # 上一格的實際時間（震動不受 hit-stop 放慢時間的影響）
+## 回饋分三級（照 gamedev-skills 的 game-feel）：每一級固定配多少震度、頓多久、幾顆粒子。
+## 小：1 點的小傷、回血、強化、擲骰、輕的手下落地——幾乎不晃、不頓。
+## 中：一般的打中、鍋蓋擋下、重的手下落地、手下陣亡。
+## 大：5 點以上的重擊、暗招翻開、傳說和頂級登場、蓋領域、開到傳說以上的卡。
+const FB_S := 0
+const FB_M := 1
+const FB_L := 2
+const FEEL := [
+	{trauma = [0.10, 0.20], stop = [0, 0], bits = [2, 4], power = 130.0, life = 0.4, size = 4.5},
+	{trauma = [0.30, 0.50], stop = [40, 60], bits = [6, 12], power = 240.0, life = 0.45, size = 6.0},
+	{trauma = [0.70, 1.00], stop = [100, 150], bits = [20, 40], power = 440.0, life = 0.9, size = 8.0}]
+const SHAKE_DECAY := 1.5              # 震度每秒掉多少
+const SHAKE_MAX := Vector2(16, 10)    # 震度 1 的時候最多偏幾個像素
+const SHAKE_STRENGTH := 0.8
 var power_nodes: Array = [null, null]
 var aim: Dictionary = {}          # 按住手下／攤販能力準備拖曳瞄準：{uid, pos, toggle}
 var hover_uid := 0                # 瞄準中、滑鼠底下那個可以指定的目標
@@ -487,11 +502,14 @@ func _layout_stage() -> void:
 
 
 func _process(dt: float) -> void:
-	if shake_amp > 0.3:
-		stage.position = stage_base + Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake_amp
-		shake_amp = maxf(0.0, shake_amp - dt * 55.0)
+	var now_usec := Time.get_ticks_usec()
+	var real_dt := clampf((now_usec - feel_usec) / 1000000.0, 0.0, 0.5)   # 實際經過的時間：頓住（time_scale 很小）或畫面更新變慢的時候，震動照常消退
+	feel_usec = now_usec
+	if trauma > 0.0:
+		trauma = maxf(0.0, trauma - SHAKE_DECAY * real_dt)
+		var amp := trauma * trauma * SHAKE_STRENGTH
+		stage.position = stage_base + (SHAKE_MAX * Vector2(randf_range(-1, 1), randf_range(-1, 1)) * amp).round()
 	elif stage.position != stage_base:
-		shake_amp = 0.0
 		stage.position = stage_base
 	if arrow != null and sel.get("targets") != null:
 		var hu := char_under_mouse(sel.targets)
@@ -6988,7 +7006,7 @@ func secret_set_fx(pi: int, id: String, from: Vector2) -> void:
 		if is_instance_valid(back):
 			back.queue_free()
 	ring(to, SECRET_C, 10.0, 60.0, 0.35, 6.0)
-	burst(to, SECRET_C, 10, 160.0, 0.5, 5.0, 60.0)
+	burst(to, SECRET_C, feel_bits(FB_M, 0.5), 160.0, 0.5, 5.0, 60.0)
 	fx_note("%s設下一個暗招" % who(pi), hero_boxes[pi].position.y + (-44.0 if pi == 0 else 116.0), Color("d9c2ff"))
 
 
@@ -7025,8 +7043,7 @@ func trick_show(pi: int, id: String, title_text: String, col: Color, from: Vecto
 	await move_card(card, mid, 1.7, 0.35, Tween.TRANS_BACK)
 	flash(col, 0.3, 0.3)
 	ring(mid, col, 60.0, 420.0, 0.5, 12.0)
-	burst(mid, col, 24, 460.0, 0.9, 8.0, 220.0)
-	shake_screen(5.0)
+	feedback(FB_L, mid, col, 0.2, true, 220.0)
 	var title := label(fx, Rect2(0, mid.y - 234, W, 60), title_text, 44, col.lightened(0.35), true)
 	var sub := label(fx, Rect2(0, mid.y + 160, W, 40), "%s的【%s】" % [who(pi), DB.CARDS[id].name], 25, CREAM, true)
 	for l in [title, sub]:
@@ -7615,7 +7632,7 @@ func form_fx(pi: int, id: String) -> void:
 	var at := char_pos(P(pi).hero.uid)
 	snd("quest_done", 1.15)
 	ring(at, GOLD, 20.0, 110.0, 0.45, 8.0)
-	burst(at, SECRET_C, 18, 260.0, 0.7, 6.0, 120.0)
+	burst(at, SECRET_C, feel_bits(FB_M, 1.0), 260.0, 0.7, 6.0, 120.0)
 	set_mood(pi, "happy", 1400)
 	fx_note("%s變成了%s！" % [who(pi), DB.CARDS[id].name], hero_boxes[pi].position.y + (-44.0 if pi == 0 else 116.0), GOLD)
 
@@ -9469,25 +9486,22 @@ func float_text(uid: int, text: String, color: Color, kind: String = "") -> void
 	tw.parallel().tween_property(holder, "modulate:a", 0.0, 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_callback(holder.queue_free)
 	char_fx(uid, kind, text, c)
-	if big:
-		hit_stop(absi(int(text)), is_hero_uid(uid))
 
 
 func is_hero_uid(uid: int) -> bool:
 	return not G.is_empty() and (int(P(0).hero.uid) == uid or int(P(1).hero.uid) == uid)
 
 
-## 打中的那一下頓一下（hit-stop）：整個畫面幾乎停住幾十毫秒，再繼續。傷害越大頓越久，打在攤販身上再久一點。
+## 打中的那一下頓一下（hit-stop）：整個畫面幾乎停住幾十毫秒，再繼續。頓多久由回饋的等級決定（見 FEEL），最多 150 毫秒。
 ## 用實際時間算，由 _process 放開，所以就算對戰中途被放棄也不會卡在慢動作。
-func hit_stop(dmg: int, on_hero: bool = false) -> void:
-	if quiet() or sim or dmg <= 0:
+func hit_stop(ms: int) -> void:
+	if quiet() or sim or ms <= 0:
 		return
-	var ms := 45 if dmg <= 2 else 75 if dmg <= 5 else 110
-	if on_hero and dmg >= 3:
-		ms += 30
+	if hitstop_until > 0:
+		return   # 已經在頓了：共用同一個結束時間，不會一下接一下越頓越久
 	if prof.opt.fast:
 		ms = int(ms * 0.6)
-	hitstop_until = maxi(hitstop_until, Time.get_ticks_msec() + ms)
+	hitstop_until = Time.get_ticks_msec() + mini(ms, 150)
 	Engine.time_scale = 0.05
 
 
@@ -9732,9 +9746,46 @@ func music(track: String) -> void:
 		audio.music(track)
 
 
-func shake_screen(amp: float) -> void:
-	if not quiet() and prof.opt.shake:
-		shake_amp = maxf(shake_amp, amp)
+## 加一點震度。好幾下疊在一起不會直接相加（不然範圍傷害打五個人就震到最大）：取大的那個，再加小的一成半，最多 1。
+func add_trauma(amount: float) -> void:
+	if quiet() or amount <= 0.0 or not prof.opt.shake:
+		return
+	trauma = minf(1.0, maxf(trauma, amount) + minf(trauma, amount) * 0.15)
+
+
+## 這一級的數字。u（0～1）：在這一級裡偏輕還是偏重。
+func feel(tier: int, u: float = 0.5) -> Dictionary:
+	var f: Dictionary = FEEL[clampi(tier, FB_S, FB_L)]
+	u = clampf(u, 0.0, 1.0)
+	return {trauma = lerpf(f.trauma[0], f.trauma[1], u), stop = int(round(lerpf(f.stop[0], f.stop[1], u))),
+		bits = int(round(lerpf(f.bits[0], f.bits[1], u))), power = f.power, life = f.life, size = f.size}
+
+
+func feel_bits(tier: int, u: float = 0.5) -> int:
+	return int(feel(tier, u).bits)
+
+
+## 一個事件的回饋，一次給齊：震動、頓一下、一把粒子。stop = false：只震和噴粒子，不頓（不是「打中」的事）。
+func feedback(tier: int, pos: Vector2, color: Color, u: float = 0.5, stop: bool = true, grav: float = 520.0, parent: Node = null) -> void:
+	if quiet():
+		return
+	var f := feel(tier, u)
+	add_trauma(f.trauma)
+	if stop:
+		hit_stop(int(f.stop))
+	burst(pos, color, int(f.bits), float(f.power), float(f.life), float(f.size), grav, parent)
+
+
+## 一下傷害算哪一級、在那一級裡多重：[等級, u]。
+## 手下：1 點是小、2～4 點是中、5 點以上是大。打在攤販身上至少是中，5 點以上是大。
+func hit_feel(amount: int, on_hero: bool) -> Array:
+	if amount >= 5:
+		return [FB_L, (amount - 5) / 5.0]
+	if on_hero:
+		return [FB_M, (amount - 1) / 3.0]
+	if amount >= 2:
+		return [FB_M, (amount - 2) / 2.0]
+	return [FB_S, 0.5]
 
 
 ## 節點中心在舞台上的位置。
@@ -9859,54 +9910,52 @@ func char_fx(uid: int, kind: String, text: String, c: Vector2) -> void:
 	match kind:
 		"hit":
 			var amount := absi(int(text))
-			burst(c, Color("ff5a3d"), 6 + amount * 2, 200.0 + amount * 20.0, 0.45, 6.0)
+			var hf := hit_feel(amount, is_hero)
+			feedback(int(hf[0]), c, Color("ff5a3d"), float(hf[1]))
 			glint(c, Color.WHITE, 30.0 + amount * 3.0)
 			if is_hero:
 				snd("hit_hero", 1.0, 1.0, 0.05)
-				shake_screen(5.0 + amount * 1.2)
 				if uid == P(0).hero.uid:
 					flash(Color("ff2a2a"), 0.16, 0.3)
 			elif amount >= 5:
 				snd("hit_big", 1.0, 1.0, 0.06)
-				shake_screen(3.0 + amount * 0.8)
 			else:
 				snd("hit_small", 1.0, 1.0, 0.1)
 		"block":
 			glint(c, Color("ffe08a"), 46.0)
 			ring(c, Color("ffe08a"), 30.0, 84.0, 0.3, 6.0)
-			burst(c, Color("ffe08a"), 10, 260.0, 0.4, 5.0)
+			feedback(FB_M, c, Color("ffe08a"), 0.4)
 			snd("shield_block")
-			shake_screen(3.0)
 		"heal":
-			burst(c + Vector2(0, 20), Color("7dff8f"), 10, 120.0, 0.7, 6.0, -260.0)
+			burst(c + Vector2(0, 20), Color("7dff8f"), feel_bits(FB_S, 1.0), 120.0, 0.7, 6.0, -260.0)
 			snd("heal", 0.9, 1.0, 0.05)
 		"buff":
-			burst(c + Vector2(0, 26), PICK, 9, 110.0, 0.6, 5.0, -300.0)
+			burst(c + Vector2(0, 26), PICK, feel_bits(FB_S, 1.0), 110.0, 0.6, 5.0, -300.0)
 			ring(c, Color(PICK, 0.8), 20.0, 62.0, 0.3, 4.0)
 			snd("buff", 0.9, 1.0, 0.06)
 		"shield":
 			ring(c, Color("ffe08a"), 78.0, 56.0, 0.28, 6.0)
 			snd("shield_up", 0.9, 1.0, 0.06)
 		"freeze":
-			burst(c, ICE, 12, 180.0, 0.55, 6.0, 300.0)
+			burst(c, ICE, feel_bits(FB_M, 0.7), 180.0, 0.55, 6.0, 300.0)
 			ring(c, Color(ICE, 0.9), 16.0, 70.0, 0.3, 5.0)
 			snd("freeze", 0.9, 1.0, 0.06)
 		"thaw":
-			burst(c, PICK, 6, 120.0, 0.4, 4.0)
+			burst(c, PICK, feel_bits(FB_S), 120.0, 0.4, 4.0)
 		"destroy":
-			burst(c, Color("9a5cff"), 16, 260.0, 0.5, 7.0)
+			feedback(FB_M, c, Color("9a5cff"), 1.0, false)
 			glint(c, Color("d9b8ff"), 46.0)
 			snd("shatter", 0.9, 0.9, 0.05)
 		"debuff":
-			burst(c, Color("c9a6ff"), 8, 140.0, 0.5, 5.0, 400.0)
+			burst(c, Color("c9a6ff"), feel_bits(FB_S, 1.0), 140.0, 0.5, 5.0, 400.0)
 			snd("debuff")
 		"steal":
-			burst(c, Color("c9a6ff"), 8, 160.0, 0.45, 5.0)
+			burst(c, Color("c9a6ff"), feel_bits(FB_S, 1.0), 160.0, 0.45, 5.0)
 			snd("steal")
 		"bounce":
 			snd("bounce")
 		"coin":
-			burst(c, COIN, 8, 180.0, 0.5, 5.0)
+			burst(c, COIN, feel_bits(FB_S, 1.0), 180.0, 0.5, 5.0)
 			snd("coin_gain", 0.9)
 
 
@@ -9916,9 +9965,9 @@ func death_fx(uid: int, id: String) -> void:
 	if quiet() or not nodes.has(uid) or not is_instance_valid(nodes[uid]):
 		return
 	var c := center_of(nodes[uid])
-	burst(c, Color("c9c2dd"), 14, 200.0, 0.55, 7.0, 200.0)
+	feedback(FB_M, c, Color("c9c2dd"), 0.0, false, 200.0)   # 陣亡：中級，不另外頓（打死它的那一下已經頓過）
 	if DB.CARDS.has(id):
-		burst(c, Color(DB.CLS_COLOR[DB.CARDS[id].get("cls", "neutral")]), 8, 260.0, 0.5, 5.0)
+		burst(c, Color(DB.CLS_COLOR[DB.CARDS[id].get("cls", "neutral")]), feel_bits(FB_S, 1.0), 260.0, 0.5, 5.0)
 	snd("death", 0.9, 1.0, 0.08)
 
 
@@ -10042,10 +10091,9 @@ func grand_entrance(card: Control, id: String, pi: int) -> void:
 	card.create_tween().tween_property(card, "rotation", 0.0, 0.4 * speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	await move_card(card, mid, 1.9, 0.4, Tween.TRANS_BACK)
 	flash(rc, 0.4, 0.35)
-	shake_screen(10.0 if top else 6.0)
 	ring(mid, rc, 60.0, 540.0, 0.6, 14.0)
-	burst(mid, rc, 44 if top else 28, 540.0, 1.0, 9.0, 260.0)
-	burst(mid, Color.WHITE, 16, 380.0, 0.8, 5.0, 200.0)
+	feedback(FB_L, mid, rc, 1.0 if top else 0.4, true, 260.0)
+	burst(mid, Color.WHITE, feel_bits(FB_M, 1.0), 380.0, 0.8, 5.0, 200.0)
 	var title := label(fx, Rect2(0, mid.y - 252, W, 64), RAR_TITLE[rar].replace("憨包", {field = "領域", quest = "任務"}.get(d.type, "憨包")), 46, rc, true)
 	title.add_theme_constant_override("outline_size", 14)
 	title.add_theme_color_override("font_outline_color", Color("1a1020"))
@@ -10060,9 +10108,8 @@ func grand_entrance(card: Control, id: String, pi: int) -> void:
 	if top:
 		await wait(0.55)
 		ring(mid, Color.WHITE, 60.0, 640.0, 0.7, 10.0)
-		burst(mid, PICK, 44, 620.0, 1.2, 8.0, 240.0)
+		feedback(FB_L, mid, PICK, 0.7, false, 240.0)
 		flash(Color.WHITE, 0.3, 0.4)
-		shake_screen(8.0)
 		rays.spin = -0.9
 		await wait(0.95)
 	else:
@@ -10101,11 +10148,12 @@ func land(m: Dictionary, card) -> void:
 	var c := center_of(n)
 	n.scale = Vector2(1.4, 1.4) if heavy else Vector2(1.22, 1.22)
 	n.create_tween().tween_property(n, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	burst(c + Vector2(0, 44), Color("d8c9a8"), 14 if heavy else 7, 170.0 if heavy else 130.0, 0.45, 6.0, 120.0)
+	burst(c + Vector2(0, 44), Color("d8c9a8"), feel_bits(FB_M, 1.0) if heavy else feel_bits(FB_S, 1.0), 170.0 if heavy else 130.0, 0.45, 6.0, 120.0)
 	if heavy:
 		snd("minion_land_big")
 		ring(c, Color(1, 1, 1, 0.7), 30.0, 140.0, 0.4, 8.0)
-		shake_screen(7.0)
+		add_trauma(float(feel(FB_M, 1.0).trauma))
+		hit_stop(int(feel(FB_M, 0.0).stop))
 	else:
 		snd("minion_land", 0.9, 1.0, 0.08)
 	await wait(0.3)
@@ -10190,8 +10238,7 @@ func field_fx(pi: int, id: String, old: Dictionary, flying) -> void:
 		render_field()
 	flash(col, 0.28, 0.4)
 	ring(spot, GOLD, 30.0, 420.0, 0.6, 12.0)
-	burst(spot, PICK, 24, 380.0, 0.8, 7.0, 120.0)
-	shake_screen(5.0)
+	feedback(FB_L, spot, PICK, 0.2, false, 120.0)
 	snd("top_enter", 0.7)
 	if field_node != null and is_instance_valid(field_node):
 		field_node.scale = Vector2(1.5, 1.5)
@@ -10297,7 +10344,7 @@ func dice_fx(pi: int, raw: int, v: int, again: bool) -> void:
 		return
 	die.face = raw
 	snd("dice_stop")
-	shake_screen(3.0)
+	add_trauma(float(feel(FB_S, 1.0).trauma))
 	if v != raw:
 		tag.text = "點數 %+d" % (v - raw)
 		await wait(0.28)
@@ -10310,7 +10357,7 @@ func dice_fx(pi: int, raw: int, v: int, again: bool) -> void:
 	die.scale = Vector2(1.25, 1.25)
 	die.create_tween().tween_property(die, "scale", Vector2.ONE, 0.2 * speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if v == 6:
-		burst(box.position, PICK, 18, 260.0, 0.5)
+		feedback(FB_M, box.position, PICK, 1.0, false)
 		ring(box.position, PICK, 30.0, 120.0, 0.35, 7.0)
 	await wait(0.42)
 	if is_instance_valid(box):
@@ -10742,7 +10789,7 @@ func _pack_deal_sound(slot: Control, i: int) -> void:
 func _pack_burst(mid: Vector2) -> void:
 	snd("pack_open")
 	flash(Color.WHITE, 0.45, 0.3, start_layer)
-	burst(mid, GOLD, 30, 520.0, 0.8, 8.0, 300.0, start_layer)
+	feedback(FB_L, mid, GOLD, 0.5, false, 300.0, start_layer)
 	ring(mid, PICK, 40.0, 400.0, 0.5, 12.0, start_layer)
 
 
@@ -10870,13 +10917,13 @@ func flip_pack_card(i: int) -> void:
 	snd("reveal_%d" % rar)
 	match rar:
 		0:
-			burst(c, Color("c9c2dd"), 6, 160.0, 0.4, 5.0, 300.0, start_layer)
+			burst(c, Color("c9c2dd"), feel_bits(FB_S, 1.0), 160.0, 0.4, 5.0, 300.0, start_layer)
 		1:
 			ring(c, rc, 40.0, 150.0, 0.35, 6.0, start_layer)
-			burst(c, rc, 10, 220.0, 0.5, 6.0, 300.0, start_layer)
+			burst(c, rc, feel_bits(FB_M, 0.3), 220.0, 0.5, 6.0, 300.0, start_layer)
 		2:
 			ring(c, rc, 40.0, 210.0, 0.4, 8.0, start_layer)
-			burst(c, rc, 20, 300.0, 0.6, 7.0, 300.0, start_layer)
+			feedback(FB_M, c, rc, 1.0, false, 300.0, start_layer)
 			glint(c + Vector2(0, -cs.y / 2), Color.WHITE, 40.0, start_layer)
 		_:
 			var top2 := rar >= 4
@@ -10889,9 +10936,8 @@ func flip_pack_card(i: int) -> void:
 			slot.move_child(rays, 0)
 			flash(Color.WHITE if top2 else rc, 0.5 if top2 else 0.35, 0.4, start_layer)
 			ring(c, rc, 50.0, 380.0, 0.55, 12.0, start_layer)
-			burst(c, rc, 50 if top2 else 34, 520.0, 1.0, 8.0, 260.0, start_layer)
-			burst(c, Color.WHITE, 16, 340.0, 0.8, 5.0, 200.0, start_layer)
-			shake_screen(11.0 if top2 else 7.0)
+			feedback(FB_L, c, rc, 1.0 if top2 else 0.5, false, 260.0, start_layer)
+			burst(c, Color.WHITE, feel_bits(FB_M, 1.0), 340.0, 0.8, 5.0, 200.0, start_layer)
 			var shout := label(slot, Rect2(-60, -44, cs.x + 120, 40), "頂級憨包！" if top2 else "傳說！", 30, rc, true)
 			shout.add_theme_constant_override("outline_size", 10)
 			shout.add_theme_color_override("font_outline_color", Color("1a1020"))
@@ -10900,8 +10946,7 @@ func flip_pack_card(i: int) -> void:
 				if token != pack_token or not is_instance_valid(slot):
 					return
 				ring(c, Color.WHITE, 50.0, 520.0, 0.7, 10.0, start_layer)
-				burst(c, PICK, 44, 620.0, 1.2, 8.0, 240.0, start_layer)
-				shake_screen(8.0)
+				feedback(FB_L, c, PICK, 0.7, false, 240.0, start_layer)
 	if veil != null and is_instance_valid(veil):
 		var vt := veil.create_tween()
 		vt.tween_interval(0.7)
@@ -16829,12 +16874,61 @@ func dev_uitest_fix() -> void:
 	flash(Color.WHITE)
 	dev_check("設定關掉閃光：整個畫面的閃光就不出現，開著才有", none_added and fx.get_child_count() == kids + 1)
 	sim = false
-	hit_stop(6, true)
+	hit_stop(120)
 	var slowed := Engine.time_scale < 0.5 and hitstop_until > 0
+	var until0 := hitstop_until
+	hit_stop(150)   # 還在頓的時候又打中一下：不會再往後延
+	var shared := hitstop_until == until0
 	sim = true
 	await get_tree().create_timer(0.4, true, false, true).timeout
+	await dev_until(func() -> bool: return hitstop_until == 0, 30)   # 視窗被蓋住時一秒只畫幾格，多等幾格
+	dev_check("打中的那一下會頓住，過一下自己恢復；連續打中共用同一次", slowed and shared and is_equal_approx(Engine.time_scale, 1.0) and hitstop_until == 0)
+	# ---- 回饋分三級：震度、頓多久、粒子
+	var fs := feel(FB_S)
+	var fm := feel(FB_M)
+	var fl := feel(FB_L, 1.0)
+	dev_check("回饋三級：小的幾乎不晃也不頓，中的頓一下，大的最多頓 150 毫秒、40 顆粒子",
+		float(fs.trauma) <= 0.2 and int(fs.stop) == 0 and int(fs.bits) <= 4
+		and float(fm.trauma) >= 0.3 and float(fm.trauma) <= 0.5 and int(fm.stop) >= 40 and int(fm.stop) <= 60 and int(fm.bits) >= 6 and int(fm.bits) <= 12
+		and is_equal_approx(float(fl.trauma), 1.0) and int(fl.stop) == 150 and int(fl.bits) == 40 and feel_bits(FB_L, 0.0) == 20)
+	dev_check("傷害分級：手下 1 點是小、2～4 點是中、5 點以上是大；打在攤販身上至少是中",
+		[hit_feel(1, false)[0], hit_feel(2, false)[0], hit_feel(4, false)[0], hit_feel(5, false)[0], hit_feel(1, true)[0], hit_feel(4, true)[0], hit_feel(6, true)[0]]
+		== [FB_S, FB_M, FB_M, FB_L, FB_M, FB_M, FB_L])
+	speed = 1.0
+	trauma = 0.0
+	add_trauma(0.4)
+	add_trauma(0.4)
+	var stacked := trauma
+	for i in 20:
+		add_trauma(0.9)
+	var capped := trauma
 	await frames(2)
-	dev_check("打中的那一下會頓住，過一下自己恢復", slowed and is_equal_approx(Engine.time_scale, 1.0) and hitstop_until == 0)
+	var moved := stage.position != stage_base or trauma < capped
+	await get_tree().create_timer(1.0 / SHAKE_DECAY + 0.15, true, false, true).timeout
+	await frames(3)
+	dev_check("震動：連續幾下不會直接相加、最多到 1，過一秒內自己停下來、畫面回到原位",
+		stacked > 0.4 and stacked < 0.5 and is_equal_approx(capped, 1.0) and moved and trauma == 0.0 and stage.position == stage_base)
+	trauma = 0.0
+	prof.opt.shake = false
+	add_trauma(0.9)
+	var off_ok := trauma == 0.0
+	prof.opt.shake = true
+	var kids2 := fx.get_child_count()
+	feedback(FB_L, Vector2(640, 300), Color.WHITE, 0.5, false)
+	var fb_ok := trauma > 0.8 and fx.get_child_count() == kids2 + 1 and hitstop_until == 0
+	trauma = 0.0
+	dev_check("設定關掉震動就完全不晃；一次回饋同時給震動和粒子，說不頓就不頓", off_ok and fb_ok)
+	prof.opt.shake = false   # 截圖：三級的粒子並排（左小、中中、右大），不要晃
+	clear(fx)
+	await frames(2)
+	for i in 3:
+		feedback(i, Vector2(340.0 + i * 300.0, 300), PICK, 0.5, false)
+		label(fx, Rect2(240.0 + i * 300.0, 420, 200, 30), ["小", "中", "大"][i], 24, CREAM, true)
+	await get_tree().create_timer(0.16, true, false, true).timeout
+	await shot(OS.get_user_data_dir() + "/uitest_feel.png")
+	prof.opt.shake = true
+	clear(fx)
+	speed = 0.0
 	show_options()
 	await frames(2)
 	await shot(OS.get_user_data_dir() + "/uitest_options.png")
@@ -17366,9 +17460,10 @@ func dev_uitest_toss() -> void:
 	await get_tree().create_timer(0.45).timeout
 	await shot(OS.get_user_data_dir() + "/uitest_toss_burn.png")
 	await dev_until(func() -> bool: return not busy, 400)
+	await dev_until(func() -> bool: return fx.get_child_count() == 0, 240)   # 等前面的粒子都飄完再數（視窗被蓋住時畫得慢，不等會數錯）
 	var n0: int = fx.get_child_count()
 	apply_fx({k = "toss", pi = 1, ids = ["cat", "egg"], deck = true})
-	await frames(2)
+	await dev_until(func() -> bool: return fx.get_child_count() > n0, 60)
 	dev_check("連線時客人那邊也看得到燒牌的特效", fx.get_child_count() > n0)
 	speed = keep_speed
 	G = {}
