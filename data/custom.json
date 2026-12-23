@@ -3844,6 +3844,27 @@
 					"need": 6
 				}
 			]
+		},
+		{
+			"id": "c_my06odqh10",
+			"series": "s_alley",
+			"name": "豆豆先生",
+			"type": "hero",
+			"cost": 4,
+			"rar": 4,
+			"cls": "tofu",
+			"text": "英雄能力變成「耍白爛」（1 費）：隨機偷走對手一張手牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"power_name": "耍白爛",
+			"power_cost": 1,
+			"power_text": "隨機偷走對手一張手牌。",
+			"power": [
+				{
+					"op": "steal_hand",
+					"n": 1
+				}
+			]
 		}
 	]
 }
