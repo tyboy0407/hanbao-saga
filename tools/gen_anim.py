@@ -1477,6 +1477,43 @@ def build():
       show([51], ev(lambda f: not 22 <= f < 30)),
       fx("sparkle", pts=[(15, 27, 17), (20, 27, 11), (10, 27, 5)], small=True, c="W"))
 
+    # ---- 明星夜市戰役：艋舺夜市篇 ----
+    a("bk_lots", breathe(22, ops=[3, 4, 5, 6], lag=[3, 4]),  # 解籤阿婆：搖兩下籤筒，一支籤冒出來，挑一下眉
+      move([13, 15, 17, 20], rep((0, 0), 4) + [(0, -1), (0, 0), (0, -1), (0, 0)] + rep((0, 0), 24)),
+      move([13], rep((0, 0), 8) + [(0, -1)] + rep((0, -2), 14) + [(0, -1)] + rep((0, 0), 8)),
+      move([8], rep((0, 0), 9) + rep((0, -1), 8) + rep((0, 0), 15)), fx("sparkle", pts=[(25, 2, 11)], small=True))
+    a("bk_herb", breathe(21, ops=[9, 11, 12, 13], lag=[9]), blink(), sway([2], 13, k=0.08, period=16), detach([24]),  # 青草茶阿姨：青草搖、端起茶杯、茶冒熱氣
+      move([20, 24], rep((0, 0), 20) + rep((0, -1), 8) + rep((0, 0), 4)), fx("steam", x=3, y=18, n=1, rise=5),
+      fx("glint", rect=(1, 23, 6, 29), at=10, span=5))
+    SNIP = rep(0, 8) + [-12, -12, 0, 0, -12, -12, 0, 0]
+    a("bk_barber", breathe(21, ops=[12, 13]), blink(), move([1, 2], [(0, -(f // 2)) for f in range(16)]),  # 老理髮師：旋轉燈的條紋往上捲、剪刀喀嚓兩下、油頭反光
+      wag([26, 22], (27, 15), poses=SNIP), wag([27, 24], (27, 15), poses=[-d for d in SNIP]),
+      fx("glint", rect=(8, 4, 21, 8), at=2, span=6))
+    a("bk_foot", breathe(19, ops=[5, 6, 7, 8]), blink(), move([16, 17, 18], JUG),  # 腳底按摩師傅：比讚的手一下一下往上頂、牙齒閃一下
+      fx("sparkle", pts=[(30, 12, 4), (17, 15, 18)], small=True, c="W"))
+    a("bk_stewer", breathe(19, ops=[1, 2, 3, 4]), blink(), wave([3], 5, sign=-1),  # 藥燉師傅：頭巾尾巴飄、夾起排骨、鍋裡的料浮浮沉沉冒泡
+      move([10, 11, 12, 13, 14, 16], rep((0, 0), 10) + rep((0, -1), 6)), move([21], UP8), move([22], UP8, phase=3), move([23], UP8, phase=5),
+      fx("steam", x=12, y=19, n=2, gap=18, rise=6), fx("bubble", rect=(5, 21, 19, 24), n=2, c="#7a4a2c", period=8, life=6))
+    a("bk_judge", breathe(21, ops=[1, 5, 6], lag=[5, 6]),  # 神秘評審：墨鏡的反光滑過去、舉一下叉子、在本子上寫幾筆
+      move([13], rep((0, 0), 16) + [(1, 0), (1, 0), (2, 0), (2, 0), (3, 0), (3, 0), (2, 0), (1, 0)] + rep((0, 0), 8)),
+      breathe(30, ops=[15, 16, 17], period=16, phase=6), move([21], rep((0, 0), 16) + [(-1, 0), (-1, 0), (0, 0), (0, 0)] * 4),
+      fx("sparkle", pts=[(22, 12, 18)], small=True, c="W"), fx("glint", rect=(26, 5, 30, 12), at=2, span=5))
+    a("bk_snake", breathe(19, ops=[10, 11, 12, 13, 14, 16, 20], lag=[12, 13, 14]), blink([17]), blink([27], at=(6, 7), hide=[28]),  # 老蛇王：鬍子尾巴輕輕擺、青蛇的頭左右晃著吐信、金盤扣和帽圈閃光
+      sway([20], 17, k=0.06, period=16, down=True), sway([23, 24, 26, 30], 31, k=0.05, period=16, phase=4),
+      show([30], ev(lambda f: f % 8 in (0, 1, 2, 5))), fx("glint", rect=(5, 24, 23, 30), at=20, span=6),
+      fx("glint", rect=(6, 5, 21, 6), at=12, span=5), fx("sparkle", pts=[(14, 0, 27), (5, 25, 22)], small=True))
+    a("bk_tea", breathe(26, lag=[0, 2, 3, 4, 5]), blink(), sway([2, 3, 4, 5], 10, k=0.12, period=16),  # 青草茶：杯子軟軟地呼吸、青草搖、杯身掃過一道光
+      fx("glint", rect=(7, 10, 24, 28), at=6, span=8), fx("sparkle", pts=[(8, 10, 22)], small=True, c="W"))
+    a("bk_stew", breathe(27, still=[2, 3]), blink(), move([7, 8], UP8), move([9, 10], UP8, phase=4),  # 藥燉排骨：兩塊排骨在湯裡輪流浮起來、冒泡、冒熱氣
+      fx("steam", x=16, y=5, n=2, gap=10, rise=5), fx("bubble", rect=(7, 11, 24, 14), n=3, c="#7a4a2c", period=8, life=6))
+    a("bk_viper", breathe(26), blink(), sway([3, 5, 10], 20, k=0.08, period=16), show([10], ev(lambda f: f % 8 in (0, 1, 2, 5))),  # 小青蛇：頭左右晃、吐信、尾巴尖甩一甩
+      wag([0], (6, 27), deg=12, period=16))
+    a("bk_pomp", breathe(21, wide=True, lag=[0, 1, 2, 3, 5]), hop(24, 21, h=1),  # 油頭麻糬力士：跟麻糬力士一樣彈一下，飛機頭掃過一道油光，梳子梳兩下
+      move([0, 1], rep((0, 0), 8) + [(-1, 0), (-1, -1), (-1, 0), (0, 0)] * 2),
+      fx("glint", rect=(3, 0, 24, 10), at=6, span=8), fx("sparkle", pts=[(9, 2, 15)], small=True, c="W"))
+    a("bk_arch", wag([21, 22, 23], (3, 12), deg=12, period=16), wag([25, 26, 27], (28, 12), deg=12, period=16, phase=4),  # 艋舺紅牌樓：兩盞燈籠輪流晃、金匾掃過一道光、屋簷閃光
+      fx("glint", rect=(10, 13, 21, 19), at=8, span=6), fx("sparkle", pts=[(15, 1, 22), (2, 8, 4), (29, 8, 12)], small=True))
+
 
 if __name__ == "__main__":
     main()

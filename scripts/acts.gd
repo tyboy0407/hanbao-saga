@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -30,7 +30,7 @@ const PICS := {
 	fortune = ["coin"], inferno = ["chili"], flood = ["pearl"], sage = ["douhua"], icelord = ["snowball"], wokking = ["power_lid"],
 	idol = ["apprentice"], twins = ["pearl"], monkey = ["c_mxh8f7i11n"], scoop = ["fish", "blackfish", "c_mxh7ps1bnh"], steam = ["power_lid"],
 	notroach = ["c_mxepwetuuo"], jackpot = ["big_doll"], crane = ["doll"], wanted = ["c_hero_liao"],
-	banquet = ["oyster", "egg", "stinky", "eggcake"],
+	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"],
 }
 ## 聲音、震動、閃光：[第幾秒, 種類, 參數…]。種類：snd（音效名字、音高）、shake（0～1）、flash（顏色、濃度）、stop（頓住幾毫秒）
 const CUES := {
@@ -64,6 +64,8 @@ const CUES := {
 	cutlet = [[0.2, "snd", "attack_swing", 0.6], [1.5, "snd", "minion_land", 1.0], [1.9, "snd", "card_play", 1.3], [2.1, "snd", "card_play", 1.4], [2.3, "snd", "card_play", 1.5], [2.5, "snd", "hit_small", 1.2], [2.8, "snd", "hit_small", 1.3]],
 	banquet = [[0.1, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land_big", 0.9], [0.5, "shake", 0.4, 0], [0.8, "snd", "summon", 0.9], [1.3, "snd", "summon", 1.0], [1.8, "snd", "summon", 1.1],
 		[2.3, "snd", "summon", 1.2], [2.75, "snd", "quest_done", 1.0], [2.95, "snd", "attack_swing", 1.2], [3.45, "snd", "minion_land", 1.0]],
+	snake = [[0.1, "snd", "minion_land_big", 0.8], [0.1, "shake", 0.3, 0], [0.7, "snd", "summon", 0.7], [1.2, "snd", "debuff", 1.2], [1.5, "snd", "attack_swing", 1.3], [1.9, "snd", "attack_swing", 1.4],
+		[2.3, "snd", "debuff", 1.4], [2.9, "snd", "attack_swing", 0.8], [3.35, "snd", "minion_land", 1.1], [3.45, "snd", "minion_land", 1.2]],
 	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
 }
 
@@ -1461,4 +1463,85 @@ func _a_banquet() -> void:
 		var q2 := u(2.7, 3.3)
 		if q2 > 0.0 and q2 < 1.0:
 			spark(g + Vector2(0, -120) + Vector2.from_angle(h(i, 3.0) * TAU) * (90.0 + 260.0 * eo(q2) * (0.5 + h(i, 4.0))), 18.0 * (1.0 - q2), Color(1.0, 0.9, 0.5, 1.0 - q2))
+
+
+## 老蛇王：紅牌樓從地上升起來、燈籠亮了，老蛇王從牌樓下走出來；兩條小青蛇從柱子後面游出來，繞著他轉幾圈，
+## 留下一圈一圈的綠光，最後游到場上他兩邊的位置（跟登場效果召喚的兩條小青蛇對得上）。
+func _a_snake() -> void:
+	var g := Vector2(mid.x, mid.y + 96.0)
+	var a := fade(0.0, 0.4, 3.3, 3.8)
+	var rise := eo(u(0.0, 0.55))
+	dim(0.3 * a, Color(0.02, 0.08, 0.05))
+	glow(g + Vector2(0, -70), 400.0, Color(0.3, 0.9, 0.45, 0.14 * a))
+	# 牌樓：兩根紅柱子、兩層屋頂、金色的匾
+	var base := g.y + 70.0
+	var topy := base - 330.0 * rise
+	if a > 0.02:
+		for sx in [-1.0, 1.0]:
+			var px: float = g.x + sx * 250.0
+			draw_rect(Rect2(px - 22.0, topy + 70.0, 44.0, base - topy - 70.0), Color(0.72, 0.1, 0.1, a))
+			draw_rect(Rect2(px - 22.0, topy + 70.0, 12.0, base - topy - 70.0), Color(0.9, 0.22, 0.18, a))
+			draw_rect(Rect2(px - 30.0, base - 20.0, 60.0, 20.0), Color(0.4, 0.38, 0.42, a))
+			quad(Vector2(px - 76.0, topy + 74.0), Vector2(px + 76.0, topy + 74.0), Vector2(px + 54.0, topy + 44.0), Vector2(px - 54.0, topy + 44.0), Color(0.12, 0.5, 0.32, a))
+			tri(Vector2(px + sx * 76.0, topy + 74.0), Vector2(px + sx * 54.0, topy + 56.0), Vector2(px + sx * 104.0, topy + 38.0), Color(0.12, 0.5, 0.32, a))
+			draw_rect(Rect2(px - 60.0, topy + 70.0, 120.0, 7.0), Color(1.0, 0.8, 0.3, a))
+		draw_rect(Rect2(g.x - 250.0, topy + 96.0, 500.0, 26.0), Color(0.72, 0.1, 0.1, a))
+		draw_rect(Rect2(g.x - 250.0, topy + 96.0, 500.0, 6.0), Color(1.0, 0.8, 0.3, a))
+		quad(Vector2(g.x - 180.0, topy + 44.0), Vector2(g.x + 180.0, topy + 44.0), Vector2(g.x + 140.0, topy - 6.0), Vector2(g.x - 140.0, topy - 6.0), Color(0.12, 0.5, 0.32, a))
+		for sx2 in [-1.0, 1.0]:
+			tri(Vector2(g.x + sx2 * 180.0, topy + 44.0), Vector2(g.x + sx2 * 150.0, topy + 12.0), Vector2(g.x + sx2 * 222.0, topy - 14.0), Color(0.12, 0.5, 0.32, a))
+		draw_rect(Rect2(g.x - 176.0, topy + 40.0, 352.0, 8.0), Color(1.0, 0.8, 0.3, a))
+		box(Vector2(g.x, topy + 70.0), 150.0, 40.0, Color(0.2, 0.08, 0.06, a))
+		box(Vector2(g.x, topy + 70.0), 138.0, 28.0, Color(1.0, 0.82, 0.35, a))
+		for sx3 in [-1.0, 1.0]:   # 燈籠
+			var lp := Vector2(g.x + sx3 * 150.0, topy + 150.0 + 6.0 * sin(t * 2.4 + sx3))
+			draw_line(Vector2(lp.x, topy + 122.0), lp + Vector2(0, -24.0), Color(0.25, 0.1, 0.08, a), 3.0)
+			glow(lp, 70.0, Color(1.0, 0.5, 0.2, 0.3 * a * u(0.5, 0.9)))
+			ell(lp, 24.0, 28.0, Color(0.9, 0.16, 0.14, a))
+			ell(lp, 10.0, 28.0, Color(1.0, 0.5, 0.28, 0.8 * a))
+			box(lp + Vector2(0, -27.0), 24.0, 6.0, Color(1.0, 0.82, 0.3, a))
+			box(lp + Vector2(0, 27.0), 24.0, 6.0, Color(1.0, 0.82, 0.3, a))
+	# 老蛇王：從牌樓下走出來，蛇繞到身邊時抬一下手
+	var walk := eo(u(0.35, 1.1))
+	var hail := sin(u(2.55, 3.05) * PI)
+	shd(g + Vector2(0, 62), 96.0 * walk, 0.32 * a)
+	star(Vector2(g.x, g.y - 60.0 - (1.0 - walk) * 46.0 + 5.0 * sin(t * 9.0) * (1.0 - walk) - hail * 22.0), Z * lerpf(0.62, 1.0, walk) * (1.0 + 0.07 * hail), sin(t * 2.6) * 0.03, Vector2.ONE, u(0.3, 0.6))
+	# 兩條小青蛇：從柱子後面出來，繞著老蛇王轉，再游到場上
+	for k in 2:
+		var sx4 := -1.0 if k == 0 else 1.0
+		var born := 0.7 + k * 0.15
+		var q := u(born, 2.9)
+		if q <= 0.0:
+			continue
+		var from := Vector2(g.x + sx4 * 250.0, base - 30.0)
+		var dest := Vector2(goal.x + sx4 * 114.0, goal.y)
+		var out := u(2.9 + k * 0.1, 3.4 + k * 0.1)
+		for seg in 12:   # 尾巴的綠光：沿著剛剛游過的路
+			var back := q - seg * 0.022
+			if back <= 0.0 or out > 0.0:
+				continue
+			var ang0 := sx4 * (PI * 0.5 - eo(back) * TAU * 1.6)
+			var r0 := lerpf(250.0, 150.0, eo(minf(back * 2.0, 1.0)))
+			var p0 := g + Vector2(sin(ang0) * r0, -40.0 + cos(ang0) * r0 * 0.36 + 10.0 * sin(back * 40.0))
+			if back < 0.12:
+				p0 = from.lerp(p0, back / 0.12)
+			ell(p0, 13.0 - seg * 0.8, 13.0 - seg * 0.8, Color(0.3, 0.95, 0.45, 0.4 * (1.0 - seg / 12.0) * a))
+		var ang := sx4 * (PI * 0.5 - eo(q) * TAU * 1.6)
+		var r := lerpf(250.0, 150.0, eo(minf(q * 2.0, 1.0)))
+		var p := g + Vector2(sin(ang) * r, -40.0 + cos(ang) * r * 0.36 + 10.0 * sin(q * 40.0))
+		if q < 0.12:
+			p = from.lerp(p, q / 0.12)
+		var front := cos(ang) > 0.0
+		var sz := 78.0 * eb(u(born, born + 0.25)) * (1.08 if front else 0.86)
+		if out > 0.0:
+			p = arc_at(p, dest, eo(out), 110.0)
+			sz = lerpf(sz, 84.0, out)
+		var facing := Vector2(-1.0 if sin(ang) * sx4 > 0.0 and out <= 0.0 else 1.0, 1.0)
+		pc("bk_viper", p, sz, 0.12 * sin(t * 12.0 + k), (a if out <= 0.0 else 1.0 - u(dur - 0.22, dur)) * (1.0 if front or out > 0.0 else 0.75), facing)
+		if out > 0.0 and out < 1.0:
+			rng(dest, 14.0 + 50.0 * out, Color(0.4, 1.0, 0.55, (1.0 - out) * 0.8), 5.0)
+	for i in 10:   # 抬手的時候：綠色的星光
+		var q2 := u(2.55, 3.2)
+		if q2 > 0.0 and q2 < 1.0:
+			spark(g + Vector2(0, -100) + Vector2.from_angle(h(i, 5.0) * TAU) * (80.0 + 240.0 * eo(q2) * (0.5 + h(i, 6.0))), 16.0 * (1.0 - q2), Color(0.6, 1.0, 0.6, 1.0 - q2))
 

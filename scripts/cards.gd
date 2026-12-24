@@ -130,6 +130,13 @@ static var CARDS: Dictionary = {
 		text = "【登場】上菜！召喚蚵仔小兵、滷蛋衛兵、臭豆腐小兵和雞蛋糕寶寶各一個。",
 		battlecry = [{op = "summon", id = "oyster", count = 1}, {op = "summon", id = "egg", count = 1},
 			{op = "summon", id = "stinky", count = 1}, {op = "summon", id = "eggcake", count = 1}]},
+	# 艋舺夜市篇
+	bk_viper = {name = "小青蛇", art = "🐍", cost = 1, type = "minion", atk = 1, hp = 1, kw = ["poison"]},
+	bk_tea = {name = "青草茶", art = "🍵", rar = 1, cost = 2, type = "minion", atk = 2, hp = 3, kw = ["lifesteal"], series = "war", only = "bangka"},
+	bk_stew = {name = "藥燉排骨", art = "🍲", rar = 2, cost = 4, type = "minion", atk = 3, hp = 4, series = "war", only = "bangka",
+		text = "【登場】補一補：你的其他手下 +0/+2。", battlecry = {op = "buff_others", a = 0, h = 2}},
+	bk_snake = {name = "老蛇王", art = "🐍", rar = 4, cost = 7, type = "minion", atk = 5, hp = 6, series = "war", only = "bangka",
+		text = "【登場】召喚兩條 1/1【有毒】的小青蛇。", battlecry = {op = "summon", id = "bk_viper", count = 2}},
 	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
 	fd_pinball = {name = "懷舊彈珠台", art = "🎱", cost = 3, type = "field", field = {k = "gamble", n = 2},
 		text = "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"},

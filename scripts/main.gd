@@ -243,6 +243,7 @@ var look_from := "prep"       # 從哪個畫面打開熟練度獎勵
 var tale_hero := "chicken"    # 正在看哪一篇故事：外傳是攤販的代號，主線（明星夜市戰役）是章節的代號
 var war_hero := "chicken"     # 主線沒指定攤販的關卡，玩家挑了誰
 var war_pick := {}            # 主線每位攤販挑了第幾副牌組（0 是預設牌組）
+var war_view := ""            # 戰役首頁正在看哪一章（空的＝還沒過完的那一章）
 var tale_at := 0              # 正在看第幾關（0 起算）
 var talk := {}                # 正在播的對話：{lines, i, st, hero, done 播完做什麼, tw 正在跑字的 Tween}
 var talk_lbl: Label
@@ -2417,6 +2418,36 @@ func tale_done(hid: String) -> int:
 	return int(prof.story.done.get(hid, 0))
 
 
+## 主線的章節開放了沒：第一章一開始就有，後面的要前一章全破。
+func war_open(wid: String) -> bool:
+	var wars: Array = STORY.WARS.keys()
+	var k := wars.find(wid)
+	return k == 0 or (k > 0 and tale_done(str(wars[k - 1])) >= STORY.stages(str(wars[k - 1])).size())
+
+
+## 主線現在打到哪一章：開放了、還沒全破的第一章；都全破了就是最後一章。
+func war_now() -> String:
+	var out := ""
+	for wid in STORY.WARS:
+		if not war_open(str(wid)):
+			break
+		out = str(wid)
+		if tale_done(out) < STORY.stages(out).size():
+			break
+	return out
+
+
+## 從特殊模式進來：停在現在打到的那一章。
+func _open_war() -> void:
+	war_view = ""
+	render_story()
+
+
+func _war_view(wid: String) -> void:
+	war_view = wid
+	refresh_screen.call_deferred()
+
+
 ## 攤販外傳一共過了幾關。
 func tale_total() -> int:
 	var n := 0
@@ -2590,14 +2621,21 @@ func render_story() -> void:
 	screen_begin("story", "明星夜市戰役", render_special)
 	wrap_label(start_layer, Rect2(90, 68, 1100, 44), STORY.WAR_INTRO, 15, CREAM)
 	var wars: Array = STORY.WARS.keys()
-	var wid := str(wars[0])   # 現在只有第一站；之後多了章節，這裡再加換章節的按鈕
+	if not STORY.WARS.has(war_view):
+		war_view = war_now()
+	var wid := war_view   # 下面「巡迴路線」的站名可以點，換看別的章節
 	var war: Dictionary = STORY.WARS[wid]
 	var done := tale_done(wid)
 	var n: int = war.stages.size()
-	var b := mk_button(start_layer, Rect2(50, 120, 770, 318), "", 18, open_tale.bind(wid))
-	style_button(b, Color("ffe9a8") if done >= n else PAPER)
+	var locked := not war_open(wid)
+	var prev: Dictionary = STORY.WARS[wars[maxi(0, wars.find(wid) - 1)]]
+	var b := mk_button(start_layer, Rect2(50, 120, 770, 318), "", 18,
+		(func() -> void: toast("先拿到「%s」的明星印章，才能到%s。" % [prev.stamp, war.place])) if locked else open_tale.bind(wid))
+	style_button(b, Color("ffe9a8") if done >= n else (Color("cfc8dc") if locked else PAPER))
 	panel(b, Rect2(20, 20, 150, 150), sb(Color("7a2420"), INK, 4, 22))
-	art_node(b, Rect2(31, 31, 128, 128), str(war.boss), "", 70, "plain")
+	var boss_pic := art_node(b, Rect2(31, 31, 128, 128), str(war.boss), "", 70, "plain")
+	if locked:
+		boss_pic.modulate = Color(0.08, 0.06, 0.12)
 	label(b, Rect2(190, 16, 560, 26), "第 %d 站　%s・%s" % [int(war.stop), war.city, war.place], 17, Color("8a5a2a"), true, HORIZONTAL_ALIGNMENT_LEFT)
 	label(b, Rect2(182, 42, 560, 44), "《%s》" % war.title, 30, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
 	wrap_label(b, Rect2(192, 90, 556, 84), war.intro, 15, INK, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
@@ -2613,22 +2651,34 @@ func render_story() -> void:
 			label(b, Rect2(x, 190, 84, 40), "自選", 18, ink, true)
 		label(b, Rect2(x, 232, 84, 26), "✓ 過關" if k < done else "第 %d 關" % (k + 1), 14, ink, true)
 	label(b, Rect2(20, 270, 500, 34), "每一關劇情會指定一位攤販；牌組自己挑，也可以用預設牌組。", 14, Color(INK, 0.75), false, HORIZONTAL_ALIGNMENT_LEFT)
-	label(b, Rect2(520, 268, 230, 38), "完結" if done >= n else ("開始" if done == 0 else "繼續第 %d 關" % (done + 1)), 22, Color("b3261e"), true, HORIZONTAL_ALIGNMENT_RIGHT)
+	label(b, Rect2(450, 268, 300, 38), ("先打完%s篇" % prev.place) if locked else ("完結" if done >= n else ("開始" if done == 0 else "繼續第 %d 關" % (done + 1))),
+		22, Color("b3261e"), true, HORIZONTAL_ALIGNMENT_RIGHT)
 	if done >= n:
 		stamp(b, Vector2(100, 92), str(war.stamp))
 	# 巡迴路線：走過的站亮著，後面的還沒開
 	panel(start_layer, Rect2(50, 448, 770, 100), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
 	label(start_layer, Rect2(70, 453, 400, 24), "巡迴路線：從北一路往南", 15, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(start_layer, Rect2(500, 453, 300, 24), "點站名可以換看別的章節", 13, Color("a8a0c0"), false, HORIZONTAL_ALIGNMENT_RIGHT)
 	for k in 6:
 		var cx := 112.0 + k * 129.0
 		var open: bool = k < wars.size()
 		if k > 0:
 			panel(start_layer, Rect2(cx - 129 + 16, 497, 97, 4), sb(Color(GOLD, 0.6 if open else 0.2), NO_COLOR, 0, 2))
-		panel(start_layer, Rect2(cx - 14, 485, 28, 28), sb(PICK if open else Color("5a5470"), INK, 3, 14))
+		var here: bool = open and str(wars[k]) == wid
+		var can: bool = open and war_open(str(wars[k]))
+		if here:
+			panel(start_layer, Rect2(cx - 62, 480, 124, 64), sb(Color(GOLD, 0.2), Color(GOLD, 0.9), 2, 12))
+		panel(start_layer, Rect2(cx - 14, 485, 28, 28), sb((PICK if can else Color("8a7a5a")) if open else Color("5a5470"), INK, 3, 14))
 		var stop_name: String = str(STORY.WARS[wars[k]].place) if open else ("下一站準備中" if k == wars.size() else "？")
 		label(start_layer, Rect2(cx - 62, 516, 124, 24), stop_name, 14, CREAM if open else Color("a8a0c0"), open)
 		if open and tale_done(str(wars[k])) >= STORY.stages(str(wars[k])).size():
 			label(start_layer, Rect2(cx - 14, 485, 28, 28), "✓", 16, INK, true)
+		elif open and not can:
+			label(start_layer, Rect2(cx - 14, 485, 28, 28), "鎖", 13, INK, true)
+		if open and not here:
+			var hit := mk_button(start_layer, Rect2(cx - 62, 480, 124, 64), "", 12, _war_view.bind(str(wars[k])))
+			hit.flat = true
+			hit.modulate.a = 0.0
 	# 攤販外傳
 	var side := mk_button(start_layer, Rect2(50, 558, 770, 102), "", 18, render_sides)
 	style_button(side, STORY_C)
@@ -2712,7 +2762,11 @@ func render_sides() -> void:
 
 
 func open_tale(hid: String) -> void:
+	if STORY.is_war(hid) and not war_open(hid):
+		return
 	tale_hero = hid
+	if STORY.is_war(hid):
+		war_view = hid
 	tale_at = mini(tale_done(hid), STORY.stages(hid).size() - 1)
 	if STORY.is_war(hid) and not DB.HEROES.has(war_hero):
 		war_hero = my_hero
@@ -3009,10 +3063,10 @@ func render_special() -> void:
 		cut_foot = "挑戰中：第 %d 段，生命 %d／%d" % [int(c.act) + 1, int(c.hp), int(c.max_hp)]
 	mode_tile(Rect2(455, 132, 370, 430), "夜市黑白切", "sausage",
 		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。三個頭目各給 %d／%d／%d 金幣。" % META.CUT_PRIZES, cut_foot, CUT_C, render_cut)
-	var war1 := str(STORY.WARS.keys()[0])
+	var war1 := war_now()
 	mode_tile(Rect2(850, 132, 370, 430), "明星夜市戰役", str(STORY.WARS[war1].boss),
-		"六位攤販一路往南，挑戰全台的明星夜市。第一站寧夏夜市：八關劇情，每關指定一位攤販，牌組自己挑。還有只在這裡拿得到的限定卡。",
-		"%s篇 %d／%d 關　不用入場費" % [STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, render_story)
+		"六位攤販一路往南，挑戰全台的明星夜市。一座夜市一章、每章八關，每關劇情指定一位攤販，牌組自己挑。還有只在這裡拿得到的限定卡。",
+		"第 %d 站 %s篇 %d／%d 關　不用入場費" % [int(STORY.WARS[war1].stop), STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, _open_war)
 
 
 # ---- 夜市黑白切
@@ -8193,6 +8247,10 @@ func end_turn(pi: int) -> void:
 	await field_turn_end(pi)
 	if srule("heat") > 0:
 		damage(P(pi).hero, srule("heat"))
+		render()
+		await wait(0.25)
+	if srule("tea") > 0 and P(pi).hero.hp > 0 and P(pi).hero.hp < P(pi).hero.max_hp:
+		heal(P(pi).hero, srule("tea"))
 		render()
 		await wait(0.25)
 	thaw(pi)
@@ -13590,6 +13648,7 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_war()
+				await dev_uitest_war2()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16006,6 +16065,7 @@ func dev_uitest() -> void:
 	await dev_uitest_modes()
 	await dev_uitest_story()
 	await dev_uitest_war()
+	await dev_uitest_war2()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17340,39 +17400,8 @@ func dev_uitest_war() -> void:
 	var wid := "ningxia"
 	var stages: Array = STORY.stages(wid)
 	# ---- 資料
-	var bad: Array = []
-	var font := font_bold
 	var fixed: Array = []
-	for i in stages.size():
-		var st: Dictionary = stages[i]
-		var sr: Dictionary = st.get("sr", {})
-		var ids: Array = sr.get("rage", []) + st.get("foe_board", [])
-		if sr.has("wave"):
-			ids.append(sr.wave)
-		if st.has("field"):
-			ids.append(st.field)
-		if str(st.hero) != "":
-			fixed.append(str(st.hero))
-		if not ids.all(func(id) -> bool: return DB.CARDS.has(id) and not str(id).begins_with("c_")) or not st.get("rules", []).all(func(r) -> bool: return META.RULES.has(r)):
-			bad.append(st.name)
-		if not (st.before + st.after).all(func(l) -> bool: return l[0] in ["me", "foe"] or STORY.CAST.has(l[0]) or DB.HEROES.has(l[0])):
-			bad.append(st.name)
-		if str(st.hero) == "" and (st.before + st.after).any(func(l) -> bool: return l[0] == "me"):
-			bad.append("%s：自選攤販的關卡不能用 me 說話" % st.name)
-		for hid in DB.HEROES:
-			war_hero = str(hid)
-			var me := tale_me(wid, i)
-			if art_tex(str(stage_foe(st, me).img)) == null or story_deck(wid, i).size() != DB.DECK_SIZE or story_foe_deck(st, i, me).size() != DB.DECK_SIZE or STORY.foe_hero(st, me) == me and not st.has("npc"):
-				bad.append("%s（%s）" % [st.name, hid])
-		for l in st.before + st.after + [["", st.rule[1]]]:
-			var w := 1020 if l[0] != "" else 682
-			var fs := 28 if l[0] != "" else 15
-			if font.get_multiline_string_size(l[1], HORIZONTAL_ALIGNMENT_LEFT, w, fs).y > (130 if l[0] != "" else 48):
-				bad.append(l[1])
-		var pz: Dictionary = st.prize
-		if pz.has("back") and META.look_extra("back", int(pz.back)).is_empty() or pz.has("card") and DB.only_of(str(pz.card)) != wid \
-				or pz.has("skin") and not META.SKINS.has(str(pz.skin)) or pz.has("title") and META.title(str(pz.get("title", ""))).is_empty():
-			bad.append("%s 的獎勵" % st.name)
+	var bad: Array = dev_war_bad(wid, fixed)
 	fixed.sort()
 	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
 	all_heroes.sort()
@@ -17548,10 +17577,213 @@ func dev_uitest_war() -> void:
 	show_start()
 
 
+## 檢查主線一章的資料：卡片、規則、角色、對話、牌組、獎勵。回傳有問題的地方；fixed 收集劇情指定了哪幾位攤販。
+func dev_war_bad(wid: String, fixed: Array) -> Array:
+	var stages: Array = STORY.stages(wid)
+	var bad: Array = []
+	var font := font_bold
+	for i in stages.size():
+		var st: Dictionary = stages[i]
+		var sr: Dictionary = st.get("sr", {})
+		var ids: Array = sr.get("rage", []) + st.get("foe_board", [])
+		if sr.has("wave"):
+			ids.append(sr.wave)
+		if st.has("field"):
+			ids.append(st.field)
+		if str(st.hero) != "":
+			fixed.append(str(st.hero))
+		if not ids.all(func(id) -> bool: return DB.CARDS.has(id) and not str(id).begins_with("c_")) or not st.get("rules", []).all(func(r) -> bool: return META.RULES.has(r)):
+			bad.append(st.name)
+		if not (st.before + st.after).all(func(l) -> bool: return l[0] in ["me", "foe"] or STORY.CAST.has(l[0]) or DB.HEROES.has(l[0])):
+			bad.append(st.name)
+		if str(st.hero) == "" and (st.before + st.after).any(func(l) -> bool: return l[0] == "me"):
+			bad.append("%s：自選攤販的關卡不能用 me 說話" % st.name)
+		for hid in DB.HEROES:
+			war_hero = str(hid)
+			var me := tale_me(wid, i)
+			if art_tex(str(stage_foe(st, me).img)) == null or story_deck(wid, i).size() != DB.DECK_SIZE or story_foe_deck(st, i, me).size() != DB.DECK_SIZE or STORY.foe_hero(st, me) == me and not st.has("npc"):
+				bad.append("%s（%s）" % [st.name, hid])
+		for l in st.before + st.after + [["", st.rule[1]]]:
+			var w := 1020 if l[0] != "" else 682
+			var fs := 28 if l[0] != "" else 15
+			if font.get_multiline_string_size(l[1], HORIZONTAL_ALIGNMENT_LEFT, w, fs).y > (130 if l[0] != "" else 48):
+				bad.append(l[1])
+		var pz: Dictionary = st.prize
+		if pz.has("back") and META.look_extra("back", int(pz.back)).is_empty() or pz.has("card") and DB.only_of(str(pz.card)) != wid \
+				or pz.has("skin") and not META.SKINS.has(str(pz.skin)) or pz.has("title") and META.title(str(pz.get("title", ""))).is_empty():
+			bad.append("%s 的獎勵" % st.name)
+	return bad
+
+
 func dev_war_win(wid: String, i: int) -> void:
 	await dev_story_at(wid, i)
 	G.over = "win"
 	settle_game()
+
+
+## 明星夜市戰役第二章（艋舺夜市篇）：資料、章節照順序開放、首頁換章節、回合結束回血的規則、限定獎勵。
+func dev_uitest_war2() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "bangka"
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("艋舺夜市篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("艋舺篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["bk_tea", "bk_stew", "bk_snake"]
+	dev_check("艋舺篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("艋舺篇造型、卡背、小青蛇的圖都在", art_tex(str(META.SKINS.bk_pomp.img)) != null and art_tex(str(META.WAR_BACKS[1].img)) != null and art_tex("bk_viper") != null)
+	dev_check("老蛇王有自己的登場動畫，小青蛇有毒", ACTS.key_of("bk_snake") == "snake" and DB.CARDS.bk_viper.kw.has("poison"))
+	var wars: Array = STORY.WARS.keys()
+	var order_ok := true
+	for k in wars.size():
+		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 2)
+
+	# ---- 章節要照順序開放
+	prof.story = {done = {}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	tale_hero = ""
+	dev_check("第二章要第一章全破才開放", not war_open(wid) and war_open("ningxia") and war_now() == "ningxia")
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	dev_check("從特殊模式進來：停在現在打到的那一章", screen == "story" and war_view == "ningxia")
+	await dev_click(o + Vector2(112 + 129, 512))
+	await frames(2)
+	dev_check("點路線上的艋舺夜市：換看第二章", screen == "story" and war_view == wid)
+	await shot(dir + "/uitest_war2_lock.png")
+	await dev_click(o + Vector2(600, 150))
+	await frames(2)
+	open_tale(wid)
+	dev_check("還沒開放的章節進不去", screen == "story" and tale_hero != wid)
+	await dev_click(o + Vector2(112, 512))
+	await frames(2)
+	dev_check("點回寧夏夜市：換回第一章", war_view == "ningxia")
+	prof.story.done["ningxia"] = 8
+	dev_check("第一章全破：第二章開放", war_open(wid) and war_now() == wid)
+	show_start()
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("第一章全破後進戰役：直接停在第二章", screen == "story" and war_view == wid)
+	await shot(dir + "/uitest_war2.png")
+	await dev_click(o + Vector2(600, 150))
+	dev_check("點進第二章第一關：上場的是劇情指定的豆花阿嬤", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "tofu")
+	await frames(2)
+	await shot(dir + "/uitest_war2_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	dev_check("第一關：對手是解籤阿婆，雙方一開始就有 3 枚銅板", hero_name(1) == "解籤阿婆" and rule("rich"))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	P(0).hero.hp = 20
+	P(1).hero.hp = P(1).hero.max_hp
+	await end_turn(0)
+	dev_check("退火：自己的回合結束時回復 2 點生命", srule("tea") == 2 and P(0).hero.hp == 22 and P(1).hero.hp == P(1).hero.max_hp)
+	P(0).hero.hp = P(0).hero.max_hp - 1
+	await end_turn(0)
+	dev_check("退火：回復不會超過生命上限", P(0).hero.hp == P(0).hero.max_hp)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張青草茶", tale_done(wid) == 2 and owned("bk_tea") == 2)
+	await dev_story_at(wid, 2)
+	dev_check("第三關：所有手下上場時攻擊力 +1", rule("spicy"))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到造型，直接換上：麻糬力士梳了油頭", prof.extras.has("skin:bk_pomp") and my_skins() == {mochi = "bk_pomp"} and card_img("mochi") == "bk_pomp")
+	await dev_story_at(wid, 3)
+	dev_check("第四關：痛就是有效（回合結束自己受到 1 點傷害）", srule("heat") == 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到卡背「艋舺紅牌樓」", prof.extras.has("back:%d" % (META.WAR_N + 1)) and str(META.look_extra("back", META.WAR_N + 1).name) == "艋舺紅牌樓")
+	await dev_story_at(wid, 4)
+	var stew: Dictionary = mk_minion("bk_stew", 0)
+	var pal: Dictionary = mk_minion("stinky", 0)
+	var pal_hp := int(pal.hp)
+	var stew_hp := int(stew.hp)
+	P(0).board = [pal, stew]
+	await run_effect(DB.CARDS.bk_stew.battlecry, 0, stew, null)
+	dev_check("第五關：所有手下上場時生命 +2；藥燉排骨讓其他手下 +0/+2", rule("sturdy") and int(pal.hp) == pal_hp + 2 and int(stew.hp) == stew_hp and stew_hp == int(DB.CARDS.bk_stew.hp) + 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第五關過關拿到兩張藥燉排骨", owned("bk_stew") == 2)
+	await dev_story_at(wid, 5)
+	dev_check("第六關：評審只等 %d 個回合" % int(stages[5].sr.deadline), srule("deadline") == int(stages[5].sr.deadline) and str(stages[5].rule[1]).contains("%d 個回合" % srule("deadline")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	war_hero = "tofu"
+	await dev_story_at(wid, 6)
+	dev_check("第七關：自己挑的攤販跟對手一樣就換人，雙方生命只有 20", P(0).hero_id == "tofu" and P(1).hero_id == "ice" and int(P(0).hero.max_hp) == 20)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var every := int(stages[7].sr.every)
+	var boss_ok: bool = hero_name(1) == "老蛇王" and int(P(1).hero.max_hp) == 30 + int(stages[7].hp)
+	P(1).board = []
+	G.turn = every * 2
+	await story_foe_turn()
+	dev_check("頭目是老蛇王，每 %d 個回合爬出一條小青蛇" % every, boss_ok and P(1).board.size() == 1 and str(P(1).board[0].id) == "bk_viper")
+	P(0).board = []
+	await run_effect(DB.CARDS.bk_snake.battlecry, 0, null, null)
+	dev_check("老蛇王登場：召喚兩條有毒的小青蛇", P(0).board.size() == 2 and P(0).board.all(func(m) -> bool: return str(m.id) == "bk_viper" and m.get("kw", DB.CARDS.bk_viper.kw).has("poison")))
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war2_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到老蛇王和稱號「艋舺明星攤」", tale_done(wid) == 8 and owned("bk_snake") == 1 and title_have(META.title("war_bangka")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war2_done.png")
+	dev_check("全破後首頁還是看第二章（最後一章）", war_now() == wid and war_view == wid)
+	# ---- 存檔
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第二章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {mochi = "bk_pomp"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
 
 
 func dev_story_at(hid: String, i: int) -> void:

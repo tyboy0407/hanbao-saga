@@ -512,6 +512,58 @@
 			"text": "【登場】上菜！召喚蚵仔小兵、滷蛋衛兵、臭豆腐小兵和雞蛋糕寶寶各一個。"
 		},
 		{
+			"id": "bk_viper",
+			"name": "小青蛇",
+			"type": "minion",
+			"cost": 1,
+			"atk": 1,
+			"hp": 1,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [
+				"poison"
+			],
+			"text": ""
+		},
+		{
+			"id": "bk_tea",
+			"name": "青草茶",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [
+				"lifesteal"
+			],
+			"text": ""
+		},
+		{
+			"id": "bk_stew",
+			"name": "藥燉排骨",
+			"type": "minion",
+			"cost": 4,
+			"atk": 3,
+			"hp": 4,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【登場】補一補：你的其他手下 +0/+2。"
+		},
+		{
+			"id": "bk_snake",
+			"name": "老蛇王",
+			"type": "minion",
+			"cost": 7,
+			"atk": 5,
+			"hp": 6,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】召喚兩條 1/1【有毒】的小青蛇。"
+		},
+		{
 			"id": "fd_pinball",
 			"name": "懷舊彈珠台",
 			"type": "field",
