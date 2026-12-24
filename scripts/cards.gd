@@ -119,6 +119,21 @@ static var CARDS: Dictionary = {
 	fortune = {name = "財神爺", art = "🤑", rar = 4, cost = 7, type = "minion", atk = 5, hp = 7,
 		text = "【登場】你的銅板上限變成 10，並抽 2 張牌。", battlecry = [{op = "max_coins", n = 10}, {op = "draw", n = 2}]},
 
+	# ---- 明星夜市戰役限定（series = "war"：卡包抽不到、屑屑換不到，只能打戰役拿到；only 是哪一章，見 story.gd 的 WARS） ----
+	nx_yolk = {name = "鹹蛋黃", art = "🟠", cost = 1, type = "minion", atk = 1, hp = 1},
+	nx_taro = {name = "蛋黃芋餅", art = "🟣", rar = 1, cost = 3, type = "minion", atk = 2, hp = 3, kw = ["shield"], series = "war", only = "ningxia",
+		text = "【收攤】召喚一個 1/1 的鹹蛋黃。", deathrattle = {op = "summon", id = "nx_yolk", count = 1}},
+	nx_belt = {name = "迴轉蚵仔煎", art = "🍳", rar = 2, cost = 4, type = "minion", atk = 3, hp = 4, series = "war", only = "ningxia",
+		text = "【登場】你這場每打出過 3 個手下，召喚一個蚵仔小兵（最多 3 個）。",
+		battlecry = {op = "summon", id = "oyster", count = 1, cnt = "minion", per = 3, cap = 3}},
+	nx_chef = {name = "千歲宴總舖師", art = "👨‍🍳", rar = 4, cost = 8, type = "minion", atk = 5, hp = 5, series = "war", only = "ningxia",
+		text = "【登場】上菜！召喚蚵仔小兵、滷蛋衛兵、臭豆腐小兵和雞蛋糕寶寶各一個。",
+		battlecry = [{op = "summon", id = "oyster", count = 1}, {op = "summon", id = "egg", count = 1},
+			{op = "summon", id = "stinky", count = 1}, {op = "summon", id = "eggcake", count = 1}]},
+	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
+	fd_pinball = {name = "懷舊彈珠台", art = "🎱", cost = 3, type = "field", field = {k = "gamble", n = 2},
+		text = "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"},
+
 	# ---- 中立法術 ----
 	bigger = {name = "加大份量", art = "🍚", rar = 0, cost = 2, type = "spell", text = "使一個手下 +2/+2。",
 		target = "minion", ai = {kind = "buff"}, play = {op = "buff_target", a = 2, h = 2}},
@@ -339,12 +354,13 @@ static func starter_of(hero_id: String) -> Array:
 
 
 ## 可以收藏的卡（不含衍生物）。group："neutral"＝共用，或攤販 id；series：卡包系列；留空＝全部。
+## gifts：要不要包含戰役限定卡（只有圖鑑和編牌組要看到它們；卡包、兌換、三選一、黑白切、電腦的牌組都不會出現）。
 ## 依費用、稀有度、代號排序。
-static func pool(group: String = "", series: String = "") -> Array:
+static func pool(group: String = "", series: String = "", gifts: bool = false) -> Array:
 	var out: Array = []
 	for id in CARDS:
 		var d: Dictionary = CARDS[id]
-		if not d.has("rar") or d.has("up") or d.get("token", false):
+		if not d.has("rar") or d.has("up") or d.get("token", false) or (d.has("only") and not gifts):
 			continue
 		if (group == "" or d.get("cls", "neutral") == group) and (series == "" or d.get("series", "base") == series):
 			out.append(str(id))
@@ -357,6 +373,11 @@ static func pool(group: String = "", series: String = "") -> Array:
 			return da.rar < db.rar
 		return a < b)
 	return out
+
+
+## 戰役限定卡：只能打明星夜市戰役拿到（回傳哪一章；不是限定卡就是空字串）。
+static func only_of(id: String) -> String:
+	return str(CARDS[id].get("only", "")) if CARDS.has(id) else ""
 
 
 static func rar_of(id: String) -> int:

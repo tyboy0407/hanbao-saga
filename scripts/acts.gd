@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -30,6 +30,7 @@ const PICS := {
 	fortune = ["coin"], inferno = ["chili"], flood = ["pearl"], sage = ["douhua"], icelord = ["snowball"], wokking = ["power_lid"],
 	idol = ["apprentice"], twins = ["pearl"], monkey = ["c_mxh8f7i11n"], scoop = ["fish", "blackfish", "c_mxh7ps1bnh"], steam = ["power_lid"],
 	notroach = ["c_mxepwetuuo"], jackpot = ["big_doll"], crane = ["doll"], wanted = ["c_hero_liao"],
+	banquet = ["oyster", "egg", "stinky", "eggcake"],
 }
 ## 聲音、震動、閃光：[第幾秒, 種類, 參數…]。種類：snd（音效名字、音高）、shake（0～1）、flash（顏色、濃度）、stop（頓住幾毫秒）
 const CUES := {
@@ -61,6 +62,8 @@ const CUES := {
 	liao = [[0.9, "snd", "attack_swing", 1.0], [1.4, "snd", "attack_swing", 1.1], [1.9, "snd", "attack_swing", 1.2], [1.2, "snd", "coin_gain", 1.0], [1.7, "snd", "coin_gain", 1.1], [2.4, "snd", "minion_land_big", 1.0], [2.4, "shake", 0.3, 0]],
 	rigger = [[0.3, "snd", "hit_small", 1.3], [0.6, "snd", "hit_small", 1.4], [0.9, "snd", "hit_small", 1.2], [1.2, "snd", "hit_small", 1.5], [1.5, "snd", "hit_small", 1.3], [1.8, "snd", "hit_big", 1.2], [2.3, "snd", "secret_flip", 1.0], [2.6, "snd", "secret_flip", 1.1], [2.9, "snd", "secret_flip", 1.2]],
 	cutlet = [[0.2, "snd", "attack_swing", 0.6], [1.5, "snd", "minion_land", 1.0], [1.9, "snd", "card_play", 1.3], [2.1, "snd", "card_play", 1.4], [2.3, "snd", "card_play", 1.5], [2.5, "snd", "hit_small", 1.2], [2.8, "snd", "hit_small", 1.3]],
+	banquet = [[0.1, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land_big", 0.9], [0.5, "shake", 0.4, 0], [0.8, "snd", "summon", 0.9], [1.3, "snd", "summon", 1.0], [1.8, "snd", "summon", 1.1],
+		[2.3, "snd", "summon", 1.2], [2.75, "snd", "quest_done", 1.0], [2.95, "snd", "attack_swing", 1.2], [3.45, "snd", "minion_land", 1.0]],
 	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
 }
 
@@ -1391,3 +1394,71 @@ func _a_bean() -> void:
 				ell(from.lerp(pp, j / 8.0), 4.0, 4.0, Color(1, 1, 1, 0.5))
 		cardlet(pp, 40.0, sin(t * 6.0) * 0.15, Color(0.55, 0.3, 0.6, 1.0 - u(3.4, 3.65)), "?")
 		spark(hold + Vector2(34, -44), 34.0 * fade(3.1, 3.2, 3.3, 3.6), Color(1, 1, 0.7, fade(3.1, 3.2, 3.3, 3.6)))
+
+
+## 千歲宴總舖師：紅桌巾的大圓桌從桌面升起來，總舖師落在桌子後面；轉盤一圈一圈轉，四道招牌菜一道一道端上桌，
+## 最後一起飛到場上他旁邊的位置（跟登場效果召喚的四個手下對得上）。
+func _a_banquet() -> void:
+	var g := Vector2(mid.x, mid.y + 104.0)
+	var a := fade(0.0, 0.45, 3.35, 3.8)
+	var rise := eo(u(0.0, 0.5))
+	glow(g + Vector2(0, -50), 430.0, Color(1.0, 0.5, 0.18, 0.2 * a))
+	for i in 5:   # 後面一排紅燈籠
+		var lx := mid.x + (i - 2) * 150.0
+		var ly := mid.y - 150.0 + 10.0 * sin(t * 2.0 + i)
+		draw_line(Vector2(lx, ly - 60.0), Vector2(lx, ly - 22.0), Color(0.25, 0.1, 0.08, a), 3.0)
+		ell(Vector2(lx, ly), 22.0, 26.0, Color(0.86, 0.14, 0.14, a))
+		ell(Vector2(lx, ly), 9.0, 26.0, Color(1.0, 0.45, 0.25, 0.8 * a))
+		box(Vector2(lx, ly - 24.0), 22.0, 6.0, Color(1.0, 0.82, 0.3, a))
+		box(Vector2(lx, ly + 24.0), 22.0, 6.0, Color(1.0, 0.82, 0.3, a))
+	# 總舖師：從上面落到桌子後面，每上一道菜就點一下頭
+	var drop := bn(u(0.05, 0.6))
+	var nod := 0.0
+	for k in 4:
+		nod = maxf(nod, sin(u(0.75 + k * 0.5, 1.05 + k * 0.5) * PI))
+	var cheer := sin(u(2.7, 3.2) * PI)
+	shd(g + Vector2(0, 30), 100.0 * drop, 0.3 * a)
+	star(Vector2(g.x, lerpf(-170.0, g.y - 104.0, drop) + nod * 10.0 - cheer * 34.0), Z * (1.0 + 0.05 * nod + 0.1 * cheer), sin(t * 3.0) * 0.03)
+	# 圓桌：紅桌巾、白桌面、中間的轉盤
+	var top := g + Vector2(0, 44.0 + (1.0 - rise) * 300.0)
+	if a > 0.02:
+		ell(top + Vector2(0, 40), 336.0, 98.0, Color(0.5, 0.07, 0.1, a))
+		ell(top + Vector2(0, 8), 336.0, 98.0, Color(0.86, 0.16, 0.16, a))
+		for i in 14:   # 桌巾的金色流蘇
+			var fa := PI * (i + 0.5) / 14.0
+			ell(top + Vector2(cos(fa) * 330.0, 16.0 + sin(fa) * 96.0), 7.0, 7.0, Color(1.0, 0.84, 0.3, a))
+		ell(top, 310.0, 86.0, Color(0.98, 0.95, 0.88, a))
+		ell(top + Vector2(0, -4), 208.0, 56.0, Color(0.86, 0.68, 0.36, a))
+		ell(top + Vector2(0, -9), 200.0, 52.0, Color(1.0, 0.9, 0.62, a))
+		for i in 8:   # 轉盤上的花紋，看得出來在轉
+			var sa := t * 1.6 + i * TAU / 8.0
+			ell(top + Vector2(cos(sa) * 176.0, -9.0 + sin(sa) * 45.0), 7.0, 4.0, Color(0.86, 0.68, 0.36, a))
+	# 四道菜：先在轉盤上轉，再飛到場上
+	var dishes := ["oyster", "egg", "stinky", "eggcake"]
+	for step in 2:   # 轉到後面的先畫，才不會蓋住前面的
+		for k in 4:
+			var born := 0.8 + k * 0.5
+			var pop := eb(u(born, born + 0.3))
+			var ang := t * 1.6 + k * TAU / 4.0
+			if u(born, born + 0.3) <= 0.0 or (sin(ang) < 0.0) != (step == 0):
+				continue
+			var at_table := top + Vector2(cos(ang) * 150.0, -44.0 + sin(ang) * 38.0)
+			var fly := u(2.95 + k * 0.07, 3.45 + k * 0.07)
+			var dx := (k + 1) * 114.0
+			var dest := Vector2(goal.x + dx if goal.x + dx < 1050.0 else goal.x - (k + 1) * 114.0, goal.y)
+			var p := at_table if fly <= 0.0 else arc_at(at_table, dest, eo(fly), 170.0)
+			var sz := 84.0 * pop * (1.0 + 0.12 * sin(ang))
+			var da := a if fly <= 0.0 else 1.0 - u(dur - 0.22, dur)
+			ell(p + Vector2(0, sz * 0.36), sz * 0.6, sz * 0.17, Color(1, 1, 1, 0.92 * da))
+			ell(p + Vector2(0, sz * 0.36), sz * 0.46, sz * 0.12, Color(0.86, 0.9, 0.96, 0.92 * da))
+			pc(dishes[k], p, sz, 0.0, da)
+			if on(born, born + 0.35):
+				rng(p, 20.0 + 70.0 * u(born, born + 0.35), Color(1.0, 0.92, 0.6, 1.0 - u(born, born + 0.35)), 5.0)
+	for i in 7:   # 熱氣
+		var q := fposmod(t * 0.6 + h(i, 1.0), 1.0)
+		puff(top + Vector2((h(i, 2.0) - 0.5) * 380.0, -70.0 - q * 170.0), 18.0 + 26.0 * q, 0.26 * (1.0 - q) * a * rise)
+	for i in 12:   # 上完四道菜：金光一閃
+		var q2 := u(2.7, 3.3)
+		if q2 > 0.0 and q2 < 1.0:
+			spark(g + Vector2(0, -120) + Vector2.from_angle(h(i, 3.0) * TAU) * (90.0 + 260.0 * eo(q2) * (0.5 + h(i, 4.0))), 18.0 * (1.0 - q2), Color(1.0, 0.9, 0.5, 1.0 - q2))
+

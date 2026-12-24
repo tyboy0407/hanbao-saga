@@ -1,5 +1,8 @@
 extends RefCounted
-## 攤販踢館故事：六位攤販各一篇，每篇四關。劇情、對手和特殊規則都寫在這裡，流程和畫面在 main.gd（搜尋 story_）。
+## 明星夜市戰役的劇情。兩種故事都寫在這裡，流程和畫面在 main.gd（搜尋 story_、tale_、war_）：
+##   WARS   主線：一個夜市一章（第一站寧夏夜市）。每一關劇情指定一位攤販，牌組玩家自己挑（自己排的，或模式準備的完整牌組）。
+##   TALES  攤販外傳（原本的「攤販踢館」）：六位攤販各一篇，每篇四關，用故事準備好的牌組。
+## 「哪一篇」的代號：外傳用攤販的代號（chicken…），主線用章節的代號（ningxia…），兩邊不能重複。
 ##
 ## 每一關：
 ##   foe    對手用哪位攤販的能力和牌組；npc 換成 CAST 裡的角色上場（名字、頭像、台詞都換掉）
@@ -13,7 +16,12 @@ extends RefCounted
 ##            free_power   雙方的攤販能力不用銅板
 ##            wave = 卡片, every = N  對手每 N 個回合多來一個手下
 ##            rage = [卡片…]  對手生命剩一半以下時，叫這些手下來幫忙（一局一次）
-##   before／after  開打前、打贏後的對話 [誰, 說什麼]。誰：me 主角、foe 對手，或 CAST 的代號
+##            quiet = N    第 N 回合開始，雙方都不能使用攤販能力
+##   before／after  開打前、打贏後的對話 [誰, 說什麼]。誰：me 主角、foe 對手、CAST 的代號，或攤販的代號（同行的夥伴，站在主角那一邊）
+## 主線的關卡多幾項：
+##   hero   這一關劇情指定哪位攤販上場；空字串＝玩家自己挑。foe_alt：玩家挑的攤販剛好跟 foe 一樣時，對手換成這位
+##   pow    對手牌組換幾張強卡（主線一定要寫）
+##   prize  第一次過關的獎勵 {coins, crumbs, back 卡背編號, card 限定卡（給到牌組上限的張數）, skin 卡片造型, title 稱號}
 
 const PRIZES := [   # 第一次過關的獎勵
 	{coins = 150, crumbs = 5}, {coins = 200, crumbs = 10}, {coins = 300, crumbs = 15}, {coins = 600, crumbs = 40}]
@@ -35,6 +43,85 @@ const CAST := {
 	guard = {name = "夜市管理員", img = "guard", lines = {hi = "十二點一到，通通熄火。", low = "我、我要開單了喔！", big = "這張罰單比較大張！", win = "準時收攤，很好。", lose = "算了，當我沒看到。"}},
 	bosslady = {name = "熱炒店老闆娘", img = "bosslady", lines = {hi = "來，讓我看看你進步多少。", low = "唉唷，鍋子拿不動了。", big = "上大菜囉！", win = "洗碗去！", lose = "可以出師了。"}},
 	cat = {name = "夜市野貓", img = "cat", lines = {}},
+	# 寧夏夜市篇
+	nx_sesame = {name = "麻油伯", img = "nx_sesame", lines = {hi = "麻油要慢慢煸，急不得。", low = "火…火太大了…", big = "八十年的老薑，下鍋！", win = "回去再煸三十年。", lose = "你的油，有等過人。"}},
+	nx_scan = {name = "嗶嗶店長", img = "nx_scan", lines = {hi = "嗶。歡迎光臨，請掃碼。", low = "嗶…電量剩百分之五。", big = "嗶嗶！滿額大摸彩！", win = "嗶。交易失敗，請再試一次。", lose = "嗶。付款成功，謝謝惠顧。"}},
+	nx_tarosis = {name = "芋餅姊姊", img = "nx_tarosis", lines = {hi = "現炸的要等喔，前面還有八十位。", low = "油鍋快跟不上了啦！", big = "蛋黃加倍，起鍋！", win = "下次請早點來排。", lose = "好啦，這顆請妳，不用排。"}},
+	nx_pinball = {name = "彈珠台阿公", img = "nx_pinball", lines = {hi = "一局十塊，打進洞有糖果！", low = "彈珠快被贏光了…", big = "大洞！這顆進大洞！", win = "差一點點，手要再輕一點。", lose = "厲害喔，你小時候一定常來。"}},
+	nx_inspector = {name = "環保稽查員", img = "nx_inspector", lines = {hi = "油煙、噪音、垃圾，一樣一樣來。", low = "我的表格…快寫不完了…", big = "這一項，不合格！", win = "請限期改善。", lose = "…全部合格。"}},
+	nx_oysterman = {name = "蚵仔煎師傅", img = "nx_oysterman", lines = {hi = "煎好就上輸送帶，手不能停！", low = "蛋…蛋快用完了！", big = "加蛋加蚵，雙倍！", win = "下一盤！", lose = "呼…終於可以坐下來了。"}},
+	nx_chef = {name = "圓環總舖師", img = "nx_chef", lines = {hi = "千歲宴的桌子，不是誰都能上菜。", low = "這道菜…有點意思。", big = "上大菜！", win = "火候還差十年。", lose = "好，這一桌留你們一個位子。"}},
+}
+
+## 主線：明星夜市戰役。place 夜市的名字、stop 第幾站、stamp 過關蓋的印章上寫的字。
+const WAR_INTRO := "全台「明星夜市爭霸戰」開打了！每座明星夜市都有鎮守的老攤，要讓他們點頭才拿得到明星印章。六位攤販擠上發財車，從北一路往南。"
+const WARS := {
+	ningxia = {title = "圓環邊的千歲宴", place = "寧夏夜市", city = "台北", stop = 1, stamp = "寧夏", boss = "nx_chef",
+		intro = "寧夏夜市只有短短一條路，卻擠了幾十家老攤，年紀加起來超過一千歲。想拿到這裡的明星印章，要先讓老攤們點頭，再到圓環邊的千歲宴端出一道菜。", stages = [
+		{name = "麻油香與胡椒香", hero = "chicken", foe = "tofu", npc = "nx_sesame", level = 0, hp = 0, cards = 0, coin = 0, pow = 8,
+			rule = ["人擠人", "兩排攤位擠在路中間，人潮動彈不得：每個回合開始時，雙方都多抽一張牌。"], rules = ["crowd"],
+			prize = {coins = 150, crumbs = 5},
+			before = [["me", "到了到了，寧夏夜市！…咦，車子怎麼開不進去？"], ["foe", "這條路就這麼短，兩排攤位擠在中間，連風都要排隊。"],
+				["me", "那我們的攤子擺哪裡？"], ["foe", "擺攤？我這鍋麻油雞煸了八十年。想在這裡開火，先讓我聞聞你的油。"]],
+			after = [["foe", "嗯…油是老油，胡椒下得兇，心倒是不急。"], ["me", "那印章可以蓋了嗎？"],
+				["foe", "印章不在我這裡。要蓋章，得上千歲宴端一道菜，讓整條街的老攤都點頭。"], ["boba", "一攤一攤來是吧。本宮先去排隊。"]]},
+		{name = "掃碼才能排隊", hero = "boba", foe = "goldfish", npc = "nx_scan", level = 1, hp = 0, cards = 0, coin = 0, pow = 2,
+			rule = ["滿額摸彩", "這裡每一攤都能用手機付錢，買滿三樣還能摸彩：每個回合開始時，雙方手上多一個「紅包」。"], rules = ["redpack"],
+			prize = {coins = 150, crumbs = 5, back = 300},
+			before = [["me", "一杯珍奶。本宮付現。"], ["foe", "嗶。本夜市全面行動支付，請出示條碼。"],
+				["me", "本宮的臉就是條碼。"], ["foe", "嗶嗶。無法辨識。買滿三樣可以摸彩，要不要先打一場暖身？"]],
+			after = [["foe", "嗶。付款成功。恭喜抽中紅燈籠卡背一組。"], ["me", "本宮什麼都還沒買。"],
+				["foe", "您剛剛付的是氣勢。前面有一條隊伍排到圓環去了，想被老攤記住，去那裡最快。"]]},
+		{name = "前面還有八十位", hero = "ice", foe = "chicken", npc = "nx_tarosis", level = 1, hp = 0, cards = 0, coin = 0, pow = 4,
+			rule = ["現炸的酥皮", "一開打場上就有領域「人手一鍋」：所有手下上場時獲得【鍋蓋】。"], field = "fd_lids",
+			prize = {coins = 200, crumbs = 10, card = "nx_taro"},
+			before = [["me", "哇，這條隊伍排到圓環那邊去了！大家在排什麼？"], ["foe", "蛋黃芋餅，現炸的。妳是第八十一位喔。"],
+				["me", "八十一？！那我賣冰給排隊的人，一定大賣！"], ["foe", "在我的隊伍裡做生意？可以啊，先讓我看看妳的冰配不配得上我的芋餅。"]],
+			after = [["foe", "外面酥的配裡面冰的…欸，好像不錯。"], ["me", "對吧！熱的配冰的，絕配！"],
+				["foe", "這幾顆請妳，不用排。上千歲宴的時候，幫我留一盤的位子。"], ["goldfish", "有免費的？那我去隔壁打彈珠贏糖果。"]]},
+		{name = "一局十塊", hero = "goldfish", foe = "boba", npc = "nx_pinball", level = 1, hp = 0, cards = 0, coin = 0, pow = 4,
+			rule = ["懷舊彈珠台", "一開打場上就有領域「懷舊彈珠台」：自己的回合開始時擲骰子。1～2：攤販受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"], field = "fd_pinball",
+			prize = {coins = 200, crumbs = 10},
+			before = [["foe", "來喔，古早味彈珠台，一局十塊！"], ["me", "十塊？跟我的網子同一個價錢。阿公，這台用多久了？"],
+				["foe", "五十年囉。哪根釘子歪掉，只有我知道。"], ["me", "那我跟你賭：我贏了，你告訴我千歲宴的桌子擺在哪裡。"],
+				["foe", "可以。彈珠落下去是好是壞，大家都一樣。"]],
+			after = [["foe", "手氣不錯。桌子就擺在圓環邊，總舖師親自顧。"], ["me", "總舖師？很兇嗎？"],
+				["foe", "他不兇，他只是不吃沒誠意的菜。去之前先過稽查員那一關吧，你們那台發財車還在冒煙。"], ["wok", "…那是我的鍋子。"]]},
+		{name = "油煙不落地", hero = "wok", foe = "ice", npc = "nx_inspector", level = 1, hp = 4, cards = 0, coin = 0, pow = 4,
+			rule = ["十點以後不叫賣", "晚上十點以後不能用麥克風叫賣：第 6 回合開始，雙方都不能使用攤販能力。稽查員多 4 點生命。"], sr = {quiet = 6},
+			prize = {coins = 250, crumbs = 15, skin = "nx_inspector"},
+			before = [["foe", "這位老闆，油煙有接靜電機嗎？廢油有進截油槽嗎？"], ["me", "蛤？我們那邊都是直接…咳，我是說，當然有。"],
+				["foe", "還有，十點以後不能用麥克風叫賣。現在九點五十。"], ["me", "不用麥克風我也喊得到巷尾！"],
+				["foe", "那就更不行了。來，一項一項檢查。"]],
+			after = [["foe", "油煙合格，廢油合格。音量…勉強合格。"], ["me", "原來鍋子洗乾淨一點，火反而更旺。回去我也裝一台。"],
+				["foe", "這張合格單帶著，總舖師會看。還有，我下班想吃炒飯，可以小聲幫我炒一盤嗎？"], ["me", "（小聲）加蛋不加價。"]]},
+		{name = "輸送帶不等人", hero = "tofu", foe = "wok", npc = "nx_oysterman", level = 1, hp = 0, cards = 0, coin = 0, pow = 4,
+			rule = ["迴轉輸送帶", "煎好的蚵仔煎一盤一盤送過來：對手每三個回合，就會多一個蚵仔小兵。"], sr = {wave = "oyster", every = 3},
+			prize = {coins = 250, crumbs = 15, card = "nx_belt"},
+			before = [["me", "少年仔，你這個蚵仔煎怎麼自己會走路？"], ["foe", "阿嬤，這是輸送帶！煎好放上去客人自己拿，我的手才不用停！"],
+				["me", "那你自己吃飯了沒？"], ["foe", "沒空！下一盤！…阿嬤妳不要擋在輸送帶前面啦！"],
+				["me", "阿嬤就是要擋。吃飽了才准你繼續煎。"]],
+			after = [["foe", "…好燙。好甜。我多久沒有坐下來吃東西了。"], ["me", "輸送帶會幫你送菜，不會幫你吃飯。來，再一碗。"],
+				["foe", "阿嬤，千歲宴我幫你們多煎一盤。不過總舖師說，外地來的只能上一道菜。"], ["chicken", "一道？我們有六個人耶。"]]},
+		{name = "誰的菜上桌", hero = "", foe = "wok", foe_alt = "chicken", level = 2, hp = 0, cards = 0, coin = 0, pow = 3,
+			rule = ["搶著掌廚", "六個人都想上菜，火全開了：雙方的攤販能力不用花銅板（還是每回合一次）。"], sr = {free_power = 1},
+			prize = {coins = 300, crumbs = 20},
+			before = [["wok", "只能上一道？那當然是我的大火快炒，辦桌就是要熱炒！"], ["chicken", "熱炒家家有，四十年的老油只有我有。"],
+				["boba", "宴席沒有飲料像話嗎？本宮的珍奶當然要上桌。"], ["tofu", "好了好了，不要吵。今天誰的手藝最穩，就誰上。"],
+				["ice", "那就打一場！贏的人上菜！"]],
+			after = [["tofu", "好，就決定是這一道了。"], ["goldfish", "輸的人負責洗碗，一個碗十塊。"],
+				["ice", "走吧！圓環邊的燈都亮了！"]]},
+		{name = "圓環邊的千歲宴", hero = "", foe = "wok", npc = "nx_chef", level = 2, hp = 4, cards = 0, coin = 0, pow = 1,
+			rule = ["千歲宴上菜", "總舖師多 4 點生命，每四個回合端出一個滷蛋衛兵；生命剩一半以下時，再端出一個蚵仔煎盾衛和一個蚵仔小兵。"],
+			sr = {wave = "egg", every = 4, rage = ["omelet", "oyster"]},
+			prize = {coins = 600, crumbs = 40, card = "nx_chef", title = "war_ningxia"},
+			before = [["foe", "這一桌的攤子，年紀加起來超過一千歲。外地來的，憑什麼上菜？"], ["tofu", "憑這幾個孩子一路從麻油雞打到蚵仔煎，每一攤都點過頭了。"],
+				["foe", "點頭不算數。菜端上來，我親自嚐。"], ["foe", "先說好，我的菜也會一道一道上。撐得住，這一桌才有你們的位子。"],
+				["wok", "大家準備，上菜了！"]],
+			after = [["foe", "…嗯。這道菜，有外地人的膽子，也有老攤的耐心。"], ["foe", "寧夏的印章蓋給你們。千歲宴，加一張椅子。"],
+				["ice", "耶！第一顆印章！"], ["foe", "別高興得太早。往南走，每座夜市都有自己的規矩，下一站的人可不像我這麼好說話。"],
+				["chicken", "那還等什麼？上車，一路往南！"], ["goldfish", "等一下，油錢誰出？"]]},
+	]},
 }
 
 const TALES := {
@@ -181,8 +268,29 @@ const TALES := {
 }
 
 
-static func stages(hid: String) -> Array:
-	return TALES[hid].stages if TALES.has(hid) else []
+## 這一篇的資料（外傳或主線都可以）；沒有這一篇就是空的。
+static func tale(tid: String) -> Dictionary:
+	return TALES[tid] if TALES.has(tid) else (WARS[tid] if WARS.has(tid) else {})
+
+
+static func is_war(tid: String) -> bool:
+	return WARS.has(tid)
+
+
+static func stages(tid: String) -> Array:
+	return tale(tid).get("stages", [])
+
+
+## 第一次過關的獎勵：主線寫在關卡裡，外傳照 PRIZES。
+static func prize(tid: String, i: int) -> Dictionary:
+	if is_war(tid):
+		return WARS[tid].stages[i].prize
+	return PRIZES[i]
+
+
+## 主線這一關的對手是哪位攤販（玩家挑的攤販跟對手一樣時換人）。
+static func foe_hero(st: Dictionary, me: String) -> String:
+	return str(st.foe_alt) if st.has("foe_alt") and str(st.foe) == me else str(st.foe)
 
 
 ## 這一關的對手叫什麼、長什麼樣子：{name, img, lines}

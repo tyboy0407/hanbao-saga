@@ -462,6 +462,68 @@
 			"text": "【登場】你的銅板上限變成 10，並抽 2 張牌。"
 		},
 		{
+			"id": "nx_yolk",
+			"name": "鹹蛋黃",
+			"type": "minion",
+			"cost": 1,
+			"atk": 1,
+			"hp": 1,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": ""
+		},
+		{
+			"id": "nx_taro",
+			"name": "蛋黃芋餅",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [
+				"shield"
+			],
+			"text": "【收攤】召喚一個 1/1 的鹹蛋黃。"
+		},
+		{
+			"id": "nx_belt",
+			"name": "迴轉蚵仔煎",
+			"type": "minion",
+			"cost": 4,
+			"atk": 3,
+			"hp": 4,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【登場】你這場每打出過 3 個手下，召喚一個蚵仔小兵（最多 3 個）。"
+		},
+		{
+			"id": "nx_chef",
+			"name": "千歲宴總舖師",
+			"type": "minion",
+			"cost": 8,
+			"atk": 5,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】上菜！召喚蚵仔小兵、滷蛋衛兵、臭豆腐小兵和雞蛋糕寶寶各一個。"
+		},
+		{
+			"id": "fd_pinball",
+			"name": "懷舊彈珠台",
+			"type": "field",
+			"cost": 3,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"
+		},
+		{
 			"id": "bigger",
 			"name": "加大份量",
 			"type": "spell",

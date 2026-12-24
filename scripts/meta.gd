@@ -339,8 +339,18 @@ static func season_left(day: String = "") -> int:
 	return int((Time.get_unix_time_from_datetime_string("%04d-%02d-01" % [ny, nm]) - t0) / 86400)
 
 
-# ---- 外觀的編號：0 沒有、1～3 熟練度、100＋月份 夜市季、MASTER_N 全收藏的框、1000 以上 集滿某個系列的卡背
+# ---- 外觀的編號：0 沒有、1～3 熟練度、100＋月份 夜市季、MASTER_N 全收藏的框、WAR_N 起 明星夜市戰役的卡背、1000 以上 集滿某個系列的卡背
 const MASTER_N := 200
+## 明星夜市戰役的限定卡背（編號 WAR_N＋第幾款；哪一關送寫在 story.gd 的 prize.back）。
+const WAR_N := 300
+const WAR_BACKS := [
+	{name = "寧夏紅燈籠", a = "9c1f2b", b = "ffd23f", img = "fd_crowd"},
+]
+## 卡片造型：把一張卡的圖換成另一張（名字和效果不變）。card 是哪張卡、img 換成哪張圖；拿到之後記在 prof.extras 的「skin:代號」，
+## 正在用的記在 prof.skins（卡片代號 → 造型代號）。對戰時跟著外觀一起帶進去，對手也看得到。
+const SKINS := {
+	nx_inspector = {card = "guard", name = "寧夏環保稽查員", img = "nx_inspector"},
+}
 const MASTER_FRAME := {name = "圖鑑大師框", a = "e0335e", b = "ffe9a8", gem = "5ae0ff"}
 
 static func col_n(sid: String) -> int:
@@ -359,6 +369,8 @@ static func look_extra(kind: String, n: int) -> Dictionary:
 		return SEASONS[n - 101][kind]
 	if n == MASTER_N and kind == "frame":
 		return MASTER_FRAME
+	if n >= WAR_N and n < WAR_N + WAR_BACKS.size() and kind == "back":
+		return WAR_BACKS[n - WAR_N]
 	if n >= 1000 and kind == "back":
 		for s in DB.SERIES:
 			if col_n(str(s.id)) == n:
@@ -396,7 +408,7 @@ const TITLES := [
 	{id = "heroes", name = "六攤通吃", how = "每一位攤販都贏過一場", stat = "heroes_won", goal = 6},
 	{id = "boss", name = "斯波剋星", how = "打贏「引趴斯波」的電腦", stat = "boss_wins", goal = 1, say = "不公平？我也贏過。",
 		show = {move = "dash", img = "champion", cols = ["ff5a5a", "ffd23f", "ffffff"]}},
-	{id = "tales", name = "夜市說書人", how = "六篇攤販踢館故事全部打完", stat = "tales", goal = 6, say = "話說那一夜，燈火通明…",
+	{id = "tales", name = "夜市說書人", how = "六篇攤販外傳全部打完", stat = "tales", goal = 6, say = "話說那一夜，燈火通明…",
 		show = {move = "swirl", img = "c_al_recipe", cols = ["ffe9a8", "c9a7ff", "ffffff"]}},
 	{id = "tour", name = "巡迴霸主", how = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, say = "八攤都吃遍了，換你這攤。",
 		show = {move = "dash", img = "coin", cols = ["ffd23f", "ff7ab8", "7bd0ff"]}},
@@ -414,6 +426,8 @@ const TITLES := [
 	{id = "h_ice", name = "萬年寒冰", hero = "ice", say = "氣溫驟降，請穿外套。", show = {move = "rain", img = "snowball", cols = ["c8f4ff", "7bd0ff", "ffffff"]}},
 	{id = "h_goldfish", name = "紙網仙人", hero = "goldfish", say = "一張紙網，撈遍天下。", show = {move = "dash", img = "koi", cols = ["ff9a4a", "5ad0d0", "ffffff"]}},
 	{id = "h_wok", name = "火爆總鋪師", hero = "wok", say = "開大火！上菜！", show = {move = "burst", img = "highfire", cols = ["ff5a2a", "ffb03a", "ffe14d"]}},
+	{id = "war_ningxia", name = "寧夏明星攤", how = "打完明星夜市戰役「寧夏夜市篇」", extra = true, say = "千歲宴上，有我一張椅子。",
+		show = {move = "rise", img = "nx_chef", cols = ["ff5a4a", "ffd23f", "fff2b0"]}},
 	{id = "master", name = "行走的圖鑑", how = "把每一個系列都收集齊全", extra = true, say = "你的每一張牌，我都有兩張。",
 		show = {move = "swirl", img = "c_al_menu", cols = ["ff7ab8", "5ae0ff", "ffe14d"]}},
 ]
@@ -475,8 +489,8 @@ const ACHS := [
 	{id = "login7", name = "天天報到", text = "累積簽到 7 天", stat = "logins", goal = 7, coins = 300, crumbs = 30},
 	{id = "special5", name = "嚐鮮派", text = "累積打贏 5 場今日特別場", stat = "special_wins", goal = 5, coins = 300, crumbs = 30},
 	{id = "tour3", name = "逛到第三攤", text = "夜市巡迴一次過 3 攤", stat = "tour_best", goal = 3, coins = 200, crumbs = 20},
-	{id = "tale1", name = "說完一篇", text = "打完任何一篇攤販踢館故事", stat = "tales", goal = 1, coins = 300, crumbs = 30},
-	{id = "tale6", name = "夜市說書人", text = "六篇攤販踢館故事全部打完", stat = "tales", goal = 6, coins = 1000, crumbs = 100},
+	{id = "tale1", name = "說完一篇", text = "打完任何一篇攤販外傳", stat = "tales", goal = 1, coins = 300, crumbs = 30},
+	{id = "tale6", name = "夜市說書人", text = "六篇攤販外傳全部打完", stat = "tales", goal = 6, coins = 1000, crumbs = 100},
 	{id = "spice2", name = "敢吃一點辣", text = "夜市黑白切全破「小辣」", stat = "cut_spice", goal = 2, coins = 800, crumbs = 80},
 	{id = "spice4", name = "嘴巴噴火", text = "夜市黑白切全破「大辣」", stat = "cut_spice", goal = 4, coins = 2000, crumbs = 200},
 	{id = "quest1", name = "接單成功", text = "在對戰中完成一張任務卡", stat = "quest_cards", goal = 1, coins = 200, crumbs = 20},

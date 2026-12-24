@@ -1435,6 +1435,48 @@ def build():
     a("pw_c_my06odqh10", move([5, 6, 7, 8], [(0, 0), (0, 0), (1, -1), (1, -1), (2, -1), (2, -1), (1, -1), (0, 0)]),  # 耍白爛
       show([9], ev(lambda f: f % 8 in (3, 4, 5, 6))))
 
+    # ---- 明星夜市戰役：寧夏夜市篇 ----
+    JUG = [(0, 0), (0, 0), (0, -1), (0, -2), (0, -2), (0, -1), (0, 0), (0, 0)]
+    a("nx_sesame", breathe(19, ops=[2, 3]), move([6, 7, 8], rep((0, 0), 26) + rep((0, -1), 4) + rep((0, 0), 2)),  # 麻油伯：挑眉、攪湯、冒熱氣
+      wag([20], (27, 17), deg=7, period=16), move([16], UP8), move([17], UP8, phase=4), move([0], RISE),
+      fx("steam", x=3, y=13, n=1, rise=6))
+    a("nx_scan", breathe(22, ops=[5, 6, 8], lag=[5, 6]), blink(), show([16], ev(lambda f: f % 16 < 12)),  # 嗶嗶店長：螢幕的條碼點閃一下、掃過一道光
+      fx("glint", rect=(8, 9, 23, 20), at=12, span=6), fx("sparkle", pts=[(27, 11, 13), (4, 13, 29)], small=True, c="teal2"))
+    a("nx_tarosis", breathe(24, ops=[2, 4, 5], lag=[4]), blink(hide=[8]), wave([4], 6, sign=-1),  # 芋餅姊姊：頭巾尾巴飄、舉著的芋餅晃一晃
+      move([11, 12, 13], UP16, phase=4), fx("sparkle", pts=[(24, 6, 6), (30, 8, 22)], small=True), fx("steam", x=27, y=4, n=1, rise=4))
+    a("nx_pinball", breathe(20, ops=[1, 2, 3, 4, 5], lag=[4, 5]), blink([10]), move([15], JUG), move([16], JUG, phase=3), move([17], JUG, phase=6),  # 彈珠台阿公：手心的彈珠輪流彈起來
+      fx("glint", rect=(9, 12, 22, 17), at=10, span=5))
+    a("nx_inspector", breathe(23, ops=[4, 5, 6, 8], lag=[6, 8]), blink(), move([13], rep((0, 0), 12) + rep((0, 1), 3) + rep((0, 0), 1)),  # 環保稽查員：皺眉、在寫字板上打叉
+      show([20], ev(lambda f: f % 16 >= 6)), fx("sparkle", pts=[(15, 6, 4)], small=True))
+    a("nx_oysterman", breathe(21, ops=[4, 5, 6, 7], lag=[6]), blink(), wave([6], 6, sign=-1), wag([14, 15], (27, 22), poses=rep(0, 4) + rep(-6, 4)),  # 迴轉蚵仔煎師傅：甩鏟子、流汗、蚵仔煎冒煙
+      move([13], [(0, 0), (0, 0), (0, 0), (0, 1), (0, 1), (0, 2), (0, 2), (0, 3)]), show([13], ev(lambda f: f % 8 < 7)),
+      fx("steam", x=13, y=24, n=2, gap=8, rise=5))
+    a("nx_chef", breathe(23, ops=[9, 10, 12, 16], lag=[10]), blink(),  # 千歲宴總舖師：鬍子抖兩下、舉起金湯杓、金釦子閃光
+      move([16], rep((0, 0), 20) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1)] + rep((0, 0), 6)),
+      move([0, 1, 17], rep((0, 0), 12) + rep((0, -1), 4)), fx("glint", rect=(26, 2, 30, 22), at=6, span=6),
+      fx("glint", rect=(0, 23, 30, 31), at=20, span=8), fx("sparkle", pts=[(28, 3, 14), (3, 23, 28)], small=True))
+    a("nx_taro", bob(ops=[1, 4], period=16), move([0], rep((0, 0), 12) + [(0, -1), (0, -2), (0, -1), (0, 0)]),  # 蛋黃芋餅：冒熱氣、蛋黃反光、碎屑跳一下
+      fx("steam", x=18, y=5, n=2, gap=8, rise=5), fx("glint", rect=(14, 12, 22, 20), at=8, span=5),
+      fx("sparkle", pts=[(2, 27, 4), (29, 26, 20)], small=True))
+    a("nx_yolk", breathe(18, wide=True, ops=[0]), blink(), fx("glint", rect=(7, 5, 24, 18), at=8, span=8),  # 鹹蛋黃：軟軟地彈、亮晶晶
+      fx("sparkle", pts=[(11, 8, 20)], small=True, c="W"))
+    a("nx_belt", move([1], [(0, 0), (-1, 0), (-2, 0), (-3, 0)]),  # 迴轉蚵仔煎：輸送帶一直跑、滾輪在轉、盤子顛一下
+      move([4, 6, 8, 10], [(0, 0), (0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (0, 1), (0, 1)]),
+      move([13, 14, 15, 16], rep((0, 0), 6) + rep((0, -1), 2)), move([11, 12], rep((0, 0), 6) + rep((0, -1), 2), phase=4),
+      blink(), wave([14], 20), fx("steam", x=9, y=6, n=2, gap=8, rise=5))
+
+    def drop(hy):
+        """彈珠台的彈珠：從檯面最上面左右彈著往下掉，掉進格子（被格子擋住）之後再從上面出現。hy＝彈珠原本畫在第幾列。"""
+        out = []
+        for f in range(FRAMES):
+            t = (f + hy - 5) % FRAMES
+            out.append(((0, 1, 1, 0, -1, -1)[t % 6] if t < 18 else 0, min(t, 21) + 5 - hy))
+        return out
+    a("fd_pinball", move([52], drop(8)), move([54], drop(14)), move([56], drop(20)),  # 懷舊彈珠台：彈珠一路彈下來掉進分數格，右邊發射道的彈珠彈上去
+      move([51], rep((0, 0), 16) + [(0, 1), (0, 1), (0, -2), (-1, -6), (-1, -10), (-2, -13)] + rep((-2, -13), 8) + [(0, 2), (0, 1)]),
+      show([51], ev(lambda f: not 22 <= f < 30)),
+      fx("sparkle", pts=[(15, 27, 17), (20, 27, 11), (10, 27, 5)], small=True, c="W"))
+
 
 if __name__ == "__main__":
     main()
