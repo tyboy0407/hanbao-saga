@@ -127,18 +127,6 @@ def clean(data, base):
             "text": as_text(c.get("text"), TEXT_MAX, what + "的描述"), "auto_text": bool(c.get("auto_text", True)),
             "art_desc": as_text(c.get("art_desc"), 200, what + "的卡圖描述"),
         }
-        show = c.get("show")
-        if isinstance(show, dict) and out["rar"] == len(base["rarity"]) - 1 and base.get("shows"):
-            # 頂級憨包的專屬登場秀：滿場飛的花樣、名字上面的稱號、登場台詞（都可以不填，遊戲會自己挑）
-            keep = {}
-            if show.get("theme") in base["shows"]:
-                keep["theme"] = show["theme"]
-            for key, label in (("tag", "稱號"), ("say", "登場台詞")):
-                text = as_text(show.get(key), base.get("show_%s_max" % key, 8), "%s的%s" % (what, label))
-                if text:
-                    keep[key] = text
-            if keep:
-                out["show"] = keep
         triggers = ("battlecry",) if kind == "field" else ("play",)
         if c.get("token") is True:
             out["token"] = True   # 不放進卡包，只能用效果拿到

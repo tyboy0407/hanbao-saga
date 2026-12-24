@@ -7,6 +7,7 @@ signal never   # 永遠不會發出：被放棄的對局流程會停在這個訊
 const DB = preload("res://scripts/cards.gd")
 const NET = preload("res://scripts/net.gd")
 const FX = preload("res://scripts/fx.gd")
+const ACTS = preload("res://scripts/acts.gd")
 const AUDIO = preload("res://scripts/audio.gd")
 const META = preload("res://scripts/meta.gd")
 const STORY := preload("res://scripts/story.gd")
@@ -148,8 +149,8 @@ var mull_layer: Control
 var pick_layer: Control      # 三選一
 var intro_layer: Control     # 稱號的開場演出（點一下跳過）
 var intro_seq := 0
-var show_on := ""            # 正在演哪一張頂級憨包的專屬登場秀（沒有就是空的）
-var dev_show := false        # 自動測試：照樣演完整的專屬登場秀
+var show_on := ""            # 正在演哪一張頂級憨包的專屬登場動畫（沒有就是空的）
+var dev_show := false        # 自動測試：照樣演完整的專屬登場動畫
 var pick_nodes: Array = []   # 三選一畫面上的卡（測試用）
 var pick_cache := {}         # 三選一的候選名單
 var pick_seq := 0
@@ -10130,15 +10131,14 @@ func show_play(pi: int, id: String, from: Vector2, full = null):
 	if DB.CARDS.has(id) and (DB.rar_of(id) >= 3 or int(DB.CARDS[id].cost) >= 6):
 		set_mood(pi, "proud", 2200)
 		if pi == 0 and DB.rar_of(id) >= 3 and not (DB.rar_of(id) >= 4 and (show_full() if full == null else bool(full))):
-			my_say("big")   # 頂級憨包演專屬登場秀的時候不喊：泡泡會蓋在過場上面
+			my_say("big")   # 頂級憨包演專屬登場動畫的時候不喊：泡泡會擋到
 	if quiet() or not DB.CARDS.has(id):
 		return null
 	var d: Dictionary = DB.CARDS[id]
 	snd("card_play", 0.9, 1.0, 0.06)
 	var card := fly_card(id, from, 0.6 if pi == 1 else 1.0)
 	if d.get("rar", 0) >= 4 and (show_full() if full == null else bool(full)):
-		await top_show(card, id, pi)   # 頂級憨包：五秒的專屬登場秀
-		return card
+		return await top_act(card, id, pi)   # 頂級憨包：在牌桌上演一段專屬的登場動畫
 	if d.get("rar", 0) >= 3:
 		await grand_entrance(card, id, pi)
 		return card
@@ -10157,12 +10157,12 @@ func show_play(pi: int, id: String, from: Vector2, full = null):
 	return card
 
 
-## 頂級憨包要不要演完整的專屬登場秀（設定裡可以改成簡短版；自動測試除非指定，一律走簡短版，時間才抓得準）。
+## 頂級憨包要不要演專屬的登場動畫（設定裡可以改成簡短版；自動測試除非指定，一律走簡短版，時間才抓得準）。
 func show_full() -> bool:
 	return bool(prof.opt.get("show", true)) and (not sim or dev_show)
 
 
-## 等 t 秒（照畫面的時間算，不乘對戰速度）。登場秀被點掉（token 換了）就馬上回來，回傳 false。
+## 等 t 秒（照畫面的時間算，不乘對戰速度）。登場動畫被點掉（token 換了）就馬上回來，回傳 false。
 func show_hold(t: float, token: int, gid: int) -> bool:
 	while t > 0.0 and token == intro_seq and gid == game_id:
 		await get_tree().process_frame
@@ -10175,21 +10175,13 @@ func show_hold(t: float, token: int, gid: int) -> bool:
 	return token == intro_seq
 
 
-## 頂級憨包的專屬登場秀，大約 5 秒（快速模式 3.75 秒）：
-##   0.0  畫面暗下來，卡面旋轉著飛到正中間，「頂級憨包　降臨！」
-##   0.9  切進過場：斜的色帶、主題花樣滿場飛（fx.gd 的 Parade）、放大的卡圖從自己那一邊滑進來
-##   1.3  稱號 → 名字重重蓋下去 → 台詞一個字一個字出來，中間兩波光環
-##   3.9  收尾：白光一閃，大圖衝向正中間變回卡面，震一下
-## 每張卡的主題、稱號和台詞看 DB.show_of()（cards.gd 的 SHOWS；卡片資料的 show）。演完卡面停在正中間，跟 grand_entrance() 一樣。
+## 頂級憨包的專屬登場動畫，前後加起來大約 5 秒（快速模式 3.75 秒），直接在牌桌上演：
+##   卡面先亮在左邊（跟平常對手出牌一樣，讓人看清楚是哪一張），牌桌暗一點；
+##   接著那張卡自己的一段動畫畫在牌桌上（scripts/acts.gd，一張卡一段），主角最後縮到它要去的位置。
+## 手下：演完回傳 null，由 land() 讓它重重落地；其他類型回傳停在左邊的卡面，後面照原本的流程走。
 ## 單機可以點一下跳過；連線對戰不能跳（兩邊要一起演完，後面的演出才不會疊在一起）。
-func top_show(card: Control, id: String, pi: int) -> void:
+func top_act(card: Control, id: String, pi: int):
 	var d: Dictionary = DB.CARDS[id]
-	var sh := DB.show_of(id)
-	var rar: int = d.get("rar", 4)
-	var rc := Color(DB.RARITY[rar].color)
-	var cols: Array = sh.cols.map(func(c: String) -> Color: return Color(c))
-	var main: Color = cols[0]
-	var mid := Vector2(W / 2, H / 2 - 6)
 	var k := clampf(speed, 0.4, 1.0) * (0.75 if prof.opt.fast else 1.0)
 	var can_skip := net_mode == ""
 	intro_seq += 1
@@ -10197,192 +10189,107 @@ func top_show(card: Control, id: String, pi: int) -> void:
 	var gid := game_id
 	show_on = id
 	clear(intro_layer)
-	intro_layer.visible = true   # 先開著接點擊；第一段這一層還是空的，看得到底下飛進來的卡
+	intro_layer.visible = true   # 這一層是空的，只用來接「點一下跳過」
 	intro_layer.mouse_filter = Control.MOUSE_FILTER_STOP if can_skip else Control.MOUSE_FILTER_IGNORE
 	if can_skip:
-		label(intro_layer, Rect2(0, H - 44, W, 26), "點一下跳過", 14, Color(CREAM, 0.6)).z_index = 5
+		label(intro_layer, Rect2(SHOW_RECT.position.x, SHOW_RECT.end.y + 10, SHOW_RECT.size.x, 24), "點一下跳過", 15, Color(CREAM, 0.75))
 	var veil := ColorRect.new()
 	veil.color = Color(0.03, 0.02, 0.08, 0.0)
 	veil.size = Vector2(W, H)
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fx.add_child(veil)
 	fx.move_child(veil, 0)
-	var rays := FX.Rays.new()
-	rays.position = mid
-	rays.color = Color(rc, 0.5)
-	rays.count = 18
-	rays.length = 600.0
-	rays.scale = Vector2(0.1, 0.1)
-	rays.modulate.a = 0.0
-	fx.add_child(rays)
-	fx.move_child(rays, 1)
-	var extra: Array = [veil, rays]   # 放在特效層、演完要收掉的東西
-	var tws: Array = []                # 卡面身上的動畫：被跳過的時候要停掉
-	# ---- 第一段：卡面飛到正中間
+	veil.create_tween().tween_property(veil, "color:a", 0.5, 0.25 * k)
 	snd("top_enter")
-	var tw := veil.create_tween().set_parallel(true)
-	tw.tween_property(veil, "color:a", 0.8, 0.25 * k)
-	tw.tween_property(rays, "scale", Vector2.ONE, 0.45 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(rays, "modulate:a", 1.0, 0.3 * k)
-	card.rotation = -0.5
+	var tag := label(card, Rect2(0, -52, CARD_SIZE.x * 2, 42), "%s打出" % who(pi), 28, PICK, true)
+	tag.add_theme_stylebox_override("normal", sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 3, 14))
+	var at := SHOW_RECT.get_center()
 	var ct := card.create_tween().set_parallel(true)
-	ct.tween_property(card, "rotation", 0.0, 0.4 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	ct.tween_property(card, "position", mid - CARD_SIZE, 0.4 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	ct.tween_property(card, "scale", Vector2(1.9, 1.9) / 2.0, 0.4 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tws.append(ct)
-	var alive := await show_hold(0.4 * k, token, gid)
+	ct.tween_property(card, "position", at - CARD_SIZE, 0.3 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	ct.tween_property(card, "scale", Vector2(1.5, 1.5) / 2.0, 0.3 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var act := act_node(id, pi)
+	act.rate = 1.0 / k
+	act.z_index = 26   # 蓋過場上的東西和喊話泡泡，壓在左邊那張卡面下面
+	act.cue.connect(_on_act_cue)
+	fx.add_child(act)
+	var alive := await show_hold(0.35 * k, token, gid)
 	if alive:
-		flash(rc, 0.4, 0.35)
-		ring(mid, rc, 60.0, 540.0, 0.6, 14.0)
-		feedback(FB_L, mid, rc, 1.0, true, 260.0)
-		var title := label(fx, Rect2(0, mid.y - 252, W, 64), RAR_TITLE[rar].replace("憨包", {field = "領域", quest = "任務"}.get(d.type, "憨包")), 46, rc, true)
-		title.add_theme_constant_override("outline_size", 14)
-		title.add_theme_color_override("font_outline_color", Color("1a1020"))
-		title.pivot_offset = Vector2(W / 2, 32)
-		title.scale = Vector2(1.7, 1.7)
-		title.z_index = 31
-		title.create_tween().tween_property(title, "scale", Vector2.ONE, 0.25 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		extra.append(title)
-		alive = await show_hold(0.5 * k, token, gid)
-	# ---- 第二段：過場
-	if alive:
-		var left := pi == 0
-		var cx := 290.0 if left else W - 290.0   # 大圖在打出的人那一邊
-		var tx := 520.0 if left else 60.0        # 字在另一邊，寬 700
-		var bg := ColorRect.new()
-		bg.color = Color(0.04, 0.02, 0.09, 0.0)
-		bg.size = Vector2(W, H)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		intro_layer.add_child(bg)
-		intro_layer.move_child(bg, 0)
-		var band := panel(intro_layer, Rect2(-60, 186, W + 120, 348), sb(Color(main.lerp(Color("1a0f2e"), 0.7), 0.96), main, 6, 0))
-		band.pivot_offset = Vector2(W / 2 + 60, 174)
-		band.rotation = -0.045 if left else 0.045
-		band.scale.y = 0.0
-		var rays2 := FX.Rays.new()
-		rays2.color = Color(main, 0.42)
-		rays2.position = Vector2(cx, 360)
-		rays2.length = 620.0
-		rays2.count = 16
-		intro_layer.add_child(rays2)
-		var par := FX.Parade.new()
-		par.move = str(sh.move)
-		par.tex = art_tex(str(sh.img))
-		par.cols = cols
-		par.center = Vector2(cx, 360)
-		par.dir = 1.0 if left else -1.0
-		par.life = 3.0 * k
-		par.loop = true
-		par.size = Vector2(W, H)
-		intro_layer.add_child(par)
-		var port := plain(intro_layer, Rect2(cx - 170, 190, 340, 340))
-		port.pivot_offset = Vector2(170, 170)
-		var moving := "plain" if prof.opt.anim else ""
-		var shade := art_node(port, Rect2(12, 14, 340, 340), DB.base_of(id), str(d.art), 150, moving)
-		shade.modulate = Color(0.05, 0.02, 0.1, 0.55)   # 往右下偏一點的影子，大圖才不會貼在色帶上
-		art_node(port, Rect2(0, 0, 340, 340), DB.base_of(id), str(d.art), 150, moving)
-		var by := label(intro_layer, Rect2(tx, 204, 700, 30), "%s打出" % who(pi), 19, Color(CREAM, 0.85), true)
-		var tag_w := 56.0 + str(sh.tag).length() * 28.0
-		var tag := label(intro_layer, Rect2(tx + 350 - tag_w / 2, 238, tag_w, 40), str(sh.tag), 24, INK, true)
-		tag.add_theme_stylebox_override("normal", sb(main.lerp(Color.WHITE, 0.25), INK, 3, 20))
-		var nlen := str(d.name).length()
-		var big := label(intro_layer, Rect2(tx - 40, 280, 780, 124), str(d.name), 96 if nlen <= 5 else (80 if nlen <= 7 else (64 if nlen <= 9 else 54)), main.lerp(Color.WHITE, 0.4), true)
-		big.add_theme_constant_override("outline_size", 22)
-		big.add_theme_color_override("font_outline_color", Color("2a0f1e"))
-		big.pivot_offset = Vector2(390, 62)
-		var line := label(intro_layer, Rect2(tx + 50, 420, 600, 56), "「%s」" % str(sh.say), 25, INK, true)
-		line.add_theme_stylebox_override("normal", sb(PAPER, INK, 3, 24))
-		line.pivot_offset = Vector2(300, 28)
-		for n in [by, tag, big, line]:
-			n.modulate.a = 0.0
-		port.position.x += -520.0 if left else 520.0
-		snd("legend_enter", 0.8)
-		var t2 := intro_layer.create_tween().set_parallel(true)
-		t2.tween_property(bg, "color:a", 0.86, 0.15 * k)
-		t2.tween_property(band, "scale:y", 1.0, 0.2 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		t2.tween_property(port, "position:x", cx - 170, 0.38 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		t2.tween_property(card, "modulate:a", 0.0, 0.15 * k)
-		t2.tween_property(by, "modulate:a", 1.0, 0.2 * k).set_delay(0.3 * k)
-		t2.tween_property(tag, "modulate:a", 1.0, 0.15 * k).set_delay(0.4 * k)
-		t2.tween_property(big, "modulate:a", 1.0, 0.1 * k).set_delay(0.54 * k)
-		t2.tween_property(big, "scale", Vector2.ONE, 0.26 * k).from(Vector2(2.4, 2.4)).set_delay(0.54 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		var bob := port.create_tween().set_loops()   # 大圖一直輕輕浮動
-		bob.tween_property(port, "position:y", 178.0, 0.7 * k).set_trans(Tween.TRANS_SINE).set_delay(0.4 * k)
-		bob.tween_property(port, "position:y", 196.0, 0.7 * k).set_trans(Tween.TRANS_SINE)
-		alive = await show_hold(0.72 * k, token, gid)
-		if alive:   # 名字蓋下去的那一下
-			snd("minion_land_big", 0.9)
-			feedback(FB_M, Vector2(tx + 350, 342), main, 0.8, false, 300.0, intro_layer)
-			alive = await show_hold(0.42 * k, token, gid)
-		if alive:   # 台詞
-			line.modulate.a = 1.0
-			line.visible_ratio = 0.0
-			var t3 := line.create_tween().set_parallel(true)
-			t3.tween_property(line, "scale", Vector2.ONE, 0.2 * k).from(Vector2(0.6, 0.6)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			t3.tween_property(line, "visible_ratio", 1.0, 0.5 * k)
-			snd("card_flip", 0.8, 1.2)
-			alive = await show_hold(0.7 * k, token, gid)
-		if alive:
-			ring(Vector2(cx, 360), main, 90.0, 430.0, 0.6, 10.0, intro_layer)
-			alive = await show_hold(0.6 * k, token, gid)
-		if alive:
-			ring(Vector2(cx, 360), cols[1], 90.0, 470.0, 0.6, 10.0, intro_layer)
-			rays2.spin = -0.9
-			alive = await show_hold(0.56 * k, token, gid)
-		# ---- 第三段：收尾，大圖衝向正中間變回卡面
-		if alive:
-			flash(Color.WHITE, 0.5, 0.4, intro_layer)
-			snd("top_enter", 0.7, 1.15)
-			bob.kill()
-			var t4 := intro_layer.create_tween().set_parallel(true)
-			t4.tween_property(port, "position", mid - Vector2(170, 170), 0.26 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			t4.tween_property(port, "scale", Vector2(1.5, 1.5), 0.26 * k)
-			t4.tween_property(port, "modulate:a", 0.0, 0.1 * k).set_delay(0.18 * k)
-			t4.tween_property(band, "scale:y", 0.0, 0.24 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			t4.tween_property(bg, "color:a", 0.0, 0.28 * k)
-			for n in [by, tag, big, line, rays2]:
-				t4.tween_property(n, "modulate:a", 0.0, 0.14 * k)
-			alive = await show_hold(0.3 * k, token, gid)
-	# ---- 回到卡面（被跳過也走這裡：卡面直接擺到正中間）
-	for t in tws:
-		if t != null and (t as Tween).is_valid():
-			(t as Tween).kill()
+		act.playing = true
+		alive = await show_hold(float(act.dur) * k, token, gid)
+	# ---- 收掉（被跳過也走這裡）
+	if ct.is_valid():
+		ct.kill()
 	if token == intro_seq:
 		clear(intro_layer)
 		intro_layer.visible = false
 	intro_layer.mouse_filter = Control.MOUSE_FILTER_STOP
-	if not is_instance_valid(card):
-		for n in extra:
-			if is_instance_valid(n):
-				n.queue_free()
-		show_on = ""
-		return
-	card.rotation = 0.0
-	card.modulate.a = 1.0
-	card.position = mid - CARD_SIZE
-	card.scale = Vector2(1.9, 1.9) / 2.0
-	if extra.size() > 2 and is_instance_valid(extra[2]):
-		extra[2].queue_free()   # 「頂級憨包　降臨！」那行字
-	var sub := label(fx, Rect2(0, mid.y + 176, W, 44), "%s打出【%s】" % [who(pi), d.name], 27, CREAM, true)
-	sub.add_theme_constant_override("outline_size", 10)
-	sub.add_theme_color_override("font_outline_color", Color("1a1020"))
-	sub.z_index = 31
-	if alive:
-		card.create_tween().tween_property(card, "scale", Vector2(1.9, 1.9) / 2.0, 0.22 * k).from(Vector2(2.4, 2.4) / 2.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		ring(mid, rc, 60.0, 640.0, 0.6, 14.0)
-		ring(mid, Color.WHITE, 40.0, 420.0, 0.45, 8.0)
-		for c in cols:
-			burst(mid, c, feel_bits(FB_M, 1.0), 420.0, 0.8, 6.0, 220.0)
-		feedback(FB_L, mid, rc, 1.0, true, 260.0)
-		rays.spin = -0.9
-		await show_hold(0.8 * k, token, gid)
-	else:
-		await show_hold(0.3, token, gid)
-	if is_instance_valid(sub):
-		sub.queue_free()
+	if is_instance_valid(act):
+		act.queue_free()
 	fade_free(veil)
-	fade_free(rays)
 	show_on = ""
+	if not is_instance_valid(card):
+		return null
+	if is_instance_valid(tag):
+		tag.queue_free()
+	if d.type == "minion":
+		fade_free(card)   # 主角已經縮到場上的位置了：卡面淡掉，接下來由 land() 讓它落地
+		return null
+	card.position = at - CARD_SIZE
+	card.scale = Vector2(1.5, 1.5) / 2.0
+	return card
+
+
+## 幫一張卡準備它的登場動畫：把牌桌上各個位置（誰的英雄、哪一排、手下站哪裡、最後要落在哪）告訴它。
+func act_node(id: String, pi: int) -> Control:
+	var d: Dictionary = DB.CARDS[id]
+	var act = ACTS.new()
+	act.key = ACTS.key_of(DB.base_of(id))
+	act.dur = ACTS.dur_of(DB.base_of(id))
+	act.tex = anim_tex(id) if prof.opt.anim else null
+	if act.tex == null:
+		act.tex = art_tex(id) if art_tex(id) != null else art_tex("placeholder")
+	for pname in ACTS.PICS.get(act.key, []):
+		act.pic[pname] = art_tex(str(pname))
+	act.font = font_bold
+	act.rc = Color(DB.RARITY[DB.rar_of(id)].color)
+	act.up = -1.0 if pi == 0 else 1.0
+	act.own_y = 378.0 if pi == 0 else 218.0
+	act.foe_y = 218.0 if pi == 0 else 378.0
+	act.own_hero = Vector2(W / 2, HERO_Y[pi] + HERO_SIZE / 2)
+	act.foe_hero = Vector2(W / 2, HERO_Y[1 - pi] + HERO_SIZE / 2)
+	act.own_hand = Vector2(W / 2, 660.0) if pi == 0 else Vector2(W / 2, 10.0)
+	act.foe_hand = Vector2(W / 2, 10.0) if pi == 0 else Vector2(W / 2, 660.0)
+	act.coin_at = Vector2(1130, 676) if pi == 0 else Vector2(1130, 42)
+	act.quest_at = (hero_boxes[pi] as Control).position + QUEST_AT.get_center()
+	act.secret_at = secret_spot(pi, secrets_of(pi).size())
+	for m in P(1 - pi).board:
+		act.foes.append(char_pos(m.uid))
+	for m in P(pi).board:
+		act.mine.append(char_pos(m.uid))
+	var n: int = P(pi).board.size()
+	if d.type == "minion":   # 新手下排在最右邊；整排會重新置中，所以照「多一個之後」的排法算
+		act.kind = "minion"
+		act.goal = Vector2(BOARD_RECT.position.x + (BOARD_RECT.size.x - ((n + 1) * MINION_SIZE.x + n * 10.0)) / 2 + n * (MINION_SIZE.x + 10.0) + MINION_SIZE.x / 2, act.own_y)
+	elif d.type == "hero":
+		act.kind = "hero"
+		act.goal = act.own_hero
+	else:
+		act.kind = "other"
+		act.goal = act.mid
+	act.num = {hand = P(pi).hand.size(), flips = did_n(pi, "flip")}
+	return act
+
+
+func _on_act_cue(kind: String, a, b) -> void:
+	match kind:
+		"snd":
+			snd(str(a), 1.0, float(b))
+		"shake":
+			add_trauma(float(a))
+		"flash":
+			flash(Color(str(a)), float(b))
+		"stop":
+			hit_stop(int(a))
 
 
 ## 傳說、頂級卡的登場秀：畫面暗下來、放射的光芒、放大的卡面和標題。演完卡面停在正中間。
@@ -13258,6 +13165,11 @@ func dev_mode() -> void:
 			await dev_shots_tut(a.get_slice("=", 1))
 			get_tree().quit()
 			return
+		if a.begins_with("--shotsacts="):   # 頂級憨包的登場動畫，每一段各截六格
+			sim = true
+			await frames(3)
+			await dev_shots_acts(a.get_slice("=", 1))
+			return
 		if a.begins_with("--shotscards="):   # 只截自訂卡在遊戲裡的樣子
 			sim = true
 			await frames(3)
@@ -13316,7 +13228,7 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_count()
-			elif OS.get_cmdline_user_args().has("--only=show"):   # 只跑頂級憨包的專屬登場秀
+			elif OS.get_cmdline_user_args().has("--only=show"):   # 只跑頂級憨包的專屬登場動畫
 				sim = true
 				await frames(3)
 				await dev_uitest_show()
@@ -13913,7 +13825,6 @@ func dev_dumpdb(path: String) -> void:
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
 		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS, picks = DB.PICKS, secrets = DB.SECRETS, quests = DB.QUESTS,
 		counts = DB.COUNTS, per_args = DB.PER_ARGS, cnt_range = DB.CNT_RANGE, no_cnt_ops = DB.NO_CNT_OPS,
-		shows = DB.SHOWS, show_tag_max = DB.SHOW_TAG_MAX, show_say_max = DB.SHOW_SAY_MAX,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -18022,8 +17933,8 @@ func dev_uitest_count() -> void:
 	DB.load_custom()
 
 
-## 頂級憨包的專屬登場秀：每一張都有主題、稱號和台詞，演出大約 5 秒、點一下可以跳過、設定可以改成簡短版。
-## 截圖存成 uitest_show_1.png ～ uitest_show_5.png（飛進來、過場、台詞、收尾、對手那一邊）。
+## 頂級憨包的專屬登場動畫：每一張都有自己的一段、演出大約 5 秒、點一下可以跳過、設定可以改成簡短版。
+## 截圖存成 uitest_show_1.png ～ uitest_show_4.png（開始、演到一半、快演完、對手那一邊）。
 func dev_uitest_show() -> void:
 	DB.load_custom()
 	var keep_speed := speed
@@ -18031,72 +17942,61 @@ func dev_uitest_show() -> void:
 	var keep_show: bool = prof.opt.get("show", true)
 	var dir := OS.get_user_data_dir()
 	var tops: Array = DB.CARDS.keys().filter(func(id) -> bool: return DB.rar_of(id) >= 4 and not DB.CARDS[id].has("up"))
-	var moves := ["rain", "rise", "swirl", "burst", "dash", "orbit"]
-	dev_check("花樣主題都用得到的動法和三個顏色，指定的小圖都在", DB.SHOWS.values().all(func(t: Dictionary) -> bool:
-		return moves.has(str(t.move)) and t.cols.size() == 3 and (str(t.img) == "" or art_tex(str(t.img)) != null)))
-	var bad: Array = tops.filter(func(id) -> bool:
-		var sh := DB.show_of(id)
-		return not DB.SHOWS.has(str(sh.theme)) or str(sh.tag) == "" or str(sh.tag).length() > DB.SHOW_TAG_MAX or str(sh.say) == "" or str(sh.say).length() > DB.SHOW_SAY_MAX)
-	dev_check("%d 張頂級憨包都排得出登場秀（主題、稱號、台詞長度都對）%s" % [tops.size(), "" if bad.is_empty() else "：" + str(bad)], tops.size() >= 7 and bad.is_empty())
-	var plain_ones: Array = tops.filter(func(id) -> bool: return not DB.CARDS[id].get("show", {}).has("say"))
-	dev_check("每一張頂級憨包都有自己的台詞%s" % ("" if plain_ones.is_empty() else "：還沒寫的 " + str(plain_ones.map(func(id) -> String: return str(DB.CARDS[id].name)))), plain_ones.is_empty())
-	var says := {}
+	var plain_ones: Array = tops.filter(func(id) -> bool: return ACTS.key_of(id) == "generic")
+	dev_check("%d 張頂級憨包都有自己的登場動畫%s" % [tops.size(), "" if plain_ones.is_empty() else "：還沒做的 " + str(plain_ones.map(func(id) -> String: return str(DB.CARDS[id].name)))], tops.size() >= 7 and plain_ones.is_empty())
+	var probe = ACTS.new()
+	var keys := {}
 	for id in tops:
-		says[str(DB.show_of(id).say)] = true
-	dev_check("台詞沒有兩張卡撞在一起", says.size() == tops.size())
-	DB.add_custom({cards = [
-		{id = "c_sx_auto", name = "測試頂級", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 4.0, cls = "ice", text = ""},
-		{id = "c_sx_own", name = "測試自訂", type = "spell", cost = 1.0, rar = 4.0, text = "抽 1 張牌。", play = [{op = "draw", n = 1.0}],
-			show = {theme = "toy", tag = "一二三四五六七八九十", say = "我有自己的台詞", junk = 1}},
-		{id = "c_sx_bad", name = "測試亂填", type = "spell", cost = 1.0, rar = 4.0, text = "抽 1 張牌。", play = [{op = "draw", n = 1.0}], show = {theme = "nope"}},
-	]})
-	var auto := DB.show_of("c_sx_auto")
-	var own := DB.show_of("c_sx_own")
-	dev_check("沒填的自訂卡：照攤販挑主題（剉冰是暴風雪）、稱號用稀有度、台詞照類型", str(auto.theme) == "ice" and str(auto.tag) == "頂級憨包" and str(auto.say) == DB.SHOW_SAY.minion and str(auto.img) == "snowball")
-	dev_check("有填的自訂卡：用自己的主題和台詞，稱號太長會截掉，不認得的欄位不留", str(own.theme) == "toy" and str(own.say) == "我有自己的台詞" and str(own.tag).length() == DB.SHOW_TAG_MAX
-		and not DB.CARDS.c_sx_own.show.has("junk"))
-	dev_check("主題亂填：當作沒填（共用卡是星光，飛的是自己的卡圖）", not DB.CARDS.c_sx_bad.has("show") and str(DB.show_of("c_sx_bad").theme) == "star" and str(DB.show_of("c_sx_bad").img) == "c_sx_bad")
+		keys[ACTS.key_of(id)] = true
+	dev_check("沒有兩張卡共用同一段動畫，每一段都寫了、聲音也排了", keys.size() == tops.size()
+		and keys.keys().all(func(k) -> bool: return probe.has_method("_a_" + str(k)) and ACTS.CUES.has(k)))
+	var missing: Array = []
+	for k in ACTS.PICS:
+		for pname in ACTS.PICS[k]:
+			if art_tex(str(pname)) == null:
+				missing.append(pname)
+	dev_check("動畫用到的小圖都在%s" % ("" if missing.is_empty() else "：缺 " + str(missing)), missing.is_empty())
+	probe.free()
+	DB.add_custom({cards = [{id = "c_sx_new", name = "測試頂級", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 4.0, text = ""}]})
+	dev_check("還沒做專屬動畫的新卡：演通用版", ACTS.key_of("c_sx_new") == "generic" and ACTS.dur_of("c_sx_new") < 4.0)
 	# ---- 設定和自動測試
 	prof.opt["show"] = true
 	dev_show = false
 	dev_check("自動測試預設走簡短版（時間才抓得準）", not show_full())
 	dev_show = true
-	dev_check("設定是完整：演專屬登場秀", show_full())
+	dev_check("設定是完整：演專屬登場動畫", show_full())
 	prof.opt["show"] = false
 	dev_check("設定改成簡短：不演", not show_full())
 	prof.opt["show"] = true
-	show_options()
-	await frames(3)
-	await shot(dir + "/uitest_show_opt.png")
-	close_options()
-	await frames(3)   # 關設定會排一次重畫選單：等它畫完再開局，選單才不會又蓋回來
 	# ---- 實際演一次：財神爺，一般速度大約 5 秒
 	prof.opt.fast = false
 	speed = 1.0
 	var me := dev_alley_game()
 	start_layer.visible = false
-	me.hand = [{uid = next_uid(), id = "fortune"}]
+	P(1).board = [mk_minion("sausage", 1), mk_minion("lil", 1), mk_minion("sausage", 1)]
+	me.board = [mk_minion("lil", 0)]
+	me.hand = [{uid = next_uid(), id = "fortune"}, {uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}]
 	render()
 	await frames(3)
 	busy = false
 	var t0 := Time.get_ticks_msec()
 	play_card(0, me.hand[0].uid, null)
-	await pause(0.6)
-	dev_check("打出財神爺：登場秀開始，卡面先飛到正中間", show_on == "fortune" and intro_layer.visible)
+	await pause(0.5)
+	var act = fx.get_children().filter(func(n) -> bool: return n.get_script() == ACTS)
+	dev_check("打出財神爺：牌桌上開始演它的登場動畫，卡面亮在左邊", show_on == "fortune" and act.size() == 1 and act[0].key == "fortune" and act[0].kind == "minion")
+	dev_check("主角最後要落的位置就是新手下站的那一格", act.size() == 1 and absf(act[0].goal.x - (96.0 + (1000.0 - 218.0) / 2 + 114.0 + 52.0)) < 1.0 and is_equal_approx(act[0].goal.y, 378.0))
 	await shot(dir + "/uitest_show_1.png")
-	await pause(1.2)
-	dev_check("過場：色帶、大圖、名字都在這一層", intro_layer.get_child_count() >= 8)
+	await pause(1.6)
 	await shot(dir + "/uitest_show_2.png")
-	await pause(1.3)
+	await pause(1.9)
 	await shot(dir + "/uitest_show_3.png")
-	await pause(1.1)
-	await shot(dir + "/uitest_show_4.png")
 	while show_on != "" and Time.get_ticks_msec() - t0 < 9000:
 		await get_tree().process_frame
 	var took := (Time.get_ticks_msec() - t0) / 1000.0
-	dev_check("演完大約 5 秒（實際 %.1f 秒），過場那一層收乾淨了" % took, took > 4.5 and took < 5.8 and not intro_layer.visible and intro_layer.get_child_count() == 0)
+	dev_check("演完大約 5 秒（實際 %.1f 秒，含中間三次截圖），動畫和接點擊的那一層都收乾淨了" % took, took > 4.2 and took < 5.8 and not intro_layer.visible
+		and fx.get_children().filter(func(n) -> bool: return n.get_script() == ACTS and not n.is_queued_for_deletion()).is_empty())
 	await pause(1.6)
-	dev_check("演完照常上場，【登場】也發動了", me.board.size() == 1 and me.board[0].id == "fortune" and int(me.max_coins) == 10)
+	dev_check("演完照常上場，【登場】也發動了", me.board.size() == 2 and me.board[1].id == "fortune" and int(me.max_coins) == 10)
 	# ---- 快速模式短一點
 	prof.opt.fast = true
 	me.hand = [{uid = next_uid(), id = "koi"}]
@@ -18109,7 +18009,7 @@ func dev_uitest_show() -> void:
 	while show_on != "" and Time.get_ticks_msec() - t0 < 9000:
 		await get_tree().process_frame
 	took = (Time.get_ticks_msec() - t0) / 1000.0
-	dev_check("快速模式：大約 3.75 秒（實際 %.1f 秒）" % took, took > 3.3 and took < 4.4)
+	dev_check("快速模式：大約四分之三的時間（實際 %.1f 秒）" % took, took > 2.9 and took < 4.0)
 	prof.opt.fast = false
 	await pause(1.4)
 	# ---- 點一下跳過
@@ -18127,24 +18027,37 @@ func dev_uitest_show() -> void:
 	_intro_skip(click)
 	while show_on != "" and Time.get_ticks_msec() - t0 < 3000:
 		await get_tree().process_frame
-	dev_check("點一下：過場馬上收掉，半秒內回到對戰", Time.get_ticks_msec() - t0 < 600 and not intro_layer.visible)
+	dev_check("點一下：動畫馬上收掉", Time.get_ticks_msec() - t0 < 300 and not intro_layer.visible)
 	await pause(2.0)
 	dev_check("跳過之後照常上場", me.board.any(func(m: Dictionary) -> bool: return m.id == "inferno"))
-	# ---- 對手那一邊：大圖在右邊
+	# ---- 法術：演完卡面還在，後面的流程照舊
+	me.hand = [{uid = next_uid(), id = "flood"}]
+	me.board = []
+	render()
+	await frames(2)
+	busy = false
+	play_card(0, me.hand[0].uid, null)
+	await pause(0.6)
+	dev_check("頂級法術也演（千珠齊發），演完不會留在場上", show_on == "flood")
+	while show_on != "" and Time.get_ticks_msec() - t0 < 20000:
+		await get_tree().process_frame
+	await pause(2.5)
+	dev_check("法術演完效果照常發動：珍珠放滿了", me.board.size() == MAX_BOARD)
+	# ---- 對手那一邊：上下顛倒過來演
 	busy = true
 	var theirs := func() -> void:
 		fade_free(await show_play(1, "icelord", Vector2(W / 2, 90)))
 	theirs.call()
-	await pause(2.3)
-	dev_check("對手打出八寶冰大帝：也演登場秀", show_on == "icelord")
-	await shot(dir + "/uitest_show_5.png")
-	while show_on != "" and Time.get_ticks_msec() - t0 < 12000:
+	await pause(2.6)
+	act = fx.get_children().filter(func(n) -> bool: return n.get_script() == ACTS)
+	dev_check("對手打出八寶冰大帝：演在對手那一排，凍的是我這一排", show_on == "icelord" and act.size() == 1 and is_equal_approx(act[0].own_y, 218.0) and is_equal_approx(act[0].foe_y, 378.0) and act[0].up > 0.0)
+	await shot(dir + "/uitest_show_4.png")
+	while show_on != "" and Time.get_ticks_msec() - t0 < 30000:
 		await get_tree().process_frame
 	await pause(0.4)
-	# ---- 連線：照房主說的版本演，不能跳過
+	# ---- 連線：照房主說的版本演
 	var short := func() -> void:
 		await guest_play(1, "sage", false)
-	t0 = Time.get_ticks_msec()
 	short.call()
 	await pause(0.5)
 	dev_check("連線：房主說演簡短版，訪客就不演完整的", show_on == "")
@@ -18156,6 +18069,49 @@ func dev_uitest_show() -> void:
 	speed = keep_speed
 	G = {}
 	DB.load_custom()
+
+
+## 把每一張頂級憨包的登場動畫各截六格（第 10%、27%…93% 的地方），檢查畫面用：--shotsacts=資料夾，加 --acts=fortune,koi 只截指定的幾段，
+## 加 --actside=1 改成對手打出的樣子。動畫是「時間的函式」，所以不用真的等它演，直接跳到那一秒畫出來就好。
+func dev_shots_acts(dir: String) -> void:
+	sim = true
+	DB.load_custom()
+	speed = 1.0
+	var only: Array = []
+	var side := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--acts="):
+			only = Array(a.trim_prefix("--acts=").split(","))
+		if a.begins_with("--actside="):
+			side = clampi(int(a.trim_prefix("--actside=")), 0, 1)
+	var me := dev_alley_game()
+	start_layer.visible = false
+	P(1).board = [mk_minion("sausage", 1), mk_minion("lil", 1), mk_minion("sausage", 1)]
+	me.board = [mk_minion("lil", 0), mk_minion("sausage", 0)]
+	me.hand = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "sausage"}, {uid = next_uid(), id = "lil"}]
+	me.did = {flip = 6}
+	render()
+	await frames(4)
+	var veil := ColorRect.new()
+	veil.color = Color(0.03, 0.02, 0.08, 0.5)
+	veil.size = Vector2(W, H)
+	fx.add_child(veil)
+	var ids: Array = DB.CARDS.keys().filter(func(id) -> bool: return DB.rar_of(id) >= 4 and not DB.CARDS[id].has("up"))
+	ids.append("lil")   # 順便截通用版
+	for id in ids:
+		var k: String = ACTS.key_of(id)
+		if not only.is_empty() and not only.has(k):
+			continue
+		var act = act_node(id, side)
+		act.z_index = 26
+		fx.add_child(act)
+		for i in 6:
+			act.t = float(act.dur) * [0.1, 0.27, 0.44, 0.61, 0.78, 0.93][i]
+			act.queue_redraw()
+			await shot("%s/act_%s_%d.png" % [dir, k, i])
+		act.queue_free()
+	print("ACTS OK")
+	get_tree().quit()
 
 
 ## 角色卡（廖添丁、夜市怪盜）、拿指定的卡、直接蓋暗招、暗招翻開的手下、新的翻開時機。

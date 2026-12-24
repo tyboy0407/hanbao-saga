@@ -178,8 +178,6 @@ class Parade extends Control:
 	var cols: Array = [Color("ffd23f")]
 	var center := Vector2(640, 360)   # swirl 和 burst 的中心（頭像那邊）
 	var dir := 1.0                    # dash 往哪邊衝：1 往右、-1 往左
-	var life := 2.3                   # 演多久（秒），最後 0.35 秒淡出
-	var loop := false                 # 演比較久的時候：飛出畫面的從另一頭再進來，才不會後半段空空的
 	var t := 0.0
 
 	func _init() -> void:
@@ -198,7 +196,7 @@ class Parade extends Control:
 		draw_set_transform(Vector2.ZERO)
 
 	func _draw() -> void:
-		var fade := clampf(t / 0.2, 0.0, 1.0) * clampf((life - t) / 0.35, 0.0, 1.0)
+		var fade := clampf(t / 0.2, 0.0, 1.0) * clampf((2.3 - t) / 0.35, 0.0, 1.0)
 		var dots := 70
 		var pics := 16 if tex != null else 0
 		for i in dots + pics:
@@ -214,8 +212,6 @@ class Parade extends Control:
 			match move:
 				"rise":
 					p = Vector2(h1 * size.x + sin(t * 3.0 + i) * 16.0, size.y * (1.15 + h2 * 0.5) - t * size.y * (0.55 + h3 * 0.5))
-					if loop:
-						p.y = fposmod(p.y + size.y * 0.15, size.y * 1.3) - size.y * 0.15
 					s *= 1.0 + 0.3 * sin(t * 9.0 + i)
 					rot *= 0.25
 				"burst":
@@ -223,27 +219,15 @@ class Parade extends Control:
 					var age := t - wave * 0.32
 					if age < 0.0:
 						continue
-					if loop:
-						age = fmod(age, 1.6)
 					var mid := Vector2(size.x * (0.12 + 0.19 * ((wave * 2) % 5)), size.y * (0.2 + 0.14 * ((wave * 3) % 4)))
 					var r := (1.0 - pow(1.0 - minf(age / 0.8, 1.0), 3.0)) * (110.0 + h2 * 130.0)
 					p = mid + Vector2.from_angle(h1 * TAU) * r + Vector2(0, age * age * 60.0)
 					a *= clampf(1.3 - age, 0.0, 1.0)
 				"swirl":
 					var r2 := 60.0 + t * (150.0 + h2 * 330.0)
-					if loop:
-						r2 = 60.0 + fmod(r2 - 60.0, 760.0)
 					p = center + Vector2.from_angle(h1 * TAU + t * (2.6 - h3)) * Vector2(r2 * 1.25, r2 * 0.75)
-				"orbit":   # 繞著中心轉的幾圈（頂級憨包的登場秀）
-					var lane := i % 4
-					var r3 := 170.0 + lane * 95.0 + sin(t * 2.0 + i) * 14.0
-					var w := (1.5 - lane * 0.22) * (1.0 if lane % 2 == 0 else -1.0)
-					p = center + Vector2.from_angle(h1 * TAU + t * w) * Vector2(r3 * 1.3, r3 * 0.62)
-					rot = t * (h2 - 0.5) * 3.0
 				"dash":
 					var go := t * size.x * (0.75 + h3 * 0.7) - h1 * size.x * 1.1
-					if loop:
-						go = fposmod(go + size.x * 0.1, size.x * 1.2) - size.x * 0.1
 					p = Vector2(go if dir > 0.0 else size.x - go, size.y * (0.08 + 0.84 * h2) + sin(t * 10.0 + i) * 10.0)
 					rot = sin(t * 10.0 + i) * 0.2
 					if not big:   # 小方塊拖成長條，看起來更快
@@ -251,8 +235,6 @@ class Parade extends Control:
 						continue
 				_:
 					p = Vector2(h1 * size.x + sin(t * 2.0 + i) * 20.0, -size.y * (0.1 + h2 * 0.7) + t * size.y * (0.6 + h3 * 0.5))
-					if loop:
-						p.y = fposmod(p.y + size.y * 0.15, size.y * 1.3) - size.y * 0.15
 			if big:
 				_pic(p, 56.0 + h3 * 40.0, rot, a)
 			else:

@@ -1,0 +1,1393 @@
+extends Control
+## 頂級憨包的專屬登場動畫：直接畫在牌桌上，一張卡一段（參考卡牌遊戲傳說卡出場的做法：角色本尊在場上演一段跟它效果有關的動作，
+## 最後落到自己的位置；不切畫面、不寫名字和台詞）。
+##
+## 每一段都是「時間 t 的函式」：_draw() 依照現在演到第幾秒，把那一格整個畫出來（_a_<代號>()）。這樣可以隨時跳到任何一秒截圖檢查，
+## 也不怕被跳過之後留下沒收掉的節點。聲音、震動這種不能每格重複的事寫在 CUES（第幾秒、做什麼），由 main.gd 接 cue 訊號去做。
+##
+## 新增一張卡的動畫：在 KEYS 填「卡片代號 → 動畫代號」，寫一個 _a_<動畫代號>()，要用到的小圖填在 PICS，聲音填在 CUES。
+## 沒有填的頂級卡（之後在工作室做的）會演 _a_generic()。
+
+signal cue(kind: String, a, b)
+
+const Z := 192.0     # 主角大圖的基本大小（32 像素的卡圖放大 6 倍）
+const HOME := 0.32   # 最後這幾秒主角縮回自己的位置
+const FULL := Rect2(0, 0, 1280, 720)
+
+## 卡片代號 → 動畫代號
+const KEYS := {
+	fortune = "fortune", inferno = "inferno", flood = "flood", sage = "sage", icelord = "icelord", koi = "koi", wokking = "wokking",
+	c_mxepwetuuo = "roach", c_mxg2dwsbdp = "idol", c_mxg2ipzhmn = "thirty", c_mxg2n7qfb1 = "twins", c_mxh8cf04yy = "monkey",
+	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
+	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
+	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean",
+}
+## 每一段演幾秒（沒寫的是 4 秒）
+const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
+## 用到的小圖（art/<名字>.png）
+const PICS := {
+	fortune = ["coin"], inferno = ["chili"], flood = ["pearl"], sage = ["douhua"], icelord = ["snowball"], wokking = ["power_lid"],
+	idol = ["apprentice"], twins = ["pearl"], monkey = ["c_mxh8f7i11n"], scoop = ["fish", "blackfish", "c_mxh7ps1bnh"], steam = ["power_lid"],
+	notroach = ["c_mxepwetuuo"], jackpot = ["big_doll"], crane = ["doll"], wanted = ["c_hero_liao"],
+}
+## 聲音、震動、閃光：[第幾秒, 種類, 參數…]。種類：snd（音效名字、音高）、shake（0～1）、flash（顏色、濃度）、stop（頓住幾毫秒）
+const CUES := {
+	generic = [[0.9, "snd", "minion_land_big", 1.0], [0.9, "shake", 0.6, 0]],
+	fortune = [[0.3, "snd", "coins_many", 1.0], [1.3, "snd", "buff", 1.0], [1.7, "snd", "coin_gain", 1.0], [2.2, "snd", "coin_gain", 1.1], [2.7, "snd", "coins_many", 1.1]],
+	inferno = [[0.1, "snd", "debuff", 0.7], [0.8, "snd", "hit_big", 0.8], [0.8, "shake", 0.8, 0], [0.8, "flash", "ff7a2a", 0.3], [1.9, "snd", "spell_cast", 0.8], [2.6, "snd", "hit_big", 1.0], [3.2, "shake", 0.5, 0]],
+	flood = [[0.1, "snd", "spell_cast", 1.0], [0.6, "snd", "summon", 0.8], [1.4, "snd", "summon", 1.0], [2.2, "snd", "summon", 1.2], [3.1, "snd", "buff", 1.0]],
+	sage = [[0.2, "snd", "shield_up", 0.7], [2.6, "snd", "heal", 1.0], [3.2, "snd", "heal", 1.2]],
+	icelord = [[0.1, "snd", "freeze", 0.8], [1.2, "snd", "freeze", 1.0], [1.5, "snd", "freeze", 1.2], [2.8, "snd", "shatter", 1.0], [2.8, "shake", 0.6, 0], [2.8, "flash", "bfe8ff", 0.25]],
+	koi = [[0.2, "snd", "summon", 0.8], [1.0, "snd", "attack_swing", 0.8], [1.7, "snd", "buff", 1.2], [2.4, "snd", "summon", 1.0], [2.4, "shake", 0.3, 0], [2.8, "snd", "buff", 1.0], [3.2, "snd", "buff", 1.2]],
+	wokking = [[0.5, "snd", "attack_swing", 0.8], [0.5, "snd", "hit_small", 1.0], [1.4, "snd", "attack_swing", 0.9], [1.4, "snd", "hit_small", 1.1], [2.3, "snd", "attack_swing", 1.0], [2.3, "snd", "hit_big", 1.0], [2.3, "shake", 0.4, 0], [3.4, "snd", "shield_up", 1.0]],
+	roach = [[0.1, "snd", "debuff", 0.6], [1.7, "snd", "summon", 0.7], [2.2, "shake", 0.4, 0], [3.0, "snd", "steal", 1.0]],
+	idol = [[0.2, "snd", "buff", 1.3], [1.2, "snd", "card_flip", 1.4], [1.6, "snd", "card_flip", 1.5], [2.0, "snd", "quest_done", 1.2], [2.4, "snd", "card_flip", 1.4], [2.8, "snd", "summon", 1.2]],
+	thirty = [[0.6, "snd", "minion_land_big", 0.9], [0.6, "shake", 0.6, 0], [1.0, "snd", "hit_hero", 1.0], [1.0, "shake", 0.4, 0], [1.6, "snd", "attack_swing", 1.0], [2.0, "snd", "hit_big", 1.0], [2.8, "snd", "heal", 1.0]],
+	twins = [[0.3, "snd", "bounce", 0.9], [0.7, "snd", "bounce", 1.1], [1.1, "snd", "minion_land_big", 1.1], [1.1, "shake", 0.4, 0], [1.5, "snd", "attack_swing", 1.3], [1.9, "snd", "attack_swing", 1.4], [2.3, "snd", "attack_swing", 1.3], [2.7, "snd", "attack_swing", 1.4], [3.05, "snd", "hit_small", 1.0]],
+	monkey = [[0.3, "snd", "attack_swing", 0.7], [1.2, "snd", "summon", 1.2], [1.6, "snd", "summon", 1.3], [2.1, "snd", "minion_land_big", 1.0], [2.1, "shake", 0.5, 0], [2.5, "snd", "hit_small", 0.8], [2.8, "snd", "hit_small", 0.8], [3.1, "snd", "hit_small", 0.8]],
+	scoop = [[0.1, "snd", "spell_cast", 0.8], [1.0, "snd", "summon", 0.8], [2.2, "snd", "summon", 1.0], [2.2, "shake", 0.3, 0]],
+	steam = [[0.4, "snd", "spell_cast", 1.1], [0.8, "snd", "spell_cast", 1.2], [1.2, "snd", "spell_cast", 1.3], [2.9, "snd", "shield_up", 1.0], [3.1, "snd", "buff", 1.0]],
+	luckycat = [[0.5, "snd", "coin_gain", 0.9], [1.2, "snd", "coin_gain", 1.0], [1.9, "snd", "coins_many", 1.0], [2.4, "snd", "quest_done", 1.0], [2.4, "shake", 0.5, 0]],
+	notroach = [[0.3, "snd", "card_hover", 0.7], [0.9, "snd", "card_hover", 0.7], [1.5, "snd", "card_hover", 0.7], [2.0, "snd", "ui_error", 1.0], [2.0, "stop", 90, 0], [2.7, "snd", "emote", 1.0]],
+	jackpot = [[0.3, "snd", "quest_done", 1.0], [0.5, "shake", 0.3, 0], [1.3, "snd", "minion_land", 1.0], [1.7, "snd", "minion_land", 1.1], [2.1, "snd", "minion_land", 1.2], [2.5, "snd", "minion_land_big", 1.0], [2.9, "snd", "coins_many", 1.0]],
+	crane = [[0.8, "snd", "minion_land_big", 1.0], [0.8, "shake", 0.4, 0], [1.0, "snd", "dice_roll", 0.6], [1.8, "snd", "card_pick", 0.8], [2.6, "snd", "ui_error", 0.8], [2.95, "snd", "minion_land", 0.8]],
+	wheel = [[0.2, "snd", "dice_roll", 0.8], [0.9, "snd", "dice_roll", 0.9], [1.6, "snd", "dice_roll", 1.0], [2.4, "snd", "dice_roll", 1.1], [3.2, "snd", "dice_stop", 1.0], [3.2, "flash", "ffffff", 0.25], [3.2, "shake", 0.3, 0]],
+	leopard = [[0.2, "snd", "dice_roll", 1.0], [0.8, "snd", "dice_roll", 1.1], [1.4, "snd", "dice_stop", 1.0], [1.4, "shake", 0.4, 0], [1.8, "snd", "attack_swing", 0.7], [1.9, "snd", "hit_big", 1.0], [1.9, "shake", 0.7, 0], [1.9, "stop", 70, 0], [2.8, "snd", "minion_land_big", 1.0]],
+	gamble = [[0.1, "snd", "card_flip", 0.7], [0.9, "snd", "coins_many", 0.9], [1.6, "snd", "minion_land_big", 1.0], [1.6, "shake", 0.4, 0], [1.9, "snd", "dice_roll", 1.0], [2.8, "snd", "dice_stop", 1.0]],
+	wanted = [[0.2, "snd", "card_flip", 0.8], [1.0, "snd", "attack_swing", 1.2], [1.5, "snd", "attack_swing", 1.3], [2.0, "snd", "attack_swing", 1.4], [2.9, "snd", "minion_land", 1.3], [2.9, "shake", 0.2, 0]],
+	goldnet = [[0.2, "snd", "attack_swing", 0.7], [1.2, "snd", "buff", 1.2], [2.8, "snd", "steal", 0.9], [3.3, "snd", "coins_many", 1.0]],
+	phantom = [[0.1, "snd", "debuff", 0.7], [1.0, "snd", "minion_land", 1.4], [1.2, "snd", "attack_swing", 0.6], [2.0, "snd", "secret_flip", 1.0], [2.6, "snd", "card_play", 1.0], [2.9, "snd", "card_play", 1.1]],
+	liao = [[0.9, "snd", "attack_swing", 1.0], [1.4, "snd", "attack_swing", 1.1], [1.9, "snd", "attack_swing", 1.2], [1.2, "snd", "coin_gain", 1.0], [1.7, "snd", "coin_gain", 1.1], [2.4, "snd", "minion_land_big", 1.0], [2.4, "shake", 0.3, 0]],
+	rigger = [[0.3, "snd", "hit_small", 1.3], [0.6, "snd", "hit_small", 1.4], [0.9, "snd", "hit_small", 1.2], [1.2, "snd", "hit_small", 1.5], [1.5, "snd", "hit_small", 1.3], [1.8, "snd", "hit_big", 1.2], [2.3, "snd", "secret_flip", 1.0], [2.6, "snd", "secret_flip", 1.1], [2.9, "snd", "secret_flip", 1.2]],
+	cutlet = [[0.2, "snd", "attack_swing", 0.6], [1.5, "snd", "minion_land", 1.0], [1.9, "snd", "card_play", 1.3], [2.1, "snd", "card_play", 1.4], [2.3, "snd", "card_play", 1.5], [2.5, "snd", "hit_small", 1.2], [2.8, "snd", "hit_small", 1.3]],
+	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
+}
+
+var key := "generic"
+var t := 0.0
+var dur := 4.0
+var rate := 1.0          # 時間走多快（快速模式比 1 大）
+var playing := false
+var kind := "minion"     # minion：最後縮到場上的位置；hero：縮到自己的頭像；other：淡掉
+var tex: Texture2D       # 主角的卡圖
+var pic := {}            # 小圖：名字 → Texture2D
+var font: Font
+var rc := Color("ff3b5c")
+var mid := Vector2(596, 298)       # 牌桌正中間
+var goal := Vector2(596, 378)      # 主角最後要去的地方
+var own_y := 378.0                 # 自己那一排手下的 y
+var foe_y := 218.0                 # 對手那一排
+var own_hero := Vector2(640, 516)
+var foe_hero := Vector2(640, 76)
+var own_hand := Vector2(640, 660)
+var foe_hand := Vector2(640, 10)
+var coin_at := Vector2(1130, 676)  # 自己的銅板欄
+var quest_at := Vector2(825, 518)  # 自己的任務牌
+var secret_at := Vector2(546, 516) # 自己的暗招小圓牌
+var foes: Array = []               # 對手手下的位置
+var mine: Array = []               # 自己手下的位置
+var up := -1.0                     # 從自己這邊往對手那邊是往上（-1）還是往下（1）
+var num := {}                      # 動畫會用到的數字：hand 手牌張數、flips 翻開過幾個暗招
+var cue_i := 0
+
+
+static func key_of(id: String) -> String:
+	return str(KEYS.get(id, "generic"))
+
+
+static func dur_of(id: String) -> float:
+	return float(DUR.get(key_of(id), 4.0))
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	size = FULL.size
+
+
+func _process(dt: float) -> void:
+	if not playing:
+		return
+	t += dt * rate
+	var list: Array = CUES.get(key, [])
+	while cue_i < list.size() and float(list[cue_i][0]) <= t:
+		cue.emit(str(list[cue_i][1]), list[cue_i][2], list[cue_i][3])
+		cue_i += 1
+	queue_redraw()
+
+
+func _draw() -> void:
+	if t <= 0.0 and not playing:
+		return
+	call("_a_" + key)
+
+
+# ============================================================ 畫圖的小工具
+
+## 現在在 a 秒到 b 秒之間的進度（0～1）
+func u(a: float, b: float) -> float:
+	return clampf((t - a) / maxf(b - a, 0.001), 0.0, 1.0)
+
+
+func on(a: float, b: float) -> bool:
+	return t >= a and t < b
+
+
+static func eo(x: float) -> float:   # 先快後慢
+	return 1.0 - pow(1.0 - x, 3.0)
+
+
+static func ei(x: float) -> float:   # 先慢後快
+	return x * x * x
+
+
+static func eb(x: float) -> float:   # 衝過頭再彈回來
+	var c := 1.70158
+	return 1.0 + (c + 1.0) * pow(x - 1.0, 3.0) + c * pow(x - 1.0, 2.0)
+
+
+static func bn(x: float) -> float:   # 落地彈兩下
+	if x < 0.36:
+		return 7.5625 * x * x
+	if x < 0.73:
+		x -= 0.545
+		return 7.5625 * x * x + 0.75
+	if x < 0.91:
+		x -= 0.82
+		return 7.5625 * x * x + 0.9375
+	x -= 0.955
+	return 7.5625 * x * x + 0.984
+
+
+static func h(i: int, s: float) -> float:   # 固定的亂數（0～1）
+	return fposmod(sin(i * 12.9898 + s * 78.233) * 43758.5453, 1.0)
+
+
+func fade(a: float, b: float, c: float, d: float) -> float:   # a～b 淡入、c～d 淡出
+	return u(a, b) * (1.0 - u(c, d))
+
+
+func spr(p: Vector2, s: float, rot: float = 0.0, a: float = 1.0, tx: Texture2D = null, sq: Vector2 = Vector2.ONE, col: Color = Color.WHITE) -> void:
+	var x: Texture2D = tx if tx != null else tex
+	if x == null or a <= 0.0 or s <= 0.5:
+		return
+	draw_set_transform(p, rot, sq)
+	draw_texture_rect(x, Rect2(-s / 2, -s / 2, s, s), false, Color(col.r, col.g, col.b, col.a * a))
+	draw_set_transform(Vector2.ZERO)
+
+
+func pc(pname: String, p: Vector2, s: float, rot: float = 0.0, a: float = 1.0, sq: Vector2 = Vector2.ONE, col: Color = Color.WHITE) -> void:
+	if pic.get(pname) != null:
+		spr(p, s, rot, a, pic[pname], sq, col)
+
+
+## 主角：最後 HOME 秒自己縮回該去的地方（手下回場上、角色卡回頭像、其他的淡掉）
+func star(p: Vector2, s: float = Z, rot: float = 0.0, sq: Vector2 = Vector2.ONE, a: float = 1.0, col: Color = Color.WHITE) -> void:
+	var e := ei(u(dur - HOME, dur))
+	if kind == "other":
+		spr(p, s * (1.0 + 0.25 * e), rot, a * (1.0 - e), null, sq, col)
+	else:
+		spr(p.lerp(goal, e), lerpf(s, 92.0, e), rot * (1.0 - e), a, null, sq.lerp(Vector2.ONE, e), col)
+
+
+func ell(p: Vector2, rx: float, ry: float, col: Color, rot: float = 0.0) -> void:
+	if rx <= 0.2 or ry <= 0.2 or col.a <= 0.0:
+		return
+	draw_set_transform(p, rot, Vector2(1.0, ry / rx))
+	draw_circle(Vector2.ZERO, rx, col)
+	draw_set_transform(Vector2.ZERO)
+
+
+func shd(p: Vector2, w: float, a: float = 0.35) -> void:
+	ell(p, w, w * 0.26, Color(0, 0, 0, a))
+
+
+func glow(p: Vector2, r: float, col: Color) -> void:
+	for i in 4:
+		ell(p, r * (1.0 - i * 0.2), r * (1.0 - i * 0.2), Color(col.r, col.g, col.b, col.a * 0.3))
+
+
+func dim(a: float, col: Color = Color(0.02, 0.01, 0.06)) -> void:
+	if a > 0.0:
+		draw_rect(FULL, Color(col.r, col.g, col.b, a))
+
+
+func box(p: Vector2, w: float, hh: float, col: Color, rot: float = 0.0) -> void:   # 以 p 為中心的長方形
+	if col.a <= 0.0:
+		return
+	draw_set_transform(p, rot, Vector2.ONE)
+	draw_rect(Rect2(-w / 2, -hh / 2, w, hh), col)
+	draw_set_transform(Vector2.ZERO)
+
+
+func rng(p: Vector2, r: float, col: Color, w: float = 6.0) -> void:
+	if r > 1.0 and col.a > 0.0:
+		draw_arc(p, r, 0.0, TAU, 48, col, w)
+
+
+func tri(a: Vector2, b: Vector2, c: Vector2, col: Color) -> void:
+	if col.a > 0.0 and absf((b - a).cross(c - a)) > 1.0:
+		draw_colored_polygon(PackedVector2Array([a, b, c]), col)
+
+
+func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
+	tri(a, b, c, col)
+	tri(a, c, d, col)
+
+
+func fan(p: Vector2, r: float, col: Color, count: int = 12, rot: float = 0.0, spread: float = 0.1) -> void:   # 放射的光芒
+	var tip := Color(col.r, col.g, col.b, 0.0)
+	for i in count:
+		var a := rot + TAU * i / count
+		var len_i := r * (1.0 if i % 2 == 0 else 0.7)
+		draw_polygon(PackedVector2Array([p, p + Vector2.from_angle(a - spread) * len_i, p + Vector2.from_angle(a + spread) * len_i]), PackedColorArray([col, tip, tip]))
+
+
+func spark(p: Vector2, r: float, col: Color) -> void:   # 四角星
+	if r <= 0.5 or col.a <= 0.0:
+		return
+	tri(p + Vector2(0, -r), p + Vector2(r * 0.22, 0), p + Vector2(-r * 0.22, 0), col)
+	tri(p + Vector2(0, r), p + Vector2(r * 0.22, 0), p + Vector2(-r * 0.22, 0), col)
+	tri(p + Vector2(-r, 0), p + Vector2(0, r * 0.22), p + Vector2(0, -r * 0.22), col)
+	tri(p + Vector2(r, 0), p + Vector2(0, r * 0.22), p + Vector2(0, -r * 0.22), col)
+
+
+func txt(s: String, p: Vector2, fs: int, col: Color, rot: float = 0.0, sc: float = 1.0, outline: Color = Color("2a0f1e")) -> void:   # 以 p 為中心的字
+	if font == null or col.a <= 0.0 or sc <= 0.01 or fs < 6:
+		return
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_set_transform(p, rot, Vector2(sc, sc))
+	var at := Vector2(-w / 2, fs * 0.36)
+	draw_string_outline(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, maxi(4, fs / 5), Color(outline.r, outline.g, outline.b, col.a))
+	draw_string(font, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_set_transform(Vector2.ZERO)
+
+
+func cardlet(p: Vector2, w: float, rot: float, col: Color, mark: String = "?", flip: float = 1.0) -> void:   # 一張小卡
+	if col.a <= 0.0:
+		return
+	draw_set_transform(p, rot, Vector2(maxf(absf(flip), 0.04), 1.0))
+	draw_rect(Rect2(-w / 2 - 3, -w * 0.7 - 3, w + 6, w * 1.4 + 6), Color(0.1, 0.07, 0.14, col.a))
+	draw_rect(Rect2(-w / 2, -w * 0.7, w, w * 1.4), col)
+	draw_set_transform(Vector2.ZERO)
+	if mark != "" and absf(flip) > 0.5:
+		txt(mark, p, int(w * 0.8), Color(1, 1, 1, col.a), rot, 1.0, Color(0.1, 0.07, 0.14))
+
+
+func die(p: Vector2, s: float, rot: float, face: int, a: float = 1.0) -> void:   # 一顆骰子
+	if a <= 0.0:
+		return
+	draw_set_transform(p, rot, Vector2.ONE)
+	draw_rect(Rect2(-s / 2 - 4, -s / 2 - 4, s + 8, s + 8), Color(0.1, 0.07, 0.14, a))
+	draw_rect(Rect2(-s / 2, -s / 2, s, s), Color(1, 0.98, 0.94, a))
+	var g := s * 0.27
+	var spots: Array = [[Vector2.ZERO], [Vector2(-g, -g), Vector2(g, g)], [Vector2(-g, -g), Vector2.ZERO, Vector2(g, g)],
+		[Vector2(-g, -g), Vector2(g, -g), Vector2(-g, g), Vector2(g, g)], [Vector2(-g, -g), Vector2(g, -g), Vector2.ZERO, Vector2(-g, g), Vector2(g, g)],
+		[Vector2(-g, -g), Vector2(g, -g), Vector2(-g, 0), Vector2(g, 0), Vector2(-g, g), Vector2(g, g)]][clampi(face, 1, 6) - 1]
+	for q in spots:
+		draw_circle(q, s * 0.09, Color(0.75, 0.12, 0.16, a) if face == 1 or face == 6 else Color(0.12, 0.09, 0.16, a))
+	draw_set_transform(Vector2.ZERO)
+
+
+func heart(p: Vector2, s: float, col: Color) -> void:
+	if col.a <= 0.0:
+		return
+	draw_circle(p + Vector2(-s * 0.25, -s * 0.15), s * 0.3, col)
+	draw_circle(p + Vector2(s * 0.25, -s * 0.15), s * 0.3, col)
+	tri(p + Vector2(-s * 0.52, 0), p + Vector2(s * 0.52, 0), p + Vector2(0, s * 0.6), col)
+
+
+func flame(p: Vector2, w: float, hh: float, k: float, a: float = 1.0) -> void:   # 一簇火：外橘內黃，k 讓每一簇晃得不一樣
+	if hh <= 1.0 or a <= 0.0:
+		return
+	var lean := sin(t * 9.0 + k) * w * 0.25
+	tri(p + Vector2(-w / 2, 0), p + Vector2(w / 2, 0), p + Vector2(lean, -hh), Color(1.0, 0.42, 0.12, a))
+	tri(p + Vector2(-w * 0.3, 0), p + Vector2(w * 0.3, 0), p + Vector2(lean * 0.6, -hh * 0.62), Color(1.0, 0.8, 0.25, a))
+
+
+func puff(p: Vector2, r: float, a: float, col: Color = Color(0.92, 0.9, 0.86)) -> void:   # 一團煙或灰塵
+	if a <= 0.0:
+		return
+	ell(p, r, r * 0.8, Color(col.r, col.g, col.b, a))
+	ell(p + Vector2(r * 0.7, r * 0.15), r * 0.65, r * 0.55, Color(col.r, col.g, col.b, a))
+	ell(p + Vector2(-r * 0.7, r * 0.2), r * 0.6, r * 0.5, Color(col.r, col.g, col.b, a))
+
+
+func spots(arr: Array, y: float, count: int = 3) -> Array:   # 那一排的手下位置；沒有手下就給幾個預設的位置
+	if not arr.is_empty():
+		return arr
+	var out: Array = []
+	for i in count:
+		out.append(Vector2(mid.x + (i - (count - 1) / 2.0) * 200.0, y))
+	return out
+
+
+func row7(i: int, y: float) -> Vector2:   # 一排七個位置的第 i 個
+	return Vector2(254.0 + i * 114.0, y)
+
+
+func arc_at(a: Vector2, b: Vector2, q: float, lift: float) -> Vector2:   # 從 a 拋到 b，q 是進度，lift 是拋多高
+	return a.lerp(b, q) + Vector2(0, -lift * sin(q * PI))
+
+
+# ============================================================ 通用版（還沒有專屬動畫的頂級卡）
+
+func _a_generic() -> void:
+	var a := fade(0.0, 0.3, dur - 0.5, dur - 0.1)
+	quad(Vector2(mid.x - 50, 0), Vector2(mid.x + 50, 0), Vector2(mid.x + 170, 720), Vector2(mid.x - 170, 720), Color(rc.r, rc.g, rc.b, 0.22 * a))
+	fan(mid, 420.0 * eo(u(0.9, 1.3)), Color(rc.r, rc.g, rc.b, 0.5 * (1.0 - u(2.2, 2.8))), 16, t * 0.6)
+	var d := bn(u(0.2, 1.3))
+	var p := Vector2(mid.x, lerpf(-160.0, mid.y, d))
+	shd(Vector2(mid.x, mid.y + 92.0), 90.0 * d)
+	rng(mid, 60.0 + 420.0 * eo(u(0.9, 1.6)), Color(1, 1, 1, 1.0 - u(0.9, 1.6)), 10.0)
+	for i in 14:
+		var q := u(0.9, 1.9)
+		spark(mid + Vector2.from_angle(h(i, 1.0) * TAU) * (80.0 + 300.0 * eo(q) * (0.5 + h(i, 2.0))), 16.0 * (1.0 - q), Color(1, 0.95, 0.7, 1.0 - q))
+	star(p, Z * (1.0 + 0.08 * sin(t * 5.0) * u(1.3, 1.6)))
+
+
+# ============================================================ 內建的七張
+
+## 財神爺：踩著金元寶從金光裡降下來，紅包和銅板灑滿全場，再把銅板一枚一枚拋進自己的銅板欄。
+func _a_fortune() -> void:
+	var c := mid + Vector2(0, -14)
+	var sh := fade(0.0, 0.5, 3.5, 3.9)
+	quad(Vector2(c.x - 60, 0), Vector2(c.x + 60, 0), Vector2(c.x + 220, 720), Vector2(c.x - 220, 720), Color(1.0, 0.86, 0.35, 0.2 * sh))
+	fan(c, 380.0 * sh, Color(1.0, 0.85, 0.3, 0.22 * sh), 14, t * 0.4)
+	for i in 34:
+		var age := t - (0.4 + h(i, 1.0) * 2.5)
+		if age < 0.0 or age > 1.7:
+			continue
+		var p := Vector2(90.0 + h(i, 2.0) * 1100.0, -50.0 + age * 150.0 + age * age * 230.0)
+		var a := clampf((1.7 - age) * 3.0, 0.0, 1.0)
+		if i % 3 == 0:
+			pc("coin", p, 46.0, sin(age * 5.0 + i) * 0.6, a)
+		else:
+			ell(p, 10.0, 10.0 * absf(cos(age * 9.0 + i)) + 2.0, Color(0.55, 0.36, 0.05, a))
+			ell(p, 8.0, 8.0 * absf(cos(age * 9.0 + i)) + 1.0, Color(1.0, 0.84, 0.28, a))
+	var d := eo(u(0.2, 1.3))
+	var y := lerpf(-180.0, c.y, d) + sin(t * 2.6) * 7.0 * d
+	glow(Vector2(c.x, y + 96.0), 130.0 * d, Color(1.0, 0.8, 0.25, 0.8 * sh))
+	ell(Vector2(c.x, y + 100.0), 118.0 * d, 30.0 * d, Color(0.62, 0.4, 0.06, sh))
+	ell(Vector2(c.x, y + 98.0), 112.0 * d, 26.0 * d, Color(1.0, 0.78, 0.2, sh))
+	ell(Vector2(c.x, y + 90.0), 70.0 * d, 17.0 * d, Color(1.0, 0.93, 0.6, sh))
+	for i in 10:
+		var q := u(1.6 + i * 0.16, 2.25 + i * 0.16)
+		if q <= 0.0 or q >= 1.0:
+			continue
+		var p2 := arc_at(Vector2(c.x + 40.0, y - 50.0), coin_at, q, 170.0)
+		ell(p2, 13.0, 13.0 * absf(cos(q * 14.0)) + 3.0, Color(0.55, 0.36, 0.05))
+		ell(p2, 11.0, 11.0 * absf(cos(q * 14.0)) + 2.0, Color(1.0, 0.86, 0.3))
+	for i in 10:   # 銅板進袋的亮點
+		var q2 := u(2.25 + i * 0.16, 2.6 + i * 0.16)
+		if q2 > 0.0 and q2 < 1.0:
+			spark(coin_at + Vector2((i - 5) * 9.0, 0), 22.0 * (1.0 - q2), Color(1, 0.95, 0.6, 1.0 - q2))
+	var toss := sin(u(1.6, 3.3) * PI * 10.0) * 0.07 if on(1.6, 3.3) else 0.0
+	star(Vector2(c.x, y), Z * 1.08, 0.0, Vector2(1.0 - toss, 1.0 + toss))
+
+
+## 地獄辣雞排王：地面裂開、火柱噴出來，他從火裡升起；一道火牆從左燒到右掃過對手那一排，最後重重落地。
+func _a_inferno() -> void:
+	var g := Vector2(mid.x, own_y + 40.0)
+	dim(0.25 * fade(0.0, 0.4, 3.2, 3.8), Color(0.25, 0.02, 0.0))
+	var crack := eo(u(0.0, 0.8))
+	glow(g, 150.0 * crack, Color(1.0, 0.35, 0.05, 0.9 * (1.0 - u(2.6, 3.4))))
+	for i in 9:
+		var a := -PI * (0.08 + 0.84 * i / 8.0) if i % 2 == 0 else PI * (0.1 + 0.8 * i / 8.0)
+		var tip := g + Vector2.from_angle(a) * (60.0 + 150.0 * h(i, 1.0)) * crack * Vector2(1.3, 0.45)
+		draw_line(g, tip, Color(0.12, 0.02, 0.0, 1.0 - u(2.8, 3.4)), 7.0)
+		draw_line(g, tip, Color(1.0, 0.6, 0.1, 1.0 - u(2.8, 3.4)), 3.0)
+	var pil := eo(u(0.8, 1.05)) * (1.0 - eo(u(1.7, 2.1)))
+	for i in 7:
+		flame(g + Vector2((i - 3) * 30.0, 10.0), 70.0, (300.0 + 150.0 * h(i, 3.0) + sin(t * 12.0 + i) * 30.0) * pil, float(i), 0.95)
+	var rise := eo(u(0.9, 1.6))
+	var p := Vector2(g.x, lerpf(g.y + 40.0, mid.y - 30.0, rise) + sin(t * 4.0) * 5.0)
+	# 火牆掃過對手那一排
+	var front := lerpf(40.0, 1240.0, u(1.9, 2.9))
+	if on(1.9, 3.3):
+		var out := 1.0 - u(2.9, 3.3)
+		for i in 30:
+			var x := 60.0 + i * 39.0
+			if x > front:
+				continue
+			var age := (front - x) / 1200.0
+			flame(Vector2(x, foe_y + 58.0), 54.0, (150.0 + 60.0 * h(i, 5.0)) * clampf(1.0 - age * 1.6, 0.25, 1.0) * out, float(i), out)
+		for i in 6:
+			var q := u(2.0 + i * 0.12, 2.7 + i * 0.12)
+			if q > 0.0 and q < 1.0:
+				pc("chili", Vector2(lerpf(0.0, 1280.0, q), foe_y - 20.0 - 60.0 * sin(q * PI) + (i % 3) * 22.0), 54.0, q * 9.0, 1.0)
+	for f in spots(foes, foe_y):
+		var hit := u(1.95 + (f.x - 40.0) / 1200.0, 2.5 + (f.x - 40.0) / 1200.0)
+		if hit > 0.0 and hit < 1.0:
+			rng(f, 30.0 + 80.0 * hit, Color(1.0, 0.8, 0.3, 1.0 - hit), 8.0)
+	for i in 26:   # 火星
+		var age2 := fposmod(t * (0.5 + h(i, 6.0) * 0.5) + h(i, 7.0), 1.0)
+		ell(Vector2(g.x - 380.0 + h(i, 8.0) * 760.0 + sin(t * 3.0 + i) * 12.0, g.y + 60.0 - age2 * 420.0), 4.0, 4.0, Color(1.0, 0.7, 0.2, (1.0 - age2) * fade(0.5, 0.9, 3.0, 3.6)))
+	star(p, Z * lerpf(0.5, 1.25, rise), 0.0, Vector2.ONE, u(0.9, 1.1), Color(1.0, lerpf(0.55, 1.0, u(1.4, 2.0)), lerpf(0.3, 1.0, u(1.4, 2.0))))
+
+
+## 千珠齊發：奶茶浪從左邊灌進來，珍珠在浪頭上彈跳，浪退了之後珍珠排滿自己那一排，一起變壯。
+func _a_flood() -> void:
+	var front := lerpf(-200.0, 1500.0, u(0.5, 2.6))
+	var tail := lerpf(-200.0, 1500.0, u(1.7, 3.2))
+	var pts := PackedVector2Array()
+	var base := own_y + 70.0
+	var n := 26
+	for i in n + 1:
+		var x := lerpf(tail, front, float(i) / n)
+		var crest := 150.0 * sin(clampf(float(i) / n, 0.0, 1.0) * PI * 0.5 + 0.2) + sin(x * 0.03 + t * 7.0) * 12.0
+		pts.append(Vector2(x, base - maxf(crest, 10.0)))
+	pts.append(Vector2(front, base))
+	pts.append(Vector2(tail, base))
+	if front - tail > 40.0:
+		draw_colored_polygon(pts, Color(0.72, 0.5, 0.3, 0.82))
+		for i in n:
+			draw_line(pts[i], pts[i + 1], Color(1.0, 0.95, 0.85, 0.9), 5.0)
+	for i in 22:
+		var x2 := lerpf(tail, front, h(i, 1.0)) - 20.0
+		var hop := absf(sin(t * (5.0 + h(i, 2.0) * 3.0) + i)) * (40.0 + 70.0 * h(i, 3.0))
+		if front - tail > 60.0 and x2 > -40.0 and x2 < 1320.0:
+			pc("pearl", Vector2(x2, base - 60.0 - hop), 40.0 + 16.0 * h(i, 4.0), t * 3.0 + i)
+	for i in 7:
+		var q := u(2.3 + i * 0.1, 2.9 + i * 0.1)
+		if q <= 0.0:
+			continue
+		var p := row7(i, own_y)
+		pc("pearl", p + Vector2(0, -150.0 * (1.0 - bn(q))), 66.0 * (1.0 + 0.25 * u(3.1, 3.35) * (1.0 - u(3.35, 3.6))), 0.0, 1.0 - u(dur - 0.3, dur))
+		rng(p, 30.0 + 60.0 * u(3.1, 3.5), Color(0.6, 1.0, 0.5, fade(3.1, 3.15, 3.2, 3.5)), 6.0)
+	star(Vector2(mid.x, mid.y - 40.0 + sin(t * 3.0) * 8.0), Z * eb(u(0.0, 0.5)))
+
+
+## 豆花宗師：地上浮出一個慢慢轉的太極，霧氣貼著地面飄；宗師從上面緩緩降下來，一圈綠色的氣往外散，飄向自己的英雄。
+func _a_sage() -> void:
+	var g := Vector2(mid.x, own_y + 30.0)
+	var grow := eo(u(0.0, 0.9)) * (1.0 - u(3.7, 4.2))
+	var r := 190.0 * grow
+	var rot := t * 0.8
+	ell(g, r + 8.0, (r + 8.0) * 0.34, Color(0.16, 0.24, 0.14, 0.9 * grow))
+	for half in 2:
+		var pts := PackedVector2Array()
+		for i in 17:
+			var a := rot + half * PI + PI * i / 16.0
+			pts.append(g + Vector2(cos(a) * r, sin(a) * r * 0.34))
+		if r > 8.0:
+			draw_colored_polygon(pts, Color(1.0, 0.98, 0.9, 0.95) if half == 0 else Color(0.5, 0.78, 0.42, 0.95))
+	ell(g + Vector2(cos(rot + PI * 0.5) * r * 0.5, sin(rot + PI * 0.5) * r * 0.17), r * 0.13, r * 0.05, Color(0.5, 0.78, 0.42, grow))
+	ell(g + Vector2(cos(rot - PI * 0.5) * r * 0.5, sin(rot - PI * 0.5) * r * 0.17), r * 0.13, r * 0.05, Color(1.0, 0.98, 0.9, grow))
+	for i in 9:   # 貼地的霧
+		var x := fposmod(h(i, 1.0) * 1400.0 + t * (30.0 + 40.0 * h(i, 2.0)), 1400.0) - 60.0
+		puff(Vector2(x, own_y + 50.0 + 26.0 * h(i, 3.0)), 46.0 + 30.0 * h(i, 4.0), 0.16 * fade(0.2, 1.0, 3.5, 4.1), Color(1, 1, 1))
+	var d := u(0.4, 2.4)
+	var p := Vector2(mid.x + sin(t * 1.3) * 16.0, lerpf(-150.0, g.y - 130.0, 1.0 - pow(1.0 - d, 2.0)) + sin(t * 2.0) * 6.0)
+	for i in 14:   # 繞著他轉的葉子
+		var a2 := h(i, 5.0) * TAU + t * (1.2 + h(i, 6.0))
+		var rr := 120.0 + 60.0 * h(i, 7.0)
+		ell(p + Vector2(cos(a2) * rr, sin(a2) * rr * 0.4 + 30.0), 7.0, 3.5, Color(0.55, 0.82, 0.45, 0.9 * fade(0.8, 1.4, 3.5, 4.0)), a2)
+	for i in 3:
+		var a3 := t * 0.9 + i * TAU / 3.0
+		pc("douhua", p + Vector2(cos(a3) * 170.0, sin(a3) * 56.0 + 20.0), 50.0, 0.0, fade(1.4, 1.9, 3.4, 3.9))
+	for k in 3:   # 回復的氣
+		var q := u(2.6 + k * 0.3, 3.5 + k * 0.3)
+		if q > 0.0 and q < 1.0:
+			rng(p + Vector2(0, 20), 70.0 + 260.0 * eo(q), Color(0.55, 1.0, 0.55, 0.8 * (1.0 - q)), 8.0)
+	for i in 10:
+		var q2 := u(2.7 + i * 0.07, 3.5 + i * 0.07)
+		if q2 > 0.0 and q2 < 1.0:
+			ell(arc_at(p, own_hero, q2, 60.0 * up * -1.0) + Vector2(sin(i * 2.0) * 16.0, 0), 7.0, 7.0, Color(0.6, 1.0, 0.6, 1.0 - q2 * 0.5))
+	shd(g, 70.0 * d, 0.3 * grow)
+	star(p, Z, sin(t * 1.3) * 0.04)
+
+
+## 八寶冰大帝：暴風雪從左邊吹過來，霜沿著對手那一排爬過去，每個敵人腳下竄出冰柱；大帝踩著冰道滑進場，一跺腳全部結凍。
+func _a_icelord() -> void:
+	dim(0.3 * fade(0.0, 0.5, 3.3, 3.9), Color(0.1, 0.25, 0.45))
+	var wind := fade(0.0, 0.3, 2.6, 3.4)
+	for i in 46:
+		var x := fposmod(h(i, 1.0) * 1500.0 + t * (700.0 + 500.0 * h(i, 2.0)), 1500.0) - 110.0
+		var y := h(i, 3.0) * 720.0 + sin(t * 2.0 + i) * 12.0
+		draw_line(Vector2(x, y), Vector2(x - 50.0 - 60.0 * h(i, 4.0), y - 8.0), Color(1, 1, 1, 0.5 * wind), 2.0 + 2.0 * h(i, 5.0))
+	var frost := eo(u(0.4, 1.6))
+	draw_rect(Rect2(96, foe_y - 76.0, 1000.0 * frost, 152.0), Color(0.75, 0.92, 1.0, 0.34 * (1.0 - u(3.4, 3.9))))
+	for i in 30:
+		var fx := 96.0 + h(i, 6.0) * 1000.0
+		if fx < 96.0 + 1000.0 * frost:
+			spark(Vector2(fx, foe_y - 70.0 + h(i, 7.0) * 140.0), 8.0 + 6.0 * sin(t * 6.0 + i), Color(1, 1, 1, 0.8 * (1.0 - u(3.4, 3.9))))
+	var k := 0
+	for f in spots(foes, foe_y):
+		var grow := eb(u(1.2 + k * 0.15, 1.6 + k * 0.15)) * (1.0 - u(3.5, 3.9))
+		var glint := fade(2.8, 2.85, 2.9, 3.2)
+		for j in 3:
+			var bx: float = f.x + (j - 1) * 30.0
+			var hh := (150.0 - absf(j - 1.0) * 50.0) * grow
+			tri(Vector2(bx - 20.0, f.y + 56.0), Vector2(bx + 20.0, f.y + 56.0), Vector2(bx + (j - 1) * 10.0, f.y + 56.0 - hh), Color(0.55, 0.8, 1.0, 0.92))
+			tri(Vector2(bx - 8.0, f.y + 56.0), Vector2(bx + 6.0, f.y + 56.0), Vector2(bx + (j - 1) * 10.0, f.y + 56.0 - hh), Color(lerpf(0.86, 1.0, glint), lerpf(0.96, 1.0, glint), 1.0, 0.95))
+		k += 1
+	var sl := eo(u(1.6, 2.7))
+	var p := Vector2(lerpf(1420.0, mid.x, sl), mid.y + 10.0)
+	quad(Vector2(p.x, mid.y + 92.0), Vector2(1300.0, mid.y + 82.0), Vector2(1300.0, mid.y + 112.0), Vector2(p.x, mid.y + 104.0), Color(0.8, 0.94, 1.0, 0.75 * fade(1.6, 1.8, 3.2, 3.8)))
+	for i in 8:
+		var age := fposmod(t * 2.0 + h(i, 8.0), 1.0)
+		puff(Vector2(p.x + 70.0 + age * 150.0, mid.y + 96.0 - age * 30.0), 14.0 + 16.0 * age, 0.6 * (1.0 - age) * fade(1.6, 1.8, 2.6, 2.9), Color(1, 1, 1))
+	var stomp := u(2.8, 3.5)
+	if stomp > 0.0 and stomp < 1.0:
+		rng(Vector2(mid.x, mid.y + 96.0), 60.0 + 520.0 * eo(stomp), Color(0.8, 0.95, 1.0, 1.0 - stomp), 12.0)
+		fan(Vector2(mid.x, mid.y + 96.0), 520.0 * eo(stomp), Color(0.85, 0.96, 1.0, 0.5 * (1.0 - stomp)), 14, 0.2)
+	for i in 24:   # 雪花
+		spark(Vector2(h(i, 9.0) * 1280.0 + sin(t + i) * 30.0, fposmod(h(i, 10.0) * 720.0 + t * 90.0, 720.0)), 7.0, Color(1, 1, 1, 0.8 * fade(2.6, 3.0, 3.5, 3.95)))
+	var lean := -0.16 * (1.0 - sl)
+	var jump := -40.0 * sin(u(2.55, 2.8) * PI)
+	shd(Vector2(p.x, mid.y + 100.0), 80.0)
+	star(p + Vector2(0, jump), Z * 1.1, lean)
+
+
+## 黃金錦鯉王：水面起漣漪、龍門立起來；錦鯉從自己手牌那邊一躍而起跳過龍門、全身變成金色，落水濺起水花，手上每一張牌送一顆金光給牠。
+func _a_koi() -> void:
+	var g := Vector2(mid.x, mid.y + 96.0)
+	for i in 4:
+		var q := fposmod(t * 0.7 + i * 0.25, 1.0)
+		draw_set_transform(g, 0.0, Vector2(1.0, 0.24))
+		draw_arc(Vector2.ZERO, 60.0 + 330.0 * q, 0.0, TAU, 48, Color(0.55, 0.82, 1.0, 0.7 * (1.0 - q) * fade(0.0, 0.3, 3.5, 3.95)), 5.0)
+		draw_set_transform(Vector2.ZERO)
+	var gate := fade(0.3, 0.8, 3.3, 3.8)
+	var gy := g.y - 10.0
+	for sx in [-1.0, 1.0]:
+		draw_rect(Rect2(mid.x + sx * 150.0 - 13.0, gy - 250.0 * gate, 26.0, 250.0 * gate), Color(0.72, 0.13, 0.13, gate))
+	draw_rect(Rect2(mid.x - 205.0, gy - 262.0 * gate, 410.0, 24.0), Color(0.72, 0.13, 0.13, gate))
+	draw_rect(Rect2(mid.x - 225.0, gy - 286.0 * gate, 450.0, 16.0), Color(1.0, 0.78, 0.2, gate))
+	draw_rect(Rect2(mid.x - 170.0, gy - 212.0 * gate, 340.0, 14.0), Color(0.72, 0.13, 0.13, gate))
+	var q2 := u(1.0, 2.4)
+	var a := Vector2(mid.x - 420.0, own_hand.y)
+	var b := Vector2(mid.x + 150.0, g.y - 80.0)
+	var top := Vector2(mid.x - 60.0, mid.y - 330.0)
+	var p := a.lerp(top, q2).lerp(top.lerp(b, q2), q2)
+	var p_next := a.lerp(top, q2 + 0.02).lerp(top.lerp(b, q2 + 0.02), q2 + 0.02)
+	var gold := u(1.55, 1.9)
+	if on(1.0, 2.7):
+		for i in 16:   # 金色的鱗片拖在後面
+			var qq := q2 - 0.02 * i - 0.02
+			if qq > 0.42 and qq < 1.0:
+				var tp := a.lerp(top, qq).lerp(top.lerp(b, qq), qq)
+				spark(tp + Vector2(sin(i * 3.0) * 20.0, cos(i * 2.0) * 20.0), 16.0 - i * 0.7, Color(1.0, 0.85, 0.3, 1.0 - i / 16.0))
+	if on(1.55, 2.0):
+		fan(top + Vector2(40, 90), 260.0 * eo(u(1.55, 2.0)), Color(1.0, 0.88, 0.4, 0.7 * (1.0 - u(1.55, 2.0))), 12, t)
+	var sp := u(2.4, 3.1)
+	if sp > 0.0 and sp < 1.0:
+		for i in 18:
+			var ang := -PI * (0.1 + 0.8 * h(i, 1.0))
+			var v := 220.0 + 240.0 * h(i, 2.0)
+			ell(Vector2(b.x, g.y) + Vector2(cos(ang), sin(ang)) * v * sp + Vector2(0, 420.0 * sp * sp), 9.0, 12.0, Color(0.6, 0.85, 1.0, 1.0 - sp))
+	var nh := clampi(int(num.get("hand", 3)), 1, 8)
+	var grow := 0.0
+	for i in nh:
+		var q3 := u(2.6 + i * 0.1, 3.1 + i * 0.1)
+		if q3 > 0.0 and q3 < 1.0:
+			var from := own_hand + Vector2((i - (nh - 1) / 2.0) * 60.0, 0)
+			var op := arc_at(from, Vector2(b.x, b.y), q3, 80.0)
+			glow(op, 22.0, Color(1.0, 0.85, 0.3, 0.9))
+			ell(op, 9.0, 9.0, Color(1, 1, 0.8))
+		grow += 0.03 * u(3.05 + i * 0.1, 3.15 + i * 0.1)
+	var rot := (p_next - p).angle() + PI * 0.5 if q2 > 0.0 and q2 < 1.0 else 0.0
+	var tint := Color(1.0, lerpf(1.0, 0.9, gold), lerpf(1.0, 0.55, gold))
+	if q2 > 0.0:
+		star(p if q2 < 1.0 else b + Vector2(0, sin(t * 4.0) * 6.0), Z * (0.9 + grow), rot * (1.0 - u(2.3, 2.5)), Vector2.ONE, 1.0, tint)
+
+
+## 鑊氣之王：一口大鍋架在火上，他被連拋三次、一次比一次高，火星和配料跟著飛；最後一圈鍋蓋飛出來，蓋到自己每個手下頭上。
+func _a_wokking() -> void:
+	var g := Vector2(mid.x, mid.y + 120.0)
+	var a := fade(0.0, 0.4, 3.3, 3.8)
+	for i in 9:
+		flame(g + Vector2((i - 4) * 36.0, 78.0), 50.0, (70.0 + 50.0 * h(i, 1.0) + 26.0 * sin(t * 11.0 + i)) * a, float(i), a)
+	var tossing := 0.0
+	var lift := 0.0
+	var spin := 0.0
+	for k in 3:
+		var q := u(0.5 + k * 0.9, 1.3 + k * 0.9)
+		if q > 0.0 and q < 1.0:
+			lift = sin(q * PI) * (190.0 + k * 60.0)
+			spin = q * TAU
+			tossing = sin(q * PI)
+	var tilt := -0.22 * tossing
+	var pts := PackedVector2Array()
+	for i in 21:
+		var ang := PI * i / 20.0
+		pts.append(g + Vector2(cos(ang) * 230.0, sin(ang) * 90.0).rotated(tilt))
+	if a > 0.02:
+		draw_colored_polygon(pts, Color(0.14, 0.12, 0.2, a))
+		draw_line(g + Vector2(-230, 0).rotated(tilt), g + Vector2(230, 0).rotated(tilt), Color(0.5, 0.48, 0.6, a), 8.0)
+		draw_line(g + Vector2(225, 0).rotated(tilt), g + Vector2(340, -26).rotated(tilt), Color(0.35, 0.22, 0.12, a), 16.0)
+	for i in 30:   # 配料和火星
+		var k2 := i % 3
+		var q2 := u(0.5 + k2 * 0.9, 1.5 + k2 * 0.9)
+		if q2 <= 0.0 or q2 >= 1.0:
+			continue
+		var ang2 := -PI * (0.15 + 0.7 * h(i, 2.0))
+		var v := 260.0 + 300.0 * h(i, 3.0)
+		var pp := g + Vector2(cos(ang2) * v * q2, sin(ang2) * v * q2 + 520.0 * q2 * q2)
+		var bit: Color = [Color(0.4, 0.8, 0.3), Color(0.95, 0.3, 0.2), Color(1.0, 0.85, 0.3), Color(1.0, 0.6, 0.15)][i % 4]
+		box(pp, 12.0, 12.0, Color(bit.r, bit.g, bit.b, 1.0 - q2), q2 * 9.0 + i)
+	var lids := u(3.0, 3.75)
+	var home: Array = spots(mine, own_y, 4)
+	for i in (mini(home.size(), 6) if lids > 0.0 else 0):
+		var orbit := Vector2(mid.x, mid.y - 60.0) + Vector2.from_angle(t * 3.0 + i * TAU / maxf(home.size(), 1.0)) * Vector2(230.0, 80.0)
+		var dest: Vector2 = home[i] + Vector2(0, -46.0)
+		var q3 := eo(u(3.35, 3.75))
+		pc("power_lid", orbit.lerp(dest, q3), 62.0, t * 6.0 * (1.0 - q3), eo(u(3.0, 3.15)) * (1.0 - u(dur - 0.2, dur)))
+	shd(g + Vector2(0, 10), 70.0 * (1.0 - tossing * 0.5), 0.3 * a)
+	star(g + Vector2(0, -40.0 - lift), Z * (1.0 + 0.12 * tossing), spin)
+
+
+# ============================================================ 自訂卡用到的小工具
+
+func coin(p: Vector2, r: float, ph: float, a: float = 1.0) -> void:   # 一枚翻轉中的銅板
+	if a <= 0.0:
+		return
+	var w := r * absf(cos(ph)) + r * 0.15
+	ell(p, w + 2.0, r + 2.0, Color(0.55, 0.36, 0.05, a))
+	ell(p, w, r, Color(1.0, 0.84, 0.28, a))
+	ell(p + Vector2(-w * 0.25, -r * 0.25), w * 0.35, r * 0.35, Color(1.0, 0.96, 0.7, a))
+
+
+func bug(p: Vector2, s: float, rot: float, a: float = 1.0) -> void:   # 一隻小蟑螂（頭朝 rot - 90 度的方向）
+	if a <= 0.0:
+		return
+	var wig := sin(t * 30.0 + p.x) * 2.0
+	draw_set_transform(p, rot, Vector2(s, s))
+	for k in 3:
+		draw_line(Vector2(-8, -5 + k * 5), Vector2(8, -5 + k * 5 + wig), Color(0.2, 0.1, 0.05, a), 1.5)
+	draw_line(Vector2(0, -8), Vector2(-5, -16 + wig), Color(0.2, 0.1, 0.05, a), 1.2)
+	draw_line(Vector2(0, -8), Vector2(5, -16 - wig), Color(0.2, 0.1, 0.05, a), 1.2)
+	draw_set_transform(p, rot, Vector2(s * 0.62, s))
+	draw_circle(Vector2.ZERO, 8.0, Color(0.36, 0.2, 0.1, a))
+	draw_circle(Vector2(0, -2), 5.0, Color(0.58, 0.34, 0.15, a))
+	draw_set_transform(Vector2.ZERO)
+
+
+func confetti(a: float, n: int = 40) -> void:   # 滿天的彩色紙片
+	var pal: Array = [Color("ff5a7a"), Color("ffd23f"), Color("5ad1ff"), Color("7be36a"), Color("c58bff")]
+	for i in n:
+		var y := fposmod(h(i, 31.0) * 800.0 + t * (160.0 + 140.0 * h(i, 32.0)), 800.0) - 40.0
+		var x := h(i, 33.0) * 1280.0 + sin(t * 2.0 + i) * 24.0
+		var col: Color = pal[i % pal.size()]
+		box(Vector2(x, y), 10.0, 16.0 * absf(cos(t * 6.0 + i)) + 3.0, Color(col.r, col.g, col.b, a), t * 3.0 + i)
+
+
+func beam(a: Vector2, b: Vector2, w0: float, w1: float, col: Color) -> void:   # 一道光柱
+	var n := (b - a).normalized().orthogonal()
+	quad(a - n * w0, a + n * w0, b + n * w1, b - n * w1, col)
+
+
+# ============================================================ 自訂的二十一張
+
+## 蟑螂帝王：燈暗下來，小蟑螂從四面八方爬到場中央堆成一堆，帝王從蟲堆裡站起來、蟲群四散；一隊小蟑螂爬去對手的手牌，扛一張牌回來。
+func _a_roach() -> void:
+	dim(0.4 * fade(0.0, 0.4, 3.3, 3.9))
+	var c := mid + Vector2(0, 14)
+	var gather := u(0.1, 1.7)
+	var burst := u(1.7, 2.5)
+	for i in 46:
+		var ang := h(i, 1.0) * TAU
+		var from := c + Vector2.from_angle(ang) * Vector2(760.0, 470.0)
+		var q := clampf(gather * (1.2 + 0.6 * h(i, 2.0)) - 0.25 * h(i, 3.0), 0.0, 1.0)
+		var pile := c + Vector2.from_angle(ang) * Vector2(80.0, 36.0) * h(i, 4.0) + Vector2(0, 60)
+		var p := from.lerp(pile, eo(q)) + Vector2.from_angle(ang + PI * 0.5) * sin(q * 14.0 + i) * 14.0 * (1.0 - q)
+		var rot := ang + PI * 1.5
+		if burst > 0.0:
+			p = pile + Vector2.from_angle(ang) * Vector2(820.0, 520.0) * eo(burst)
+			rot = ang + PI * 0.5
+		bug(p, 1.6 + h(i, 5.0), rot, 1.0 - u(2.3, 2.5))
+	var rise := eb(u(1.6, 2.2))
+	rng(c + Vector2(0, 60), 40.0 + 380.0 * eo(u(1.7, 2.5)), Color(0.8, 0.55, 0.2, fade(1.7, 1.75, 1.8, 2.5)), 10.0)
+	shd(c + Vector2(0, 96), 90.0 * rise)
+	if t >= 1.6:
+		star(c + Vector2(0, 80.0 - 80.0 * rise + sin(t * 3.0) * 4.0), Z * 1.15 * rise, sin(t * 20.0) * 0.03 * (1.0 - u(2.0, 2.4)))
+	var q2 := u(2.3, 3.5)
+	if q2 > 0.0 and q2 < 1.0:   # 去偷牌的那一隊
+		var a := foe_hand + Vector2(60, 0)
+		var b := own_hand + Vector2(60, 0)
+		var side := Vector2(330.0, 0)
+		for k in 5:
+			var qq := clampf(q2 - 0.03 * (k - 2), 0.0, 1.0)
+			bug(a.lerp(b, qq) + side * sin(qq * PI) + Vector2((k - 2) * 12.0, 14.0), 1.5, PI if up < 0.0 else 0.0)
+		cardlet(a.lerp(b, q2) + side * sin(q2 * PI), 38.0, sin(t * 16.0) * 0.12, Color(0.55, 0.3, 0.6), "?")
+
+
+## 雞排妹：兩道聚光燈掃到她身上，她從旁邊滑進舞台，鎂光燈閃個不停、愛心滿天飛；兩個雞排學徒從她兩邊蹦出來。
+func _a_idol() -> void:
+	dim(0.35 * fade(0.0, 0.3, 3.4, 3.9))
+	var c := mid
+	var a := fade(0.0, 0.3, 3.3, 3.8)
+	for k in 2:
+		var sx := -1.0 if k == 0 else 1.0
+		var foot := c + Vector2(sx * 150.0 * cos(t * 2.2 + k) * (1.0 - u(1.2, 1.8)), 80.0)
+		beam(Vector2(c.x + sx * 420.0, -20.0), foot, 16.0, 130.0, Color(1.0, 0.75, 0.9, 0.2 * a))
+	ell(c + Vector2(0, 100), 250.0 * a, 46.0 * a, Color(1.0, 0.5, 0.7, 0.4 * a))
+	ell(c + Vector2(0, 100), 200.0 * a, 34.0 * a, Color(1.0, 0.8, 0.9, 0.4 * a))
+	for i in 12:   # 鎂光燈
+		var ph := fposmod(t * 1.7 + h(i, 1.0), 1.0)
+		if t > 0.9 and t < 3.4 and ph < 0.25:
+			var turn := floorf(t * 1.7 + h(i, 1.0))
+			spark(Vector2(120.0 + h(i, 2.0 + turn) * 1040.0, 110.0 + 520.0 * h(i, 3.0 + turn)), 38.0 * (1.0 - ph * 4.0), Color(1, 1, 1, 1.0 - ph * 4.0))
+	for i in 14:   # 愛心
+		var q := fposmod(t * (0.35 + 0.2 * h(i, 4.0)) + h(i, 5.0), 1.0)
+		heart(Vector2(c.x - 420.0 + h(i, 6.0) * 840.0 + sin(t * 2.0 + i) * 16.0, c.y + 150.0 - q * 420.0), 22.0 + 14.0 * h(i, 7.0), Color(1.0, 0.45, 0.65, (1.0 - q) * fade(1.0, 1.4, 3.2, 3.7)))
+	var ent := eo(u(0.2, 1.0))
+	var p := Vector2(lerpf(1420.0, c.x, ent), c.y - 6.0 - absf(sin(t * 5.0)) * 12.0 * u(1.0, 1.2))
+	for k in 2:   # 兩個學徒從兩邊蹦出來
+		var q2 := u(2.0 + k * 0.8, 2.5 + k * 0.8)
+		if q2 > 0.0:
+			var at := c + Vector2((-1.0 if k == 0 else 1.0) * 200.0, 34.0)
+			rng(at, 20.0 + 90.0 * q2, Color(1, 1, 1, 1.0 - q2), 6.0)
+			pc("apprentice", at + Vector2(0, 60.0 * (1.0 - eb(q2))), 110.0 * eb(q2), 0.0, 1.0 - u(dur - 0.3, dur))
+	shd(Vector2(p.x, c.y + 96.0), 80.0, 0.3)
+	star(p, Z * 1.05, sin(t * 5.0) * 0.06 * u(1.0, 1.2), Vector2(1.0 + 0.04 * sin(t * 10.0), 1.0 - 0.04 * sin(t * 10.0)))
+
+
+## 我的豆花30塊：一大碗豆花從天上砸下來，蓋上一個「30」的大印章；豆花潑向對手每一個，最後一股綠色的氣回到自己的英雄身上。
+func _a_thirty() -> void:
+	var c := mid
+	var d := ei(u(0.25, 0.6))
+	var sq := 1.0 + (0.3 * (1.0 - u(0.6, 0.9)) if t >= 0.6 else 0.0)
+	rng(c + Vector2(0, 70), 60.0 + 460.0 * eo(u(0.6, 1.2)), Color(1, 0.97, 0.88, fade(0.6, 0.62, 0.65, 1.2)), 12.0)
+	for i in 16:
+		var q := u(0.6, 1.4)
+		if q > 0.0 and q < 1.0:
+			var ang := -PI * (0.05 + 0.9 * h(i, 1.0))
+			ell(c + Vector2(cos(ang), sin(ang)) * (200.0 + 220.0 * h(i, 2.0)) * q + Vector2(0, 60.0 + 380.0 * q * q), 10.0, 13.0, Color(1.0, 0.97, 0.88, 1.0 - q))
+	shd(c + Vector2(0, 96), 100.0 * d, 0.35)
+	star(Vector2(c.x, lerpf(-200.0, c.y, d)), Z * 1.15, 0.0, Vector2(sq, 2.0 - sq))
+	var st := u(0.95, 1.1)
+	if st > 0.0:   # 印章
+		var a := 1.0 - u(2.9, 3.4)
+		var sc := lerpf(3.0, 1.0, eo(st))
+		var at := c + Vector2(200.0, -100.0)
+		draw_set_transform(at, -0.22, Vector2(sc, sc))
+		draw_arc(Vector2.ZERO, 74.0, 0.0, TAU, 40, Color(0.9, 0.15, 0.15, a), 9.0)
+		draw_arc(Vector2.ZERO, 60.0, 0.0, TAU, 40, Color(0.9, 0.15, 0.15, a), 3.0)
+		draw_set_transform(Vector2.ZERO)
+		txt("30", at, 76, Color(0.95, 0.2, 0.2, a), -0.22, sc, Color(1, 0.96, 0.9))
+	var targets: Array = spots(foes, foe_y).duplicate()
+	targets.append(foe_hero)
+	var k := 0
+	for f in targets:   # 豆花潑過去
+		var q2 := u(1.6 + k * 0.07, 2.05 + k * 0.07)
+		if q2 > 0.0 and q2 < 1.0:
+			var pp: Vector2 = arc_at(c, f, q2, 120.0)
+			ell(pp, 20.0, 16.0, Color(1.0, 0.97, 0.88))
+			ell(pp + Vector2(6, -4), 8.0, 6.0, Color(0.85, 0.6, 0.3))
+		var hit := u(2.05 + k * 0.07, 2.5 + k * 0.07)
+		if hit > 0.0 and hit < 1.0:
+			var fp: Vector2 = f
+			rng(fp, 20.0 + 70.0 * hit, Color(1.0, 0.4, 0.3, 1.0 - hit), 8.0)
+			for j in 6:
+				ell(fp + Vector2.from_angle(j * TAU / 6.0 + k) * 70.0 * hit, 7.0, 7.0, Color(1, 0.97, 0.88, 1.0 - hit))
+		k += 1
+	for i in 8:   # 回復
+		var q3 := u(2.7 + i * 0.06, 3.4 + i * 0.06)
+		if q3 > 0.0 and q3 < 1.0:
+			var gp := arc_at(c, own_hero, q3, 50.0) + Vector2(sin(i * 2.4) * 24.0, 0)
+			glow(gp, 18.0, Color(0.5, 1.0, 0.5, 0.8))
+			ell(gp, 7.0, 7.0, Color(0.85, 1.0, 0.85))
+
+
+## 雙粉兄弟：兩兄弟勾肩搭背從左邊一路滾進來，站定之後左右開弓、你一顆我一顆把四顆粉圓彈向敵人，每彈一顆就被後座力震得一歪。
+func _a_twins() -> void:
+	var c := mid + Vector2(0, 10)
+	var roll := eo(u(0.2, 1.1))
+	var x := lerpf(-160.0, c.x, roll)
+	var hop := absf(sin(roll * PI * 3.0)) * 70.0 * (1.0 - roll)
+	for i in 5:   # 滾進來揚起的灰塵
+		var q0 := fposmod(t * 2.5 + i * 0.2, 1.0)
+		puff(Vector2(x - 70.0 - q0 * 120.0, c.y + 92.0 - q0 * 20.0), 16.0 + 18.0 * q0, 0.5 * (1.0 - q0) * fade(0.2, 0.3, 0.9, 1.2))
+	var clash := u(1.1, 1.5)
+	if clash > 0.0 and clash < 1.0:
+		fan(c, 300.0 * eo(clash), Color(1, 0.95, 0.6, 0.8 * (1.0 - clash)), 12, 0.3)
+		rng(c + Vector2(0, 80), 30.0 + 240.0 * clash, Color(1, 1, 1, 1.0 - clash), 8.0)
+	var targets: Array = spots(foes, foe_y)
+	var kick := 0.0
+	var kside := 1.0
+	for k in 4:
+		var s0 := 1.5 + k * 0.4
+		var side := -1.0 if k % 2 == 0 else 1.0
+		var q := u(s0, s0 + 0.32)
+		var f: Vector2 = targets[(k * 2 + 1) % targets.size()]
+		var src := c + Vector2(side * 70.0, -40.0)
+		if q > 0.0 and q < 1.0:
+			kick = sin(q * PI)
+			kside = side
+			for j in 5:
+				pc("pearl", src.lerp(f, clampf(q - j * 0.05, 0.0, 1.0)), 50.0 - j * 6.0, t * 12.0, 1.0 - j * 0.2)
+			rng(src, 10.0 + 60.0 * q, Color(1, 1, 1, 1.0 - q), 5.0)
+		var hit := u(s0 + 0.32, s0 + 0.7)
+		if hit > 0.0 and hit < 1.0:
+			rng(f, 16.0 + 70.0 * hit, Color(1, 0.9, 0.5, 1.0 - hit), 8.0)
+			spark(f, 60.0 * (1.0 - hit), Color(1, 1, 1, 1.0 - hit))
+	shd(Vector2(x, c.y + 96.0), 86.0, 0.3)
+	star(Vector2(x - kside * kick * 14.0, c.y - hop), Z * 1.1, (roll * TAU * 2.0 if roll < 1.0 else 0.0) - kside * kick * 0.14, Vector2(1.0 + 0.06 * kick, 1.0 - 0.06 * kick))
+
+
+## 刨冰吱吱猴王：抓著藤蔓從上面盪進來，來回盪兩趟、碎冰甩得到處都是，放手重重落地；四隻小猴各自吊著繩子降到牠兩邊。
+func _a_monkey() -> void:
+	var c := mid + Vector2(0, 10)
+	var pivot := Vector2(c.x, -260.0)
+	var sw := u(0.2, 2.0)
+	var ang := PI * 0.5 + cos(sw * PI * 2.5) * 0.95 * (1.0 - sw * 0.6)
+	var hang := pivot + Vector2.from_angle(ang) * 500.0
+	var drop := u(2.0, 2.15)
+	var p := hang.lerp(c, ei(drop))
+	if t < 2.5:
+		var top := pivot.lerp(hang + Vector2(0, -60), 1.0 - u(2.05, 2.5))
+		draw_line(pivot, top, Color(0.2, 0.45, 0.15), 9.0)
+		draw_line(pivot, top, Color(0.45, 0.75, 0.3), 4.0)
+	for i in 24:   # 甩出來的碎冰
+		var q := fposmod(t * 1.3 + h(i, 1.0), 1.0)
+		if t > 0.3 and t < 2.3:
+			box(hang + Vector2((h(i, 2.0) - 0.5) * 300.0 * q, 60.0 + 300.0 * q * q), 9.0, 9.0, Color(0.8, 0.95, 1.0, 1.0 - q), q * 8.0 + i)
+	rng(c + Vector2(0, 90), 40.0 + 380.0 * eo(u(2.1, 2.8)), Color(0.8, 0.95, 1.0, fade(2.1, 2.12, 2.15, 2.8)), 10.0)
+	for k in 4:
+		var q2 := u(2.3 + k * 0.25, 2.85 + k * 0.25)
+		if q2 <= 0.0:
+			continue
+		var ox: float = [-330.0, -190.0, 190.0, 330.0][k]
+		var y := lerpf(-80.0, c.y + 40.0, bn(q2))
+		draw_line(Vector2(c.x + ox, -10.0), Vector2(c.x + ox, y - 30.0), Color(0.45, 0.75, 0.3, 1.0 - u(3.3, 3.6)), 3.0)
+		pc("c_mxh8f7i11n", Vector2(c.x + ox, y), 88.0, sin(t * 6.0 + k) * 0.12 * (1.0 - u(3.2, 3.5)), 1.0 - u(dur - 0.3, dur))
+	shd(Vector2(p.x, c.y + 98.0), 80.0 * (0.6 + 0.4 * drop), 0.3)
+	var squash := 0.25 * (1.0 - u(2.15, 2.5)) if t >= 2.15 else 0.0
+	star(p, Z * 1.05, (ang - PI * 0.5) * -0.7 * (1.0 - drop), Vector2(1.0 + squash, 1.0 - squash))
+
+
+## 海底撈：水從自己那一排漲起來、魚在裡面游；一支大漁網從上面伸進水裡，撈起武蝦和黑金魚打手，一甩把牠們甩到場上。
+func _a_scoop() -> void:
+	var lvl := eo(u(0.1, 1.0)) * (1.0 - eo(u(3.2, 3.8)))
+	var top := own_y + 76.0 - 190.0 * lvl
+	var pts := PackedVector2Array()
+	for i in 33:
+		pts.append(Vector2(96.0 + i * 1000.0 / 32.0, top + sin(i * 0.7 + t * 5.0) * 8.0))
+	pts.append(Vector2(1096.0, own_y + 80.0))
+	pts.append(Vector2(96.0, own_y + 80.0))
+	if lvl > 0.06:
+		draw_colored_polygon(pts, Color(0.2, 0.55, 0.9, 0.55))
+		for i in 32:
+			draw_line(pts[i], pts[i + 1], Color(0.8, 0.95, 1.0, 0.9), 4.0)
+	for i in 7:   # 水裡游來游去的魚
+		var way := 1.0 if i % 2 == 0 else -1.0
+		var x := fposmod(h(i, 1.0) * 1000.0 + t * (120.0 + 80.0 * h(i, 2.0)) * way, 1000.0) + 96.0
+		pc("fish", Vector2(x, own_y + 20.0 + 40.0 * h(i, 3.0)), 44.0, 0.0, 0.7 * lvl * (1.0 - u(1.6, 1.9)), Vector2(way, 1.0))
+	var net := Vector2(mid.x + 40.0 * sin(t * 2.0), lerpf(-160.0, own_y + 10.0, eo(u(1.0, 1.7))) - 170.0 * eo(u(1.9, 2.5)))
+	var na := 1.0 - u(3.2, 3.6)
+	draw_line(net + Vector2(120, -10), net + Vector2(430, -210), Color(0.5, 0.33, 0.16, na), 14.0)
+	if na > 0.02:
+		var bag := PackedVector2Array()
+		for i in 13:
+			bag.append(net + Vector2(cos(PI * i / 12.0) * 130.0, sin(PI * i / 12.0) * 110.0))
+		draw_colored_polygon(bag, Color(1.0, 0.95, 0.8, 0.25 * na))
+		for i in 7:
+			draw_line(net + Vector2(-130.0 + i * 43.3, 0), net + Vector2((-130.0 + i * 43.3) * 0.5, 105.0 - absf(i - 3.0) * 12.0), Color(1, 0.95, 0.8, 0.8 * na), 2.0)
+		for j in 3:
+			var wy := 30.0 + j * 28.0
+			var wx := 130.0 * sqrt(maxf(1.0 - pow(wy / 110.0, 2.0), 0.0))
+			draw_line(net + Vector2(-wx, wy), net + Vector2(wx, wy), Color(1, 0.95, 0.8, 0.8 * na), 2.0)
+	draw_set_transform(net, 0.0, Vector2(1.0, 0.22))
+	draw_arc(Vector2.ZERO, 130.0, 0.0, TAU, 40, Color(0.75, 0.6, 0.3, na), 10.0)
+	draw_set_transform(Vector2.ZERO)
+	var fling := u(2.6, 3.2)
+	for k in 2:   # 撈上來的兩隻
+		var inbag := net + Vector2(-50.0 + k * 100.0, 40.0 + sin(t * 14.0 + k) * 6.0)
+		if t >= 1.75:
+			var pp := inbag if fling <= 0.0 else arc_at(inbag, Vector2(mid.x + (-70.0 if k == 0 else 70.0), own_y), fling, 150.0)
+			pc("c_mxh7ps1bnh" if k == 0 else "blackfish", pp, 92.0, sin(t * 14.0 + k) * 0.2 * (1.0 - fling), u(1.75, 1.9) * (1.0 - u(dur - 0.3, dur)))
+	for i in 16:   # 出水的水花
+		var q := u(1.9, 2.6)
+		if q > 0.0 and q < 1.0:
+			var ang := -PI * (0.15 + 0.7 * h(i, 5.0))
+			ell(Vector2(mid.x, top) + Vector2(cos(ang), sin(ang)) * (160.0 + 200.0 * h(i, 6.0)) * q + Vector2(0, 360.0 * q * q), 8.0, 11.0, Color(0.7, 0.9, 1.0, 1.0 - q))
+	star(Vector2(mid.x - 340.0, foe_y + sin(t * 3.0) * 6.0), Z * 0.75 * eb(u(0.0, 0.4)))
+
+
+## 熱氣沖天：自己每個手下腳下一個接一個噴出蒸氣柱，鍋蓋被噴上天轉個不停，最後「鏘」一聲全部蓋回每個手下頭上。
+func _a_steam() -> void:
+	var home: Array = spots(mine, own_y, 4)
+	var n := mini(home.size(), 7)
+	dim(0.15 * fade(0.0, 0.4, 3.3, 3.8), Color(0.4, 0.1, 0.0))
+	star(Vector2(mid.x, mid.y - 20.0 - 30.0 * eo(u(0.0, 1.0)) + sin(t * 3.0) * 6.0), Z * eb(u(0.0, 0.5)))
+	for i in 12:   # 整排都在冒熱氣
+		var q0 := fposmod(t * 0.9 + h(i, 4.0), 1.0)
+		puff(Vector2(140.0 + h(i, 5.0) * 920.0, own_y + 70.0 - q0 * 260.0), 26.0 + 30.0 * q0, 0.22 * (1.0 - q0) * fade(0.3, 0.8, 2.8, 3.4), Color(1, 1, 1))
+	for k in n:
+		var seat: Vector2 = home[k]
+		var g := seat + Vector2(0, 52)
+		var s0 := 0.4 + k * 1.2 / maxf(n, 3.0)
+		var on_a := fade(s0, s0 + 0.15, 2.7, 3.2)
+		quad(g + Vector2(-26, 0), g + Vector2(26, 0), g + Vector2(44, -520), g + Vector2(-44, -520), Color(1, 1, 1, 0.3 * on_a))
+		for j in 7:
+			var q := fposmod(t * 1.6 + j / 7.0 + h(k, 1.0), 1.0)
+			puff(g + Vector2(sin(q * 9.0 + j) * 18.0, -q * 500.0), 20.0 + 26.0 * q, 0.5 * (1.0 - q) * on_a, Color(1, 1, 1))
+		var upq := u(s0, s0 + 0.5)
+		var dn := u(2.6, 3.0)
+		var ly := -(300.0 + 30.0 * (k % 3)) * eo(upq) * (1.0 - bn(dn)) + sin(t * 8.0 + k) * 10.0 * (1.0 - dn)
+		if upq > 0.0:
+			pc("power_lid", seat + Vector2(0, -46.0 + ly), 66.0, t * 9.0 * (1.0 - dn), 1.0 - u(dur - 0.25, dur))
+		var clank := u(2.95, 3.4)
+		if clank > 0.0 and clank < 1.0:
+			rng(seat, 30.0 + 60.0 * clank, Color(1.0, 0.6, 0.3, 1.0 - clank), 7.0)
+
+
+## 夜市招財貓神：帶著一輪金光從地上升起來，招三下手，每招一下銅板就從四面八方被吸過來；最後「噹」一聲金光炸開。
+func _a_luckycat() -> void:
+	var c := mid + Vector2(0, 6)
+	var a := fade(0.0, 0.4, 3.3, 3.8)
+	var rise := eo(u(0.0, 0.7))
+	fan(c, 420.0 * a, Color(1.0, 0.82, 0.3, 0.3 * a), 16, t * 0.5)
+	glow(c, 190.0 * a, Color(1.0, 0.8, 0.3, 0.6 * a))
+	for k in 3:   # 往內縮的圈：把財氣招進來
+		var q := u(0.5 + k * 0.63, 1.3 + k * 0.63)
+		if q > 0.0 and q < 1.0:
+			rng(c, 420.0 * (1.0 - eo(q)) + 60.0, Color(1.0, 0.85, 0.3, q * 0.8), 6.0)
+	for i in 36:
+		var s0 := 0.5 + h(i, 1.0) * 1.5
+		var q2 := u(s0, s0 + 0.7)
+		if q2 <= 0.0 or q2 >= 1.0:
+			continue
+		coin(c + Vector2.from_angle(h(i, 2.0) * TAU + q2 * 1.6) * Vector2(700.0, 420.0) * (1.0 - ei(q2)), 13.0, q2 * 12.0 + i)
+	var boom := u(2.4, 3.1)
+	if boom > 0.0 and boom < 1.0:
+		rng(c, 60.0 + 500.0 * eo(boom), Color(1, 0.95, 0.6, 1.0 - boom), 14.0)
+		for i in 20:
+			coin(c + Vector2.from_angle(i * TAU / 20.0) * 380.0 * eo(boom) + Vector2(0, 200.0 * boom * boom), 12.0, boom * 10.0 + i, 1.0 - boom)
+	shd(c + Vector2(0, 100), 96.0 * rise, 0.3)
+	star(c + Vector2(0, 260.0 * (1.0 - rise)), Z * (1.15 + 0.1 * u(2.4, 2.5) * (1.0 - u(2.5, 2.9))), sin(u(0.5, 2.4) * PI * 6.0) * 0.09)
+
+
+## 喔不素嘎抓：全場暗下來，它踮著腳尖三小步溜進來；探照燈「啪」地照到它，牆上的影子卻是一隻大蟑螂，它僵在原地冒冷汗。
+func _a_notroach() -> void:
+	dim(0.5 * fade(0.0, 0.3, 3.3, 3.8))
+	var c := mid + Vector2(0, 10)
+	var x := 1380.0
+	var hopy := 0.0
+	for k in 3:
+		var q := u(0.3 + k * 0.6, 0.7 + k * 0.6)
+		x = lerpf(x, lerpf(1380.0, c.x, (k + 1) / 3.0), eo(q))
+		hopy -= sin(q * PI) * 46.0
+	var caught := t >= 2.0
+	var roam := Vector2(c.x - 300.0 + 280.0 * sin(t * 2.3), c.y + 40.0 * cos(t * 3.1))
+	var lamp := roam.lerp(Vector2(x, c.y), eo(u(1.8, 2.0)))
+	var la := fade(0.2, 0.5, 3.3, 3.7)
+	beam(Vector2(120.0, -20.0), lamp + Vector2(0, 60), 14.0, 150.0, Color(1.0, 0.98, 0.75, 0.16 * la))
+	ell(lamp + Vector2(0, 80), 170.0, 50.0, Color(1.0, 0.98, 0.75, 0.28 * la))
+	if caught:
+		var sa := fade(2.0, 2.3, 3.2, 3.6)
+		pc("c_mxepwetuuo", Vector2(x + 220.0, c.y - 60.0), 380.0 * (0.9 + 0.1 * u(2.0, 2.4)), 0.0, 0.62 * sa, Vector2.ONE, Color(0, 0, 0))
+		txt("!", Vector2(x - 30.0, c.y - 150.0), 96, Color(1.0, 0.85, 0.2, fade(2.0, 2.05, 2.6, 2.8)), 0.0, eb(u(2.0, 2.2)))
+		for i in 3:   # 冷汗
+			var q2 := fposmod(t * 1.8 + i * 0.33, 1.0)
+			ell(Vector2(x + 70.0 + i * 16.0, c.y - 70.0 + q2 * 60.0), 5.0, 8.0, Color(0.6, 0.85, 1.0, (1.0 - q2) * sa))
+	shd(Vector2(x, c.y + 96.0), 80.0, 0.35)
+	star(Vector2(x, c.y + hopy), Z * 1.05, sin(t * 40.0) * 0.03 * fade(2.0, 2.05, 2.5, 2.7) + (0.0 if caught else -0.08), Vector2(1.0, 1.08 if on(2.0, 2.6) else 1.0))
+
+
+## 頭獎通通給你：彩帶和煙火滿天，獎品在中間跳個不停，大布偶一個接一個從裡面蹦出來，落到自己那一排。
+func _a_jackpot() -> void:
+	var c := mid + Vector2(0, -10)
+	var a := fade(0.0, 0.3, 3.4, 3.9)
+	fan(c, 520.0 * a, Color(1.0, 0.85, 0.3, 0.28 * a), 18, t * 0.8)
+	fan(c, 380.0 * a, Color(1.0, 0.4, 0.6, 0.22 * a), 18, -t * 0.6)
+	confetti(a, 56)
+	for k in 5:   # 煙火
+		var q := u(0.3 + k * 0.6, 1.1 + k * 0.6)
+		if q > 0.0 and q < 1.0:
+			var at := Vector2(180.0 + h(k, 1.0) * 920.0, 110.0 + h(k, 2.0) * 180.0)
+			var col: Color = [Color("ff5a7a"), Color("ffd23f"), Color("5ad1ff")][k % 3]
+			for j in 14:
+				ell(at + Vector2.from_angle(j * TAU / 14.0) * 120.0 * eo(q) + Vector2(0, 60.0 * q * q), 6.0 * (1.0 - q) + 1.0, 6.0 * (1.0 - q) + 1.0, Color(col.r, col.g, col.b, 1.0 - q))
+	var hop := absf(sin(u(0.5, 3.3) * PI * 7.0)) * 50.0
+	shd(c + Vector2(0, 100), 80.0 - hop * 0.4, 0.3 * a)
+	star(c + Vector2(0, -hop), Z * eb(u(0.2, 0.6)), sin(t * 9.0) * 0.07, Vector2(1.0 + 0.05 * sin(t * 14.0), 1.0 - 0.05 * sin(t * 14.0)))
+	for k in 6:   # 布偶一個一個蹦出來
+		var q2 := u(1.2 + k * 0.3, 1.9 + k * 0.3)
+		if q2 <= 0.0:
+			continue
+		var pp := arc_at(c, Vector2(c.x + (k - 2.5) * 150.0, own_y + 6.0), q2, 240.0)
+		pc("big_doll", pp + Vector2(0, -absf(sin(t * 8.0 + k)) * 12.0 * (1.0 if q2 >= 1.0 else 0.0)), 88.0 * eb(minf(q2 * 2.0, 1.0)), (1.0 - q2) * 6.0, 1.0 - u(dur - 0.35, dur))
+
+
+## 永遠夾不起來的娃娃機：機台從天上掉下來；一支大爪子降下來、夾住旁邊的布偶、吊到半空中……然後滑掉了，布偶彈回地上，爪子空著手回去。
+func _a_crane() -> void:
+	var c := mid + Vector2(-150.0, 10.0)
+	var d := bn(u(0.2, 1.0))
+	rng(c + Vector2(0, 90), 40.0 + 300.0 * eo(u(0.8, 1.4)), Color(1, 1, 1, fade(0.8, 0.82, 0.85, 1.4)), 8.0)
+	shd(c + Vector2(0, 100), 90.0 * d, 0.35)
+	star(Vector2(c.x, lerpf(-180.0, c.y, d)), Z * 1.1)
+	var seat := mid + Vector2(230.0, 62.0)
+	var down := eo(u(1.0, 1.7))
+	var slip := u(2.6, 2.95)
+	var hub := Vector2(seat.x + sin(t * 3.0) * 6.0 * (1.0 - down), lerpf(-60.0, seat.y - 86.0, down) - 190.0 * eo(u(1.9, 2.6)) - 400.0 * eo(u(3.0, 3.5)))
+	var dp := seat
+	if t >= 1.9 and t < 2.6:
+		dp = hub + Vector2(0, 86.0 + sin(t * 10.0) * 3.0)
+	elif t >= 2.6:
+		dp = Vector2(seat.x, seat.y - 190.0).lerp(seat, bn(slip))
+	var da := u(0.9, 1.1) * (1.0 - u(dur - 0.5, dur - 0.2))
+	shd(seat + Vector2(0, 44), 40.0, 0.3 * da)
+	pc("doll", dp, 92.0 * eb(u(0.9, 1.2)), (sin(t * 10.0) * 0.1 if on(1.9, 2.6) else 0.0) + slip * (1.0 - slip) * 3.0, da)
+	draw_line(Vector2(hub.x, -20.0), hub, Color(0.75, 0.75, 0.82), 5.0)
+	var open := lerpf(1.5, 0.56, u(1.7, 1.9)) + 0.6 * slip
+	for sx in [-1.0, 1.0]:
+		var elbow: Vector2 = hub + Vector2(sx * 46.0 * open, 44.0)
+		var tip: Vector2 = hub + Vector2(sx * 30.0 * open, 92.0)
+		draw_line(hub + Vector2(sx * 14.0, 10.0), elbow, Color(0.16, 0.1, 0.22), 11.0)
+		draw_line(elbow, tip, Color(0.16, 0.1, 0.22), 11.0)
+		draw_line(hub + Vector2(sx * 14.0, 10.0), elbow, Color(0.82, 0.82, 0.9), 6.0)
+		draw_line(elbow, tip, Color(0.82, 0.82, 0.9), 6.0)
+	box(hub, 60.0, 32.0, Color(0.16, 0.1, 0.22))
+	box(hub, 54.0, 26.0, Color(0.85, 0.25, 0.35))
+	box(hub + Vector2(0, -4), 40.0, 8.0, Color(1.0, 0.6, 0.65))
+	txt("?", hub + Vector2(70, 50), 54, Color(1, 0.9, 0.4, fade(2.65, 2.75, 3.0, 3.3)))
+
+
+## 命運大轉盤：一個六格的大轉盤在場中央轉個不停，邊上的燈泡輪流閃、指針答答答地彈；最後整個炸成六色的碎片（結果交給接下來的骰子）。
+func _a_wheel() -> void:
+	var c := mid
+	var grow := eb(u(0.0, 0.5))
+	var burst := u(3.2, 3.8)
+	var r := 185.0 * grow * (1.0 + 0.5 * eo(burst))
+	var a := 1.0 - burst
+	var ang := t * 9.0 * (1.0 - 0.45 * u(0.2, 3.2))
+	dim(0.3 * fade(0.0, 0.3, 3.3, 3.8))
+	fan(c, 420.0 * grow, Color(1.0, 0.85, 0.4, 0.22 * a), 12, -t * 0.4)
+	ell(c, r + 16.0, r + 16.0, Color(0.16, 0.1, 0.22, a))
+	ell(c, r + 10.0, r + 10.0, Color(1.0, 0.8, 0.25, a))
+	var cols: Array = [Color("ff5a7a"), Color("ffd23f"), Color("5ad1ff"), Color("7be36a"), Color("c58bff"), Color("ff9a3c")]
+	for i in 6:
+		var a0 := ang + i * TAU / 6.0
+		var pts := PackedVector2Array([c])
+		for j in 9:
+			pts.append(c + Vector2.from_angle(a0 + j * TAU / 48.0) * r)
+		var col: Color = cols[i]
+		if r > 6.0 and a > 0.02:
+			draw_colored_polygon(pts, Color(col.r, col.g, col.b, a))
+			draw_line(c, c + Vector2.from_angle(a0) * r, Color(0.16, 0.1, 0.22, a), 4.0)
+			txt(str(i + 1), c + Vector2.from_angle(a0 + TAU / 12.0) * r * 0.68, 44, Color(1, 1, 1, a), a0 + TAU / 12.0 + PI * 0.5, grow)
+	for i in 12:   # 邊上的燈泡
+		var lit := int(t * 8.0 + i) % 2 == 0
+		ell(c + Vector2.from_angle(i * TAU / 12.0) * (r + 10.0), 7.0, 7.0, Color(1.0, 1.0, 0.8 if lit else 0.3, a if lit else 0.5 * a))
+	ell(c, 30.0 * grow, 30.0 * grow, Color(0.16, 0.1, 0.22, a))
+	ell(c, 22.0 * grow, 22.0 * grow, Color(1.0, 0.85, 0.3, a))
+	if a > 0.02:   # 指針：每過一格彈一下
+		draw_set_transform(c + Vector2(0, -r - 18.0), -absf(sin(ang * 3.0)) * 0.35, Vector2.ONE)
+		draw_colored_polygon(PackedVector2Array([Vector2(-18, -22), Vector2(18, -22), Vector2(0, 30)]), Color(0.95, 0.2, 0.25, a))
+		draw_set_transform(Vector2.ZERO)
+	if burst > 0.0:
+		rng(c, r * 1.2 + 300.0 * eo(burst), Color(1, 1, 1, 1.0 - burst), 12.0)
+		for i in 18:
+			var col2: Color = cols[i % 6]
+			box(c + Vector2.from_angle(i * TAU / 18.0) * (120.0 + 420.0 * eo(burst)), 22.0, 22.0, Color(col2.r, col2.g, col2.b, 1.0 - burst), burst * 9.0 + i)
+	star(c + Vector2(-350.0, -30.0 + sin(t * 3.0) * 6.0), Z * 0.7 * grow)
+
+
+## 豹子通殺：三顆大骰子從三個方向滾進來、在中間撞成一團；豹子從骰子中間撲出來，三道爪痕劃過對手那一排，再重重落地。
+func _a_leopard() -> void:
+	var c := mid
+	dim(0.3 * fade(0.0, 0.3, 3.2, 3.8))
+	var roll := u(0.2, 1.4)
+	var fly := u(1.8, 2.6)
+	for k in 3:
+		var dirv := Vector2.from_angle(-PI * 0.5 + k * TAU / 3.0)
+		var rest := c + dirv * 96.0 + Vector2(sin(t * 50.0 + k), cos(t * 43.0 + k)) * (4.0 if on(1.4, 1.8) else 0.0)
+		var p := arc_at(c + dirv.rotated(0.5) * Vector2(820.0, 520.0), rest, eo(roll), 120.0)
+		if fly > 0.0:
+			p = rest + dirv * 700.0 * eo(fly) + Vector2(0, 300.0 * fly * fly)
+		die(p, 92.0, (1.0 - roll) * 14.0 + fly * 10.0 + k, int(t * 14.0 + k * 2) % 6 + 1, 1.0 - fly)
+	var clash := u(1.4, 1.9)
+	if clash > 0.0 and clash < 1.0:
+		fan(c, 340.0 * eo(clash), Color(1.0, 0.9, 0.5, 0.8 * (1.0 - clash)), 14, 0.2)
+	if t >= 1.9:   # 三道爪痕
+		var sa := 1.0 - u(2.5, 3.1)
+		var sl := eo(u(1.9, 2.15))
+		for k in 3:
+			var a0 := Vector2(mid.x - 330.0 + k * 90.0, foe_y - 100.0)
+			var b0 := a0 + Vector2(480.0, 200.0) * sl
+			var n := Vector2(480.0, 200.0).normalized().orthogonal() * 11.0
+			quad(a0, a0.lerp(b0, 0.5) - n, b0, a0.lerp(b0, 0.5) + n, Color(1.0, 0.25, 0.2, sa))
+			quad(a0, a0.lerp(b0, 0.5) - n * 0.4, b0, a0.lerp(b0, 0.5) + n * 0.4, Color(1.0, 0.95, 0.85, sa))
+	if t >= 1.8:
+		shd(c + Vector2(0, 100), 90.0, 0.3)
+		rng(c + Vector2(0, 90), 40.0 + 340.0 * eo(u(2.8, 3.4)), Color(1, 0.9, 0.6, fade(2.8, 2.82, 2.85, 3.4)), 10.0)
+		star(Vector2(c.x, c.y - 90.0 * sin(u(1.8, 2.85) * PI)), Z * 1.2 * eb(u(1.8, 2.2)), -0.12 * (1.0 - u(2.6, 2.85)))
+
+
+## 賭一把：一張綠色的賭桌從中間攤開，兩邊的籌碼越疊越高；領域的圖「啪」地蓋在桌上，一顆大骰子摔上來轉個不停。
+func _a_gamble() -> void:
+	var c := mid
+	var a := 1.0 - u(3.5, 3.9)
+	var w := 760.0 * eo(u(0.1, 0.8))
+	dim(0.25 * fade(0.0, 0.3, 3.3, 3.8))
+	box(c + Vector2(0, 8), w + 28.0, 268.0, Color(0.45, 0.28, 0.1, a))
+	box(c + Vector2(0, 8), w + 14.0, 254.0, Color(1.0, 0.8, 0.3, a))
+	box(c + Vector2(0, 8), w, 240.0, Color(0.08, 0.42, 0.26, a))
+	if w > 300.0:
+		draw_arc(c + Vector2(0, 8), 104.0, 0.0, TAU, 40, Color(1, 1, 1, 0.25 * a), 3.0)
+		draw_line(c + Vector2(-w / 2 + 20.0, 8), c + Vector2(w / 2 - 20.0, 8), Color(1, 1, 1, 0.18 * a), 3.0)
+	for sx in [-1.0, 1.0]:   # 兩邊的籌碼越疊越高
+		for s in 3:
+			var col: Color = [Color("e84a5f"), Color("3fa7ff"), Color("ffd23f")][s]
+			for j in int(clampf((t - 0.9 - s * 0.12) * 14.0, 0.0, 6.0 + s * 2)):
+				var at: Vector2 = c + Vector2(sx * (250.0 + s * 46.0), 96.0 - j * 9.0 - s * 14.0)
+				ell(at + Vector2(0, 3), 22.0, 8.0, Color(0.1, 0.07, 0.14, a))
+				ell(at, 22.0, 8.0, Color(col.r, col.g, col.b, a))
+				ell(at, 14.0, 5.0, Color(1, 1, 1, 0.35 * a))
+	var st := u(1.35, 1.6)
+	rng(c + Vector2(-60, 0), 60.0 + 300.0 * eo(u(1.6, 2.2)), Color(1, 0.9, 0.5, fade(1.6, 1.62, 1.65, 2.2)), 10.0)
+	star(c + Vector2(-60.0, 0), Z * lerpf(2.6, 1.0, eo(st)), 0.0, Vector2.ONE, st)
+	if t >= 1.9:
+		die(c + Vector2(190.0, lerpf(-420.0, 30.0, bn(u(1.9, 2.7)))), 78.0, t * 7.0, int(t * 12.0) % 6 + 1, a)
+
+
+## 挖西廖添丁：四張懸賞海報「啪啪啪啪」貼滿牌桌；一道黑影來回閃過三次，每閃一次就有一張海報被劃成兩半掉下去，最後一張被釘上一張預告函。
+func _a_wanted() -> void:
+	var c := mid
+	dim(0.35 * fade(0.0, 0.3, 3.3, 3.8))
+	star(c + Vector2(0, -6.0 + sin(t * 3.0) * 5.0), Z * 0.9 * eb(u(0.0, 0.4)))
+	var places: Array = [Vector2(-370, -50), Vector2(-200, 50), Vector2(200, -60), Vector2(370, 40)]
+	var cuts: Array = [1.1, 1.6, 2.1, 99.0]
+	for k in 4:
+		var at: Vector2 = c + places[k]
+		var slap := u(0.2 + k * 0.18, 0.36 + k * 0.18)
+		if slap <= 0.0:
+			continue
+		var sc := lerpf(2.2, 1.0, eo(slap))
+		var rot := (h(k, 1.0) - 0.5) * 0.5
+		var ct: float = cuts[k]
+		var fall := u(ct, ct + 0.7)
+		var a := (1.0 - fall) * (1.0 - u(3.3, 3.7))
+		for half in 2:   # 一張海報分左右兩半畫，被劃開之後各自掉下去
+			var way := -1.0 if half == 0 else 1.0
+			draw_set_transform(at + Vector2(way * 60.0 * fall, 260.0 * fall * fall), rot + way * 0.6 * fall, Vector2(sc, sc))
+			var x0 := -56.0 if half == 0 else 0.0
+			draw_rect(Rect2(x0, -74.0, 56.0, 148.0), Color(0.93, 0.86, 0.68, a))
+			draw_rect(Rect2(x0, -74.0, 56.0, 26.0), Color(0.7, 0.16, 0.14, a))
+			draw_rect(Rect2(x0 + (12.0 if half == 0 else 0.0), 46.0, 44.0, 7.0), Color(0.3, 0.22, 0.16, a))
+			draw_rect(Rect2(x0 + (12.0 if half == 0 else 0.0), 58.0, 28.0, 7.0), Color(0.3, 0.22, 0.16, a))
+			draw_set_transform(Vector2.ZERO)
+		if fall <= 0.0:
+			pc("c_hero_liao", at + Vector2(0, -2).rotated(rot), 84.0 * sc, rot, a, Vector2.ONE, Color(0.12, 0.08, 0.1))
+	for k in 3:   # 黑影閃過
+		var q := u(1.0 + k * 0.5, 1.25 + k * 0.5)
+		var tgt: Vector2 = c + places[k]
+		if q > 0.0 and q < 1.0:
+			var dirv := Vector2(1.0 if k % 2 == 0 else -1.0, 0.25 * (k - 1))
+			for j in 6:
+				pc("c_hero_liao", tgt + dirv * (lerpf(-760.0, 760.0, q) - j * 46.0), 150.0, 0.0, 0.5 - j * 0.08, Vector2(dirv.x, 1.0), Color(0.05, 0.03, 0.1))
+			draw_line(tgt - dirv * 420.0 * q, tgt + dirv * 420.0 * q, Color(1, 1, 1, 0.9), 5.0)
+		var cut := u(1.1 + k * 0.5, 1.4 + k * 0.5)
+		if cut > 0.0 and cut < 1.0:
+			spark(tgt, 90.0 * (1.0 - cut), Color(1, 1, 1, 1.0 - cut))
+	var pin := u(2.8, 2.95)
+	if pin > 0.0:   # 預告函
+		var at2: Vector2 = c + places[3] + Vector2(14, -14)
+		cardlet(at2 + Vector2(300.0, -300.0) * (1.0 - eo(pin)), 34.0, 0.4 + (1.0 - pin) * 6.0, Color(0.14, 0.1, 0.22, 1.0 - u(3.3, 3.7)), "?")
+		spark(at2, 70.0 * (1.0 - u(2.95, 3.3)), Color(1, 0.9, 0.5, fade(2.95, 2.96, 2.97, 3.3)))
+
+
+## 傳說金漁網：一張金色的大網從自己的英雄那邊撒出來、罩住整個牌桌，網結閃閃發亮；六張牌從對手的手上被網住，跟著網子一起收回來。
+func _a_goldnet() -> void:
+	var c := mid
+	var cast := eo(u(0.2, 1.2))
+	var pull := ei(u(2.6, 3.4))
+	var a := fade(0.2, 0.4, 3.3, 3.7)
+	star(c + Vector2(0, sin(t * 3.0) * 5.0), Z * 0.9 * eb(u(0.0, 0.4)))
+	var org := own_hero.lerp(c, cast).lerp(own_hero, pull)
+	var r := 400.0 * cast * (1.0 - pull * 0.85)
+	var gold := Color(1.0, 0.84, 0.3, a)
+	draw_line(own_hero, org, Color(0.8, 0.6, 0.2, a), 4.0)
+	for i in 16:
+		draw_line(org, org + Vector2.from_angle(i * TAU / 16.0 + t * 0.15) * Vector2(r, r * 0.55), gold, 2.0)
+	for j in 5:
+		draw_set_transform(org, 0.0, Vector2(1.0, 0.55))
+		draw_arc(Vector2.ZERO, maxf(r * (j + 1) / 5.0, 1.0), 0.0, TAU, 48, gold, 4.0 if j == 4 else 2.0)
+		draw_set_transform(Vector2.ZERO)
+	for i in 16:   # 網結上的亮點
+		spark(org + Vector2.from_angle(i * TAU / 16.0 + t * 0.15) * Vector2(r, r * 0.55), 10.0 + 6.0 * sin(t * 7.0 + i), Color(1, 1, 0.8, a * u(1.1, 1.4)))
+	for k in 6:   # 六張牌被網住、拖回來
+		var s0 := 1.3 + k * 0.1
+		if t < s0:
+			continue
+		var hold := c + Vector2((k - 2.5) * 84.0, up * 70.0 + sin(t * 5.0 + k) * 6.0)
+		var pp := (foe_hand + Vector2((k - 2.5) * 70.0, 0)).lerp(hold, eo(u(s0, s0 + 0.7))).lerp(own_hand + Vector2((k - 2.5) * 40.0, 0), pull)
+		cardlet(pp, 36.0, sin(t * 4.0 + k) * 0.25, Color(0.55, 0.3, 0.6, 1.0 - u(3.3, 3.5)), "?")
+
+
+## 夜市怪盜：全場熄燈；月亮亮起來，只看得到他的黑影站在月亮前面；披風一甩掃過整個畫面，他才現出真面目，兩張預告函飛出去蓋成暗招。
+func _a_phantom() -> void:
+	var c := mid + Vector2(0, -6)
+	dim(0.72 * fade(0.0, 0.25, 3.2, 3.8))
+	var moon := fade(0.9, 1.1, 3.2, 3.7)
+	ell(c + Vector2(0, -20), 180.0 * moon, 180.0 * moon, Color(1.0, 0.95, 0.7, 0.9 * moon))
+	ell(c + Vector2(50, -60), 60.0 * moon, 60.0 * moon, Color(1.0, 0.99, 0.88, 0.5 * moon))
+	var shown := u(1.5, 1.65)
+	star(c, Z * 1.2, 0.0, Vector2.ONE, u(0.95, 1.05), Color(shown, shown, shown))
+	var sw := u(1.2, 1.9)
+	if sw > 0.0 and sw < 1.0:   # 披風
+		var x := lerpf(-500.0, 1900.0, sw)
+		quad(Vector2(x - 760.0, 760.0), Vector2(x - 220.0, -40.0), Vector2(x + 120.0, -40.0), Vector2(x + 40.0, 760.0), Color(0.1, 0.04, 0.16, 0.97))
+		tri(Vector2(x - 760.0, 760.0), Vector2(x - 380.0, 200.0), Vector2(x - 560.0, 760.0), Color(0.7, 0.12, 0.2, 0.97))
+	for i in 12:   # 玫瑰花瓣
+		var q := fposmod(t * 0.5 + h(i, 1.0), 1.0)
+		ell(Vector2(c.x - 360.0 + h(i, 2.0) * 720.0 + sin(t * 2.0 + i) * 30.0, c.y - 200.0 + q * 420.0), 9.0, 5.0, Color(0.9, 0.15, 0.25, (1.0 - q) * fade(1.6, 2.0, 3.2, 3.7)), t * 3.0 + i)
+	for k in 2:   # 兩張預告函飛去蓋成暗招
+		var q2 := u(2.5 + k * 0.3, 3.1 + k * 0.3)
+		if q2 > 0.0 and q2 < 1.0:
+			cardlet(arc_at(c + Vector2(40, -20), secret_at + Vector2(k * 34.0, 0), q2, 120.0), 34.0, q2 * 12.0, Color(0.5, 0.2, 0.6), "?")
+
+
+## 廖添丁：一輪大月亮升起來，屋頂連成一片；他在月光下的屋頂上連跳三下、一路撒下銅板，最後翻個身落在月亮前面，三張暗招在他面前攤開。
+func _a_liao() -> void:
+	var c := mid + Vector2(0, -6)
+	var a := fade(0.0, 0.4, 3.3, 3.8)
+	dim(0.55 * a, Color(0.03, 0.04, 0.14))
+	var mr := eo(u(0.0, 0.8))
+	ell(c + Vector2(0, 60.0 - 90.0 * mr), 170.0, 170.0, Color(1.0, 0.93, 0.6, 0.95 * a))
+	ell(c + Vector2(-50, 20.0 - 90.0 * mr), 40.0, 40.0, Color(0.95, 0.85, 0.5, 0.6 * a))
+	var ry := c.y + 130.0
+	for i in 9:   # 屋頂
+		var x0 := 36.0 + i * 125.0
+		var peak := Vector2(x0 + 75.0, ry - 30.0 - 40.0 * h(i, 1.0))
+		tri(Vector2(x0, ry + 40.0), Vector2(x0 + 150.0, ry + 40.0), peak, Color(0.1, 0.1, 0.24, a))
+		box(Vector2(x0 + 75.0, ry + 60.0), 150.0, 44.0, Color(0.1, 0.1, 0.24, a))
+		draw_line(Vector2(x0, ry + 40.0), peak, Color(0.45, 0.48, 0.8, a), 3.0)
+		draw_line(peak, Vector2(x0 + 150.0, ry + 40.0), Color(0.3, 0.32, 0.6, a), 3.0)
+	var xs: Array = [-80.0, 230.0, 420.0, c.x]
+	var p := Vector2(-200.0, ry - 100.0)
+	var rot := 0.0
+	for k in 3:
+		var q := u(0.9 + k * 0.5, 1.3 + k * 0.5)
+		if q <= 0.0:
+			continue
+		var x1: float = xs[k]
+		var x2: float = xs[k + 1]
+		p = Vector2(lerpf(x1, x2, q), ry - 100.0 - sin(q * PI) * (150.0 + k * 40.0))
+		rot = q * TAU if (k == 2 and q < 1.0) else 0.0
+		for j in 4:   # 撒下來的銅板
+			var cq := u(0.9 + k * 0.5 + j * 0.06, 1.9 + k * 0.5 + j * 0.06)
+			if cq > 0.0 and cq < 1.0:
+				coin(Vector2(lerpf(x1, x2, 0.3 + j * 0.15), ry - 220.0 + 420.0 * cq * cq), 11.0, cq * 14.0 + j, 1.0 - cq)
+	rng(p + Vector2(0, 90), 30.0 + 260.0 * eo(u(2.3, 2.9)), Color(1, 0.95, 0.7, fade(2.3, 2.32, 2.35, 2.9)), 8.0)
+	var lit := u(2.3, 2.6)
+	star(p, Z * 1.1, rot, Vector2.ONE, 1.0, Color(lerpf(0.45, 1.0, lit), lerpf(0.5, 1.0, lit), lerpf(0.85, 1.0, lit)))
+	for k in 3:   # 三選一
+		var s0 := 2.7 + k * 0.12
+		if t >= s0:
+			cardlet(p + Vector2((k - 1) * 130.0 * eb(u(s0, s0 + 0.3)), 120.0 + absf(k - 1.0) * 14.0), 44.0, (k - 1) * 0.25, Color(0.5, 0.2, 0.6, 1.0 - u(3.4, 3.7)), "?")
+
+
+## 夜市樁腳俠：一串鞭炮從上面垂下來，由下往上一顆一顆炸開；他從硝煙和紅紙屑裡走出來，身邊三張蓋著的暗招一張一張自己翻開。
+func _a_rigger() -> void:
+	var c := mid + Vector2(0, 6)
+	var n := 12
+	if t < 0.3 + n * 0.13:
+		draw_line(Vector2(c.x, -10.0), Vector2(c.x, 20.0 + (n - 1) * 30.0 * (1.0 - u(0.3, 0.3 + n * 0.13))), Color(0.6, 0.5, 0.3), 3.0)
+	for i in n:
+		var at := Vector2(c.x + sin(i * 1.3) * 16.0, 20.0 + i * 30.0)
+		var boom_t := 0.3 + (n - 1 - i) * 0.13
+		if t < boom_t:
+			box(at, 16.0, 30.0, Color(0.85, 0.12, 0.12), 0.5 if i % 2 == 0 else -0.5)
+			box(at, 16.0, 6.0, Color(1.0, 0.8, 0.25), 0.5 if i % 2 == 0 else -0.5)
+			continue
+		var q := u(boom_t, boom_t + 0.4)
+		if q < 1.0:
+			spark(at, 70.0 * (1.0 - q) + 10.0, Color(1.0, 0.95, 0.6, 1.0 - q))
+			for j in 6:
+				box(at + Vector2.from_angle(j * TAU / 6.0 + i) * 90.0 * eo(q), 8.0, 8.0, Color(0.9, 0.15, 0.15, 1.0 - q), q * 9.0)
+		puff(at + Vector2(sin(i * 2.0) * 30.0, -20.0 * u(boom_t, boom_t + 2.0)), 40.0 + 50.0 * u(boom_t, boom_t + 1.2), 0.45 * (1.0 - u(boom_t + 0.6, boom_t + 1.8)), Color(0.9, 0.88, 0.85))
+	for i in 40:   # 紅紙屑
+		var q2 := fposmod(t * (0.4 + 0.3 * h(i, 1.0)) + h(i, 2.0), 1.0)
+		box(Vector2(c.x - 300.0 + h(i, 3.0) * 600.0 + sin(t * 3.0 + i) * 20.0, -20.0 + q2 * 560.0), 8.0, 12.0 * absf(cos(t * 5.0 + i)) + 2.0, Color(0.9, 0.15, 0.15, fade(0.5, 1.0, 2.6, 3.4)), t * 2.0 + i)
+	var ent := eo(u(1.3, 2.0))
+	shd(c + Vector2(0, 100), 84.0 * ent, 0.3)
+	star(c + Vector2(0, 30.0 * (1.0 - ent)), Z * 1.1 * lerpf(0.85, 1.0, ent), 0.0, Vector2.ONE, ent)
+	for k in 3:   # 三張蓋著的暗招一張一張自己翻開
+		var at2 := c + Vector2((k - 1) * 220.0, 40.0 - (1.0 - absf(k - 1.0)) * 200.0 + sin(t * 4.0 + k) * 5.0)
+		var pop := eb(u(1.9 + k * 0.1, 2.2 + k * 0.1))
+		var fl := u(2.3 + k * 0.3, 2.6 + k * 0.3)
+		if pop > 0.0:
+			var ca := 1.0 - u(3.3, 3.6)
+			cardlet(at2, 50.0 * pop, (k - 1) * 0.15, Color(0.5, 0.2, 0.6, ca) if fl < 0.5 else Color(1.0, 0.75, 0.25, ca), "?" if fl < 0.5 else "!", cos(fl * PI))
+			if fl > 0.5 and fl < 1.0:
+				rng(at2, 30.0 + 80.0 * (fl - 0.5) * 2.0, Color(1, 0.95, 0.6, 1.0 - (fl - 0.5) * 2.0), 6.0)
+
+
+## 怪盜雞排：倒吊著順著一條繩子從上面滑下來，翻個身落地；手上「唰」地攤開一把牌，一張一張像飛鏢射向敵人（這場翻開過幾個暗招就射幾張）。
+func _a_cutlet() -> void:
+	var c := mid + Vector2(0, 6)
+	dim(0.3 * fade(0.0, 0.3, 3.2, 3.8))
+	var down := eo(u(0.2, 1.3))
+	var flipq := u(1.3, 1.55)
+	var hang := Vector2(c.x, lerpf(-180.0, c.y - 50.0, down) + sin(t * 3.0) * 6.0 * (1.0 - flipq))
+	draw_line(Vector2(c.x, -20.0), hang, Color(0.75, 0.68, 0.5, 1.0 - u(1.5, 1.9)), 5.0)
+	var p := Vector2(c.x, lerpf(hang.y + 90.0, c.y, flipq))
+	shd(c + Vector2(0, 100), 84.0 * down, 0.3)
+	rng(c + Vector2(0, 90), 30.0 + 240.0 * eo(u(1.5, 2.0)), Color(1, 1, 1, fade(1.5, 1.52, 1.55, 2.0)), 7.0)
+	star(p, Z * 1.1, PI * (1.0 - eo(flipq)) + sin(t * 2.0) * 0.08 * (1.0 - flipq))
+	var n := clampi(int(num.get("flips", 5)), 4, 8)
+	var targets: Array = spots(foes, foe_y).duplicate()
+	targets.append(foe_hero)
+	for k in n:
+		var s0 := 1.9 + k * (0.9 / n)
+		var lean := (k - (n - 1) / 2.0) * 0.26
+		var held := p + Vector2.from_angle(-PI * 0.5 + lean) * 140.0 * eb(u(1.55, 1.85)) * Vector2(1.0, -up)
+		var f: Vector2 = targets[k % targets.size()]
+		var q := u(s0, s0 + 0.3)
+		if t >= 1.55 and q < 1.0:
+			if q > 0.0:
+				draw_line(held.lerp(f, ei(q) * 0.6), held.lerp(f, ei(q)), Color(1, 1, 1, 0.6), 3.0)
+			cardlet(held.lerp(f, ei(q)), 30.0, lean + q * 14.0, Color(0.96, 0.9, 0.78), "")
+		var hit := u(s0 + 0.3, s0 + 0.65)
+		if hit > 0.0 and hit < 1.0:
+			rng(f, 14.0 + 60.0 * hit, Color(1.0, 0.85, 0.4, 1.0 - hit), 7.0)
+			spark(f, 50.0 * (1.0 - hit), Color(1, 1, 1, 1.0 - hit))
+
+
+## 豆豆先生：從天上轉著掉下來、「啪」地整個扁掉，彈兩下滑到聚光燈下；左看右看沒人注意，伸手從對手的手牌摸走一張。
+func _a_bean() -> void:
+	var c := mid + Vector2(0, 6)
+	var g := c.y + 10.0
+	var a := fade(0.0, 0.3, 3.3, 3.8)
+	ell(Vector2(c.x, g + 92.0), 210.0 * a, 46.0 * a, Color(1.0, 0.98, 0.8, 0.22 * a))
+	beam(Vector2(c.x + 260.0, -20.0), Vector2(c.x, g + 92.0), 12.0, 190.0, Color(1.0, 0.98, 0.8, 0.12 * a))
+	var p := Vector2(c.x - 140.0, g)
+	var rot := 0.0
+	var sq := Vector2.ONE
+	if t < 0.9:   # 從天上轉著掉下來
+		p.y = lerpf(-200.0, g, ei(u(0.2, 0.9)))
+		rot = t * 12.0
+	elif t < 1.2:   # 啪，整個扁掉
+		var q1 := u(0.9, 1.2)
+		sq = Vector2(1.0 + 0.6 * (1.0 - q1), 1.0 - 0.55 * (1.0 - q1))
+		p.y = g + 50.0 * (1.0 - q1)
+	elif t < 2.0:   # 彈兩下，一邊彈一邊滑到中間
+		var q2 := u(1.2, 2.0)
+		p = Vector2(lerpf(c.x - 140.0, c.x, q2), g - absf(sin(q2 * PI * 2.0)) * (120.0 - 60.0 * q2))
+		sq = Vector2(1.0 - 0.14 * cos(q2 * PI * 4.0), 1.0 + 0.14 * cos(q2 * PI * 4.0))
+	else:
+		p = Vector2(c.x, g)
+		if t < 2.6:   # 左看右看
+			sq = Vector2(-1.0 if int((t - 2.0) * 5.0) % 2 == 0 else 1.0, 1.0)
+		elif t < 3.2:   # 伸手
+			sq = Vector2(1.0 + 0.1 * sin(u(2.6, 3.2) * PI), 1.0 - 0.1 * sin(u(2.6, 3.2) * PI))
+	if on(0.9, 1.5):
+		for i in 6:
+			puff(Vector2(c.x - 140.0 + (i - 2.5) * 50.0 * u(0.9, 1.5), g + 96.0), 22.0, 0.5 * (1.0 - u(0.9, 1.5)))
+		rng(Vector2(c.x - 140.0, g + 90.0), 30.0 + 260.0 * eo(u(0.9, 1.5)), Color(1, 1, 1, 1.0 - u(0.9, 1.5)), 8.0)
+	shd(Vector2(p.x, g + 96.0), 84.0, 0.3 * a)
+	star(p, Z * 1.1, rot, sq)
+	var steal := u(2.6, 3.1)
+	if steal > 0.0:   # 從對手手上摸一張牌
+		var from := foe_hand + Vector2(-40.0, 0)
+		var hold := p + Vector2(120.0, -100.0)
+		var pp := arc_at(from, hold, eo(steal), 60.0)
+		if steal < 1.0:
+			for j in 8:
+				ell(from.lerp(pp, j / 8.0), 4.0, 4.0, Color(1, 1, 1, 0.5))
+		cardlet(pp, 40.0, sin(t * 6.0) * 0.15, Color(0.55, 0.3, 0.6, 1.0 - u(3.4, 3.65)), "?")
+		spark(hold + Vector2(34, -44), 34.0 * fade(3.1, 3.2, 3.3, 3.6), Color(1, 1, 0.7, fade(3.1, 3.2, 3.3, 3.6)))

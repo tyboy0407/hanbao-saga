@@ -116,7 +116,7 @@ static var CARDS: Dictionary = {
 	squid = {name = "烤魷魚船長", art = "🦑", rar = 2, cost = 5, type = "minion", atk = 5, hp = 4, kw = ["charge"]},
 	elder = {name = "臭豆腐長老", art = "🧙", rar = 3, cost = 6, type = "minion", atk = 4, hp = 6, kw = ["taunt"],
 		text = "【打烊】對所有敵人造成 1 點傷害。", end_turn = {op = "damage_all_enemies", n = 1}},
-	fortune = {name = "財神爺", art = "🤑", rar = 4, show = {theme = "gold", tag = "夜市首富", say = "恭喜發財，銅板拿來！"}, cost = 7, type = "minion", atk = 5, hp = 7,
+	fortune = {name = "財神爺", art = "🤑", rar = 4, cost = 7, type = "minion", atk = 5, hp = 7,
 		text = "【登場】你的銅板上限變成 10，並抽 2 張牌。", battlecry = [{op = "max_coins", n = 10}, {op = "draw", n = 2}]},
 
 	# ---- 中立法術 ----
@@ -151,7 +151,7 @@ static var CARDS: Dictionary = {
 		play = {op = "damage_random_enemy", n = 1, times = 4, spell = true}},
 	master = {name = "鹹酥雞大師", art = "👨‍🍳", rar = 3, cost = 5, type = "minion", atk = 4, hp = 5, cls = "chicken",
 		text = "【重口味】你的法術傷害 +2。", spell_power = 2},
-	inferno = {name = "地獄辣雞排王", art = "👹", rar = 4, show = {theme = "fire", tag = "辣度破表", say = "大辣！不辣不要錢！"}, cost = 8, type = "minion", atk = 7, hp = 7, cls = "chicken",
+	inferno = {name = "地獄辣雞排王", art = "👹", rar = 4, cost = 8, type = "minion", atk = 7, hp = 7, cls = "chicken",
 		text = "【登場】對所有敵人造成 3 點傷害。", battlecry = {op = "damage_all_enemies", n = 3}},
 
 	# ---- 珍奶女王 ----
@@ -172,7 +172,7 @@ static var CARDS: Dictionary = {
 		text = "【打烊】召喚一顆 1/1 的珍珠。", end_turn = {op = "summon", id = "pearl", count = 1}},
 	general = {name = "珍珠將軍", art = "🎖", rar = 3, cost = 5, type = "minion", atk = 4, hp = 4, cls = "boba",
 		text = "【登場】你的其他手下 +2/+2。", ai_cond = "own_min2", battlecry = {op = "buff_others", a = 2, h = 2}},
-	flood = {name = "千珠齊發", art = "🌊", rar = 4, show = {theme = "pearl", tag = "珍珠海嘯", say = "珍珠，全部加滿！"}, cost = 8, type = "spell", cls = "boba", text = "召喚珍珠直到場上放滿，然後你的所有手下 +2/+2。",
+	flood = {name = "千珠齊發", art = "🌊", rar = 4, cost = 8, type = "spell", cls = "boba", text = "召喚珍珠直到場上放滿，然後你的所有手下 +2/+2。",
 		play = [{op = "summon", id = "pearl", count = 7}, {op = "buff_all", a = 2, h = 2}]},
 
 	# ---- 豆花阿嬤 ----
@@ -192,7 +192,7 @@ static var CARDS: Dictionary = {
 		ai_cond = "own_min2", play = {op = "give_shield_all"}},
 	protector = {name = "粉圓大護法", art = "💂", rar = 3, cost = 6, type = "minion", atk = 5, hp = 7, cls = "tofu", kw = ["taunt"],
 		text = "【登場】你的英雄回復 4 點生命。", battlecry = {op = "heal_hero", n = 4}},
-	sage = {name = "豆花宗師", art = "🧓", rar = 4, show = {theme = "tofu", tag = "一代宗師", say = "心靜，豆花自然滑。"}, cost = 8, type = "minion", atk = 5, hp = 8, cls = "tofu", kw = ["taunt", "shield"],
+	sage = {name = "豆花宗師", art = "🧓", rar = 4, cost = 8, type = "minion", atk = 5, hp = 8, cls = "tofu", kw = ["taunt", "shield"],
 		text = "【打烊】你的英雄回復 3 點生命。", end_turn = {op = "heal_hero", n = 3}},
 
 	# ---- 剉冰小妹：凍住對手，再收拾動不了的敵人 ----
@@ -212,7 +212,7 @@ static var CARDS: Dictionary = {
 		text = "【打烊】凍結一個隨機敵方手下。", end_turn = {op = "freeze_random"}},
 	snowgiant = {name = "雪花冰巨人", art = "⛄", rar = 3, cost = 6, type = "minion", atk = 5, hp = 6, cls = "ice", kw = ["taunt"],
 		text = "【登場】凍結所有敵人。抽一張牌。", battlecry = [{op = "freeze_enemies"}, {op = "draw", n = 1}]},
-	icelord = {name = "八寶冰大帝", art = "👑", rar = 4, show = {theme = "ice", tag = "冰封夜市", say = "通通給我冷靜一下！"}, cost = 8, type = "minion", atk = 6, hp = 7, cls = "ice",
+	icelord = {name = "八寶冰大帝", art = "👑", rar = 4, cost = 8, type = "minion", atk = 6, hp = 7, cls = "ice",
 		text = "【登場】凍結所有敵人。\n【打烊】被凍結的敵人受到 2 點傷害。",
 		battlecry = {op = "freeze_enemies"}, end_turn = {op = "damage_frozen_enemies", n = 2}},
 
@@ -233,7 +233,7 @@ static var CARDS: Dictionary = {
 		text = "【登場】複製對手牌庫裡的一張牌，放進你的手牌。", battlecry = {op = "copy_deck", n = 1}},
 	champion = {name = "撈魚冠軍", art = "🏆", rar = 3, cost = 5, type = "minion", atk = 4, hp = 4, cls = "goldfish",
 		text = "【登場】隨機把一個攻擊力 3 以下的敵方手下撈過來，變成你的。", battlecry = {op = "steal_minion", n = 3}},
-	koi = {name = "黃金錦鯉王", art = "🎏", rar = 4, show = {theme = "water", tag = "鯉躍龍門", say = "好運，游過來了！"}, cost = 7, type = "minion", atk = 4, hp = 4, cls = "goldfish", kw = ["taunt"],
+	koi = {name = "黃金錦鯉王", art = "🎏", rar = 4, cost = 7, type = "minion", atk = 4, hp = 4, cls = "goldfish", kw = ["taunt"],
 		text = "【登場】你每有一張手牌，就 +1/+1。", battlecry = {op = "buff_self_per_hand"}},
 
 	# ---- 熱炒大哥：手下蓋著鍋蓋衝出去 ----
@@ -252,7 +252,7 @@ static var CARDS: Dictionary = {
 		text = "【打烊】重新獲得【鍋蓋】。", end_turn = {op = "shield_self"}},
 	bosslady = {name = "熱炒店老闆娘", art = "👩‍🍳", rar = 3, cost = 6, type = "minion", atk = 5, hp = 5, cls = "wok",
 		text = "【登場】你的所有手下獲得【鍋蓋】，其他手下再 +1/+1。", battlecry = [{op = "give_shield_all"}, {op = "buff_others", a = 1, h = 1}]},
-	wokking = {name = "鑊氣之王", art = "🤴", rar = 4, show = {theme = "wok", tag = "大火快炒", say = "鑊氣，才是靈魂！"}, cost = 8, type = "minion", atk = 6, hp = 6, cls = "wok", kw = ["charge", "shield"],
+	wokking = {name = "鑊氣之王", art = "🤴", rar = 4, cost = 8, type = "minion", atk = 6, hp = 6, cls = "wok", kw = ["charge", "shield"],
 		text = "【打烊】你的所有手下獲得【鍋蓋】。", end_turn = {op = "give_shield_all"}},
 }
 
@@ -361,59 +361,6 @@ static func pool(group: String = "", series: String = "") -> Array:
 
 static func rar_of(id: String) -> int:
 	return CARDS[id].get("rar", 0)
-
-
-## 頂級憨包的專屬登場秀（main.gd 的 top_show()）用的花樣主題：滿場飛的東西怎麼動（fx.gd 的 Parade）、飛哪一張小圖、三個顏色。
-## img 是空的就飛這張卡自己的圖。卡片資料可以帶 show = {theme, tag, say}：theme 是這裡的鍵，tag 是名字上面那行稱號，
-## say 是登場台詞；沒填的由 show_of() 照攤販和類型挑。工作室裡稀有度選頂級憨包就會出現這三格。
-const SHOWS := {
-	star = {name = "星光", move = "orbit", img = "", cols = ["ffffff", "ffd23f", "ba92f2"]},
-	gold = {name = "紅包雨", move = "rain", img = "coin", cols = ["ffd23f", "ff6b4a", "fff2b0"]},
-	fire = {name = "辣椒烈火", move = "rise", img = "chili", cols = ["ff5a2a", "ffb03a", "ffe9a8"]},
-	ice = {name = "暴風雪", move = "swirl", img = "snowball", cols = ["8fdcff", "e8f8ff", "5aa8e8"]},
-	pearl = {name = "珍珠爆彈", move = "burst", img = "pearl", cols = ["c68c56", "ffe9c8", "6a3e26"]},
-	tofu = {name = "豆花香", move = "rise", img = "douhua", cols = ["fff8e4", "9ce26c", "f4e0ba"]},
-	water = {name = "魚群衝過", move = "dash", img = "fish", cols = ["3e80e2", "90c6ff", "ffd23f"]},
-	wok = {name = "鑊氣火花", move = "burst", img = "sparks", cols = ["ff7a3a", "ffd23f", "ffe9a8"]},
-	dice = {name = "骰子繞圈", move = "orbit", img = "c_fd_luck", cols = ["ffd23f", "ff5a6a", "ffffff"]},
-	toy = {name = "布偶雨", move = "rain", img = "doll", cols = ["f272a2", "ffd23f", "7ce2d2"]},
-	shadow = {name = "暗影疾走", move = "dash", img = "", cols = ["8050c2", "ba92f2", "ffd23f"]},
-	bug = {name = "蟲蟲旋風", move = "swirl", img = "", cols = ["9c643a", "9ce26c", "6a3e26"]},
-}
-const SHOW_TAG_MAX := 8
-const SHOW_SAY_MAX := 18
-const SHOW_BY_CLS := {chicken = "fire", boba = "pearl", tofu = "tofu", ice = "ice", goldfish = "water", wok = "wok"}
-const SHOW_SAY := {minion = "全夜市，都給我讓開！", spell = "這一招，看好了！", field = "從現在起，這裡我說了算！",
-	quest = "這個任務，我接了！", hero = "換我上場了！", secret = "噓……"}
-
-
-## 這張卡登場秀的完整設定：{theme, move, img, cols, tag, say}。img 一定有值（沒指定就是卡片自己的圖）。
-static func show_of(id: String) -> Dictionary:
-	var d: Dictionary = CARDS[id]
-	var sh: Dictionary = d.get("show", {})
-	var theme := str(sh.get("theme", ""))
-	if not SHOWS.has(theme):
-		theme = SHOW_BY_CLS.get(d.get("cls", "neutral"), "star")
-	var t: Dictionary = SHOWS[theme]
-	var tag := str(sh.get("tag", ""))
-	var say := str(sh.get("say", ""))
-	return {theme = theme, move = t.move, img = str(t.img) if str(t.img) != "" else base_of(id), cols = t.cols,
-		tag = tag if tag != "" else str(RARITY[d.get("rar", 0)].name), say = say if say != "" else str(SHOW_SAY.get(d.type, SHOW_SAY.minion))}
-
-
-static func _show_clean(raw) -> Dictionary:
-	var out := {}
-	if not (raw is Dictionary):
-		return out
-	if SHOWS.has(str(raw.get("theme", ""))):
-		out.theme = str(raw.theme)
-	var tag := str(raw.get("tag", "")).strip_edges().left(SHOW_TAG_MAX)
-	if tag != "":
-		out.tag = tag
-	var say := str(raw.get("say", "")).strip_edges().left(SHOW_SAY_MAX)
-	if say != "":
-		out.say = say
-	return out
 
 
 ## 一副牌組裡，這張卡最多能放幾張（領域卡和任務卡只要一張，收藏也收一張就算收滿）。
@@ -830,9 +777,6 @@ static func _build_card(c: Dictionary):
 		d.cls = cls
 	if c.get("token", false) == true:
 		d.token = true   # 只能用效果拿到：不放進卡包、圖鑑和三選一
-	var sh := _show_clean(c.get("show"))
-	if not sh.is_empty():
-		d.show = sh   # 頂級憨包的登場秀：主題、稱號、台詞
 	var keys: Array = ["play"]
 	if type == "hero":   # 角色卡：play 是變身時的效果，power 是換上的英雄能力
 		keys = ["play", "power"]
