@@ -2611,7 +2611,7 @@ func stamp(parent: Node, pos: Vector2, text: String) -> Control:
 	var red := Color("c8281e")
 	panel(st, Rect2(0, 0, 84, 84), sb(Color(1, 1, 1, 0.55), red, 5, 42))
 	panel(st, Rect2(8, 8, 68, 68), sb(Color(1, 1, 1, 0.0), red, 2, 34))
-	label(st, Rect2(0, 15, 84, 34), text, 24, red, true)
+	label(st, Rect2(0, 15, 84, 34), text, 24 if text.length() <= 2 else 19, red, true)
 	label(st, Rect2(0, 47, 84, 20), "明星夜市", 12, red, true)
 	return st
 
@@ -8195,7 +8195,7 @@ func start_turn(pi: int) -> void:
 		float_text(P(0).hero.uid, "十點了，不能叫賣！", Color("9fd8ff"), "buff")
 	var p := P(pi)
 	p.max_coins = mini(MAX_COINS, p.max_coins + 1)
-	p.coins = p.max_coins
+	p.coins = mini(MAX_COINS, p.max_coins + srule("bargain"))
 	p.power_used = false
 	p["mplay"] = 0
 	p["tplay"] = 0
@@ -13649,6 +13649,7 @@ func dev_mode() -> void:
 				await frames(3)
 				await dev_uitest_war()
 				await dev_uitest_war2()
+				await dev_uitest_war3()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16066,6 +16067,7 @@ func dev_uitest() -> void:
 	await dev_uitest_story()
 	await dev_uitest_war()
 	await dev_uitest_war2()
+	await dev_uitest_war3()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17654,7 +17656,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 2)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 3)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -17769,7 +17771,7 @@ func dev_uitest_war2() -> void:
 	render_story()
 	await frames(2)
 	await shot(dir + "/uitest_war2_done.png")
-	dev_check("全破後首頁還是看第二章（最後一章）", war_now() == wid and war_view == wid)
+	dev_check("全破後下一章開放，首頁還停在剛打完的這一章", war_now() == "airfield" and war_view == wid)
 	# ---- 存檔
 	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
 	bag.story.done[wid] = 99
@@ -17777,6 +17779,157 @@ func dev_uitest_war2() -> void:
 	prof.skins = {}
 	load_extras(bag)
 	dev_check("讀存檔：第二章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {mochi = "bk_pomp"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第三章（南機場夜市篇）：資料、開放順序、銅板價的規則、限定獎勵。
+func dev_uitest_war3() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "airfield"
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("南機場夜市篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("南機場篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["nj_jiaozi", "nj_stinky", "nj_captain"]
+	dev_check("南機場篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("南機場篇造型、卡背、水餃、紙飛機、旋轉樓梯的圖都在", art_tex(str(META.SKINS.nj_pilot.img)) != null and art_tex(str(META.WAR_BACKS[2].img)) != null
+		and art_tex("nj_dump") != null and art_tex("nj_plane") != null and art_tex("fd_stairs") != null)
+	dev_check("老機長有自己的登場動畫，紙飛機上場就能攻擊", ACTS.key_of("nj_captain") == "airshow" and DB.CARDS.nj_plane.kw.has("charge"))
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第三章要第二章全破才開放", not war_open(wid) and war_now() == "bangka")
+	prof.story.done["bangka"] = 8
+	dev_check("第二章全破：第三章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第三章", screen == "story" and war_view == wid)
+	await shot(dir + "/uitest_war3.png")
+	await dev_click(o + Vector2(112 + 129, 512))
+	await frames(2)
+	dev_check("點路線上的艋舺夜市：回頭看第二章", war_view == "bangka")
+	await dev_click(o + Vector2(112 + 129 * 2, 512))
+	await frames(2)
+	await dev_click(o + Vector2(600, 150))
+	dev_check("點回南機場夜市、進第一關：上場的是劇情指定的雞排阿伯", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "chicken")
+	await frames(2)
+	await shot(dir + "/uitest_war3_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	dev_check("第一關：對手是門神阿姨，雙方生命都是 40", hero_name(1) == "門神阿姨" and rule("feast") and int(P(0).hero.max_hp) == 40)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	dev_check("銅板價：回合開始時多 1 枚銅板", srule("bargain") == 1 and int(P(0).coins) == mini(MAX_COINS, int(P(0).max_coins) + 1))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到卡背「南機場紙飛機」", prof.extras.has("back:%d" % (META.WAR_N + 2)) and str(META.look_extra("back", META.WAR_N + 2).name) == "南機場紙飛機")
+	await dev_story_at(wid, 2)
+	P(1).board = []
+	G.turn = int(stages[2].sr.every) * 2
+	await story_foe_turn()
+	var wave_ok: bool = P(1).board.size() == 1 and str(P(1).board[0].id) == "nj_dump"
+	var jz: Dictionary = mk_minion("nj_jiaozi", 0)
+	P(0).board = [jz]
+	await run_effect(DB.CARDS.nj_jiaozi.battlecry, 0, jz, null)
+	dev_check("第三關：每 %d 個回合多一顆水餃；手工水餃登場再包一顆" % int(stages[2].sr.every), wave_ok and P(0).board.size() == 2 and str(P(0).board[1].id) == "nj_dump")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到兩張手工水餃", owned("nj_jiaozi") == 2)
+	await dev_story_at(wid, 3)
+	dev_check("第四關：開場就有領域「旋轉樓梯」（抽對方的牌）", str(G.field.id) == "fd_stairs" and fld("swap_draw") > 0)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到造型，直接換上：雞蛋糕寶寶戴上飛行帽", prof.extras.has("skin:nj_pilot") and my_skins() == {eggcake = "nj_pilot"} and card_img("eggcake") == "nj_pilot")
+	await dev_story_at(wid, 4)
+	var st_tofu: Dictionary = mk_minion("nj_stinky", 0)
+	var atk0 := int(st_tofu.atk)
+	P(0).board = [st_tofu]
+	await run_effect(DB.CARDS.nj_stinky.end_turn, 0, st_tofu, null)
+	dev_check("第五關：撐過 %d 回合就贏；現蒸臭豆腐打烊時攻擊力 +1" % srule("survive"), srule("survive") == int(stages[4].sr.survive) and int(st_tofu.atk) == atk0 + 1
+		and str(stages[4].rule[1]).contains("%d 回合" % srule("survive")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第五關過關拿到兩張現蒸臭豆腐", owned("nj_stinky") == 2)
+	await dev_story_at(wid, 5)
+	dev_check("第六關：開場就有領域「阿嬤的灶腳」", str(G.field.id) == "fd_kitchen" and fld("heal_up") == 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	war_hero = "boba"
+	await dev_story_at(wid, 6)
+	var egg: Dictionary = mk_minion("egg", 0)
+	dev_check("第七關：挑的攤販跟對手一樣就換人，所有手下上場 +1/+2", P(0).hero_id == "boba" and P(1).hero_id == "wok"
+		and int(egg.atk) == int(DB.CARDS.egg.atk) + 1 and int(egg.hp) == int(DB.CARDS.egg.hp) + 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var every := int(stages[7].sr.every)
+	var boss_ok: bool = hero_name(1) == "老機長" and int(P(1).hero.max_hp) == 30 + int(stages[7].hp)
+	P(1).board = []
+	G.turn = every * 2
+	await story_foe_turn()
+	dev_check("頭目是老機長，每 %d 個回合飛來一架紙飛機" % every, boss_ok and P(1).board.size() == 1 and str(P(1).board[0].id) == "nj_plane")
+	P(0).board = []
+	await run_effect(DB.CARDS.nj_captain.battlecry, 0, null, null)
+	dev_check("老機長登場：召喚三架紙飛機", P(0).board.size() == 3 and P(0).board.all(func(m) -> bool: return str(m.id) == "nj_plane"))
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war3_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到老機長和稱號「南機場明星攤」", tale_done(wid) == 8 and owned("nj_captain") == 1 and title_have(META.title("war_airfield")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war3_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第三章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {eggcake = "nj_pilot"})
 	war_pick = {}
 	war_view = ""
 	prof = keep

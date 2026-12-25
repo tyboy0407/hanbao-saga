@@ -1514,6 +1514,46 @@ def build():
     a("bk_arch", wag([21, 22, 23], (3, 12), deg=12, period=16), wag([25, 26, 27], (28, 12), deg=12, period=16, phase=4),  # 艋舺紅牌樓：兩盞燈籠輪流晃、金匾掃過一道光、屋簷閃光
       fx("glint", rect=(10, 13, 21, 19), at=8, span=6), fx("sparkle", pts=[(15, 1, 22), (2, 8, 4), (29, 8, 12)], small=True))
 
+    # ---- 明星夜市戰役：南機場夜市篇 ----
+    ONCE = rep((0, 0), 18) + [(0, -1), (0, -2), (0, -2), (0, -1)] + rep((0, 0), 10)   # 一個循環只跳一下
+    a("nj_gate", breathe(20, ops=[4, 6, 7, 8], lag=[7, 8]), blink(), wave([7], 22),  # 雞肉飯門神阿姨：頭巾的結飄、挑一下眉、把碗端高、飯冒熱氣
+      move([11], rep((0, 0), 26) + rep((0, -1), 4) + rep((0, 0), 2)), move([16, 19, 21], rep((0, 0), 20) + rep((0, -1), 8) + rep((0, 0), 4)),
+      fx("steam", x=26, y=15, n=2, gap=4, rise=5))
+    a("nj_cart", breathe(17, ops=[3, 4, 5, 6, 7], lag=[6, 7]), move([26], ONCE), move([24], ONCE, phase=-1),  # 燒餅推車伯：最上面兩塊燒餅彈一下、鬍子動一動、手在把手上拍、燒餅冒熱氣
+      move([12], rep((0, 0), 4) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1)] + rep((0, 0), 22)),
+      move([14], rep((0, 0), 12) + rep((0, -1), 2) + rep((0, 0), 2)), fx("steam", x=5, y=12, n=2, gap=5, rise=5),
+      fx("sparkle", pts=[(3, 16, 26)], small=True, c="W"))
+    TAP = rep(0, 8) + [-10, -10, 0, 0, -10, -10, 0, 0]
+    a("nj_sis", breathe(21, ops=[7, 8, 9, 10], lag=[7]), blink(), wag([0, 1, 2], (27, 20), poses=TAP),  # 水餃大姊：擀麵棍敲兩下、把水餃往上拋一下
+      move([(23, 28)], rep((0, 0), 20) + [(0, -1), (0, -2), (0, -3), (0, -3), (0, -2), (0, -1)] + rep((0, 0), 6)),
+      fx("sparkle", pts=[(5, 17, 23)], small=True, c="W"))
+    a("nj_kid", breathe(22, ops=[6, 7, 8, 9], lag=[9]), blink(), wag([20, 21], (26, 13), deg=7, period=8),  # 紙飛機小弟：手上的紙飛機晃來晃去準備射出去
+      fx("sparkle", pts=[(30, 2, 12), (8, 23, 28)], small=True, c="W"))
+    a("nj_steam", breathe(17, period=32, ops=[3, 4, 6], lag=[6]), blink([10], at=tuple(range(12, 22))),  # 蒸臭豆腐老闆：慢慢呼吸、打瞌睡、沙漏的沙一直漏、蒸籠冒濃濃的蒸氣
+      show([17], ev(lambda f: f % 4 < 2)), show([18], ev(lambda f: f % 4 >= 2)), move([0], RISE),
+      fx("zzz", x=24, y=4, period=32, life=10, t0=12, rise=4), fx("steam", x=12, y=19, n=2, gap=20, rise=7),
+      fx("glint", rect=(25, 10, 29, 17), at=26, span=4))
+    a("nj_sweet", breathe(20, ops=[1]), blink(), move([24], UP8), move([25], UP8, phase=3), move([26], UP8, phase=5),  # 圓仔湯阿姨：碗裡的湯圓輪流浮起來、舉一下湯杓、湯冒熱氣
+      move([13, 14, 19], rep((0, 0), 12) + rep((0, -1), 4)), fx("steam", x=3, y=21, n=1, rise=5),
+      fx("sparkle", pts=[(24, 9, 14)], small=True, c="W"))
+    a("nj_captain", breathe(20, ops=[12, 16, 20, 22], lag=[16, 20, 22]), blink(), wave([2], 7, sign=-1), wave([0], 6, sign=-1, phase=2),  # 老機長：圍巾被風吹得一直飄、護目鏡反光、鬍子抖兩下、紙飛機蓄勢待發
+      move([29], rep((0, 0), 20) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1)] + rep((0, 0), 6)),
+      wag([33, 34], (25, 15), deg=5, period=16), fx("glint", rect=(6, 4, 20, 8), at=10, span=6),
+      fx("glint", rect=(0, 24, 22, 31), at=22, span=8), fx("sparkle", pts=[(30, 1, 14), (4, 28, 30)], small=True, c="W"))
+    a("nj_dump", breathe(25, wide=True), blink(), fx("steam", x=16, y=7, n=2, gap=10, rise=5),  # 水餃：軟軟地呼吸、輕輕跳一下、冒熱氣
+      move(None, rep((0, 0), 24) + [(0, -1), (0, -1), (0, -2), (0, -2), (0, -1), (0, -1)] + rep((0, 0), 2)))
+    a("nj_jiaozi", breathe(18, ops=[(24, 30)], wide=True), blink(), move([(3, 8)], rep((0, 0), 10) + rep((0, -1), 2) + rep((0, 0), 4)),  # 手工水餃：最上面那顆軟軟地呼吸、兩邊的水餃輪流動一下、醬油碟反光
+      move([(10, 15)], rep((0, 0), 10) + rep((0, -1), 2) + rep((0, 0), 4), phase=8), fx("steam", x=15, y=5, n=2, gap=10, rise=5),
+      fx("sparkle", pts=[(22, 26, 20)], small=True, c="W"))
+    a("nj_stinky", breathe(21, ops=[9], wide=True), blink(), move([7], UP16, phase=4), move([8], UP16, phase=12),  # 現蒸臭豆腐：前面那塊豆腐軟軟地晃、後面兩塊在湯裡浮浮沉沉、蒸氣一直冒
+      move([0], RISE), move([1], RISE, phase=4), fx("steam", x=16, y=8, n=3, gap=6, rise=7))
+    a("nj_plane", bob(ops=[1, 2, 4]), blink(), move([0], [(0, 0), (0, 0), (-1, 1), (-1, 1), (-2, 2), (-2, 2), (0, 0), (0, 0)]),  # 紙飛機：上下飄、尾巴的風一道一道往後退、機翼掃過一道光
+      show([0], ev(lambda f: f % 8 < 6)), fx("glint", rect=(2, 3, 29, 19), at=10, span=8))
+    a("nj_pilot", breathe(26, lag=[2]), blink(at=(26, 27)), wag([0], (7, 18), poses=FLAP), wag([1], (24, 18), poses=NFLAP),  # 小飛官雞蛋糕：跟雞蛋糕寶寶一樣拍翅膀、跳一下，圍巾飄、護目鏡反光
+      hop(14, 26), wave([18], 9, sign=-1), fx("glint", rect=(9, 8, 22, 12), at=4, span=5))
+    a("fd_stairs", sway([20], 15, k=0.3, period=16),  # 旋轉樓梯：一點亮光沿著樓梯一圈一圈繞上去，盆栽的葉子晃一晃
+      fx("sparkle", pts=[(26, 27, 0), (17, 24, 3), (7, 21, 6), (9, 18, 10), (21, 14, 13), (27, 11, 16), (21, 9, 19), (11, 6, 22), (4, 4, 25)], small=True, c="W"))
+
 
 if __name__ == "__main__":
     main()

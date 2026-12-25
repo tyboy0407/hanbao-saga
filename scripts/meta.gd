@@ -346,12 +346,14 @@ const WAR_N := 300
 const WAR_BACKS := [
 	{name = "寧夏紅燈籠", a = "9c1f2b", b = "ffd23f", img = "fd_crowd"},
 	{name = "艋舺紅牌樓", a = "5a1420", b = "ffb84a", img = "bk_arch"},
+	{name = "南機場紙飛機", a = "1f3a5a", b = "9fd8ff", img = "nj_plane"},
 ]
 ## 卡片造型：把一張卡的圖換成另一張（名字和效果不變）。card 是哪張卡、img 換成哪張圖；拿到之後記在 prof.extras 的「skin:代號」，
 ## 正在用的記在 prof.skins（卡片代號 → 造型代號）。對戰時跟著外觀一起帶進去，對手也看得到。
 const SKINS := {
 	nx_inspector = {card = "guard", name = "寧夏環保稽查員", img = "nx_inspector"},
 	bk_pomp = {card = "mochi", name = "艋舺油頭力士", img = "bk_pomp"},
+	nj_pilot = {card = "eggcake", name = "南機場小飛官", img = "nj_pilot"},
 }
 const MASTER_FRAME := {name = "圖鑑大師框", a = "e0335e", b = "ffe9a8", gem = "5ae0ff"}
 
@@ -432,6 +434,8 @@ const TITLES := [
 		show = {move = "rise", img = "nx_chef", cols = ["ff5a4a", "ffd23f", "fff2b0"]}},
 	{id = "war_bangka", name = "艋舺明星攤", how = "打完明星夜市戰役「艋舺夜市篇」", extra = true, say = "三條街，我都走透了。",
 		show = {move = "rise", img = "bk_snake", cols = ["3fbf6a", "ffb84a", "fff2b0"]}},
+	{id = "war_airfield", name = "南機場明星攤", how = "打完明星夜市戰役「南機場夜市篇」", extra = true, say = "半夜肚子餓，就知道下樓找我。",
+		show = {move = "rise", img = "nj_captain", cols = ["9fd8ff", "ffffff", "ffe14d"]}},
 	{id = "master", name = "行走的圖鑑", how = "把每一個系列都收集齊全", extra = true, say = "你的每一張牌，我都有兩張。",
 		show = {move = "swirl", img = "c_al_menu", cols = ["ff7ab8", "5ae0ff", "ffe14d"]}},
 ]

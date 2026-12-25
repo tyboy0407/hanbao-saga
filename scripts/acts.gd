@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -30,7 +30,7 @@ const PICS := {
 	fortune = ["coin"], inferno = ["chili"], flood = ["pearl"], sage = ["douhua"], icelord = ["snowball"], wokking = ["power_lid"],
 	idol = ["apprentice"], twins = ["pearl"], monkey = ["c_mxh8f7i11n"], scoop = ["fish", "blackfish", "c_mxh7ps1bnh"], steam = ["power_lid"],
 	notroach = ["c_mxepwetuuo"], jackpot = ["big_doll"], crane = ["doll"], wanted = ["c_hero_liao"],
-	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"],
+	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"], airshow = ["nj_plane"],
 }
 ## 聲音、震動、閃光：[第幾秒, 種類, 參數…]。種類：snd（音效名字、音高）、shake（0～1）、flash（顏色、濃度）、stop（頓住幾毫秒）
 const CUES := {
@@ -66,6 +66,8 @@ const CUES := {
 		[2.3, "snd", "summon", 1.2], [2.75, "snd", "quest_done", 1.0], [2.95, "snd", "attack_swing", 1.2], [3.45, "snd", "minion_land", 1.0]],
 	snake = [[0.1, "snd", "minion_land_big", 0.8], [0.1, "shake", 0.3, 0], [0.7, "snd", "summon", 0.7], [1.2, "snd", "debuff", 1.2], [1.5, "snd", "attack_swing", 1.3], [1.9, "snd", "attack_swing", 1.4],
 		[2.3, "snd", "debuff", 1.4], [2.9, "snd", "attack_swing", 0.8], [3.35, "snd", "minion_land", 1.1], [3.45, "snd", "minion_land", 1.2]],
+	airshow = [[0.1, "snd", "attack_swing", 0.5], [0.9, "snd", "minion_land_big", 1.0], [0.9, "shake", 0.4, 0], [1.3, "snd", "attack_swing", 1.2], [1.5, "snd", "attack_swing", 1.3], [1.7, "snd", "attack_swing", 1.4],
+		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
 }
 
@@ -1544,4 +1546,88 @@ func _a_snake() -> void:
 		var q2 := u(2.55, 3.2)
 		if q2 > 0.0 and q2 < 1.0:
 			spark(g + Vector2(0, -100) + Vector2.from_angle(h(i, 5.0) * TAU) * (80.0 + 240.0 * eo(q2) * (0.5 + h(i, 6.0))), 16.0 * (1.0 - q2), Color(0.6, 1.0, 0.6, 1.0 - q2))
+
+
+## 老機長：桌面亮起兩排跑道燈，老機長踩著一架大紙飛機從左上方滑下來、落地；三架紙飛機排成一隊從他背後飛出來，
+## 在場上繞一個大圈、拖著白色的尾巴，最後降落在他旁邊的位置（跟登場效果召喚的三架紙飛機對得上）。
+func _a_airshow() -> void:
+	var g := Vector2(mid.x, mid.y + 70.0)
+	var a := fade(0.0, 0.4, 3.35, 3.8)
+	dim(0.34 * a, Color(0.02, 0.05, 0.12))
+	# 跑道：兩排往遠處收的燈，一顆一顆亮過去
+	for i in 9:
+		var q0 := i / 8.0
+		var yy := lerpf(g.y + 150.0, g.y - 170.0, q0)
+		var half := lerpf(330.0, 120.0, q0)
+		var lit := 0.35 + 0.65 * maxf(0.0, sin(t * 7.0 - i * 0.8))
+		for sx in [-1.0, 1.0]:
+			glow(Vector2(g.x + sx * half, yy), lerpf(26.0, 12.0, q0), Color(1.0, 0.85, 0.4, 0.5 * lit * a * u(0.0 + i * 0.03, 0.3 + i * 0.03)))
+			ell(Vector2(g.x + sx * half, yy), lerpf(7.0, 3.5, q0), lerpf(7.0, 3.5, q0), Color(1.0, 0.95, 0.7, lit * a))
+	for i in 5:   # 跑道中線
+		var q1 := i / 4.0
+		box(Vector2(g.x, lerpf(g.y + 140.0, g.y - 150.0, q1)), lerpf(12.0, 5.0, q1), lerpf(34.0, 14.0, q1), Color(1, 1, 1, 0.3 * a))
+	for i in 5:   # 飄過去的雲
+		var cx := fposmod(h(i, 1.0) * 1500.0 - t * (50.0 + 40.0 * h(i, 2.0)), 1500.0) - 110.0
+		puff(Vector2(cx, 90.0 + 70.0 * h(i, 3.0)), 34.0 + 22.0 * h(i, 4.0), 0.2 * a)
+	# 老機長：踩著大紙飛機滑下來，落地彈一下
+	var land := u(0.1, 0.9)
+	var from := Vector2(g.x - 560.0, -120.0)
+	var p := from.lerp(g + Vector2(0, -40.0), eo(land)) + Vector2(0, -80.0 * sin(land * PI))
+	if land >= 1.0:
+		p = g + Vector2(0, -40.0 - 14.0 * absf(sin(u(0.9, 1.3) * PI * 2.0)) * (1.0 - u(0.9, 1.3)))
+	var tilt := lerpf(0.5, 0.0, eo(land))
+	for i in 8:   # 滑下來的白色尾巴
+		var back := land - i * 0.03
+		if back > 0.0 and land < 1.0:
+			var bp := from.lerp(g + Vector2(0, -40.0), eo(back)) + Vector2(0, -80.0 * sin(back * PI))
+			ell(bp + Vector2(0, 70.0), 16.0 - i * 1.6, 6.0, Color(1, 1, 1, 0.4 * (1.0 - i / 8.0)))
+	var ride := 1.0 - u(0.9, 1.25)
+	if ride > 0.0:   # 腳下的大紙飛機，落地後往前滑走、淡掉
+		pc("nj_plane", p + Vector2(40.0 * u(0.9, 1.25) * 6.0, 84.0), 150.0, tilt * 0.6, ride * u(0.05, 0.2))
+	shd(g + Vector2(0, 62), 96.0 * eo(land), 0.3 * a)
+	var salute := sin(u(2.5, 3.0) * PI)
+	star(p + Vector2(0, -salute * 18.0), Z * (1.0 + 0.06 * salute), tilt + sin(t * 2.4) * 0.025 * u(1.0, 1.4))
+	if on(0.9, 1.5):
+		rng(g + Vector2(0, 50), 40.0 + 260.0 * eo(u(0.9, 1.5)), Color(1, 1, 1, 0.7 * (1.0 - u(0.9, 1.5))), 6.0)
+		for i in 8:
+			puff(g + Vector2((h(i, 5.0) - 0.5) * 300.0 * eo(u(0.9, 1.5)), 58.0 - 20.0 * u(0.9, 1.5)), 20.0 + 14.0 * h(i, 6.0), 0.5 * (1.0 - u(0.9, 1.5)))
+	# 三架紙飛機：排成一隊繞一個大圈，再降落到旁邊的位置
+	for k in 3:
+		var born := 1.3 + k * 0.2
+		var q := u(born, 3.0 + k * 0.08)
+		if q <= 0.0:
+			continue
+		var out := u(3.0 + k * 0.08, 3.5 + k * 0.08)
+		var dx := (k + 1) * 114.0 * (1.0 if k != 1 else -1.0)
+		if k == 2:
+			dx = 228.0
+		var dest := Vector2(clampf(goal.x + dx, 260.0, 940.0), goal.y)
+		var ang := -PI * 0.5 + eo(q) * TAU * 1.25
+		var pp := Vector2(mid.x, mid.y - 6.0) + Vector2(cos(ang) * 400.0, sin(ang) * 150.0)
+		if q < 0.15:
+			pp = (g + Vector2(0, -60.0)).lerp(pp, q / 0.15)
+		for seg in 10:   # 白色的尾巴
+			var bq := q - seg * 0.018
+			if bq <= 0.02 or out > 0.0:
+				continue
+			var ba := -PI * 0.5 + eo(bq) * TAU * 1.25
+			var bp2 := Vector2(mid.x, mid.y - 6.0) + Vector2(cos(ba) * 400.0, sin(ba) * 150.0)
+			if bq < 0.15:
+				bp2 = (g + Vector2(0, -60.0)).lerp(bp2, bq / 0.15)
+			ell(bp2, 9.0 - seg * 0.7, 9.0 - seg * 0.7, Color(1, 1, 1, 0.42 * (1.0 - seg / 10.0) * a))
+		var heading := -1.0 if sin(ang) > 0.0 else 1.0   # 圖是往右上飛的：繞到下半圈往左飛時翻過來
+		var sz := 80.0 * eb(u(born, born + 0.22)) * (1.0 + 0.22 * sin(ang))
+		var rot := 0.25 * cos(ang) * heading
+		if out > 0.0:
+			pp = arc_at(pp, dest, eo(out), 90.0)
+			sz = lerpf(sz, 84.0, out)
+			rot *= 1.0 - out
+			heading = lerpf(heading, 1.0, out)
+		pc("nj_plane", pp, sz, rot, a if out <= 0.0 else 1.0 - u(dur - 0.22, dur), Vector2(1.0 if heading >= 0.0 else -1.0, 1.0))
+		if out > 0.0 and out < 1.0:
+			rng(dest, 14.0 + 46.0 * out, Color(1, 1, 1, (1.0 - out) * 0.8), 5.0)
+	for i in 10:   # 敬禮的時候：一圈星光
+		var q2 := u(2.5, 3.15)
+		if q2 > 0.0 and q2 < 1.0:
+			spark(g + Vector2(0, -90) + Vector2.from_angle(h(i, 7.0) * TAU) * (80.0 + 250.0 * eo(q2) * (0.5 + h(i, 8.0))), 16.0 * (1.0 - q2), Color(0.8, 0.95, 1.0, 1.0 - q2))
 

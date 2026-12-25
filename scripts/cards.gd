@@ -137,7 +137,18 @@ static var CARDS: Dictionary = {
 		text = "【登場】補一補：你的其他手下 +0/+2。", battlecry = {op = "buff_others", a = 0, h = 2}},
 	bk_snake = {name = "老蛇王", art = "🐍", rar = 4, cost = 7, type = "minion", atk = 5, hp = 6, series = "war", only = "bangka",
 		text = "【登場】召喚兩條 1/1【有毒】的小青蛇。", battlecry = {op = "summon", id = "bk_viper", count = 2}},
+	# 南機場夜市篇
+	nj_dump = {name = "水餃", art = "🥟", cost = 1, type = "minion", atk = 1, hp = 1},
+	nj_plane = {name = "紙飛機", art = "✈", cost = 1, type = "minion", atk = 1, hp = 1, kw = ["charge"]},
+	nj_jiaozi = {name = "手工水餃", art = "🥟", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "airfield",
+		text = "【登場】現包一顆：召喚一顆 1/1 的水餃。", battlecry = {op = "summon", id = "nj_dump", count = 1}},
+	nj_stinky = {name = "現蒸臭豆腐", art = "♨", rar = 2, cost = 3, type = "minion", atk = 1, hp = 4, kw = ["taunt"], series = "war", only = "airfield",
+		text = "【打烊】越蒸越香：獲得 +1 攻擊力。", end_turn = {op = "buff_self", a = 1, h = 0}},
+	nj_captain = {name = "老機長", art = "🛩", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "airfield",
+		text = "【登場】召喚三架 1/1【衝衝衝】的紙飛機。", battlecry = {op = "summon", id = "nj_plane", count = 3}},
 	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
+	fd_stairs = {name = "旋轉樓梯", art = "🌀", cost = 3, type = "field", field = {k = "swap_draw"},
+		text = "雙方回合開始抽的牌，改從對方的牌庫抽。"},
 	fd_pinball = {name = "懷舊彈珠台", art = "🎱", cost = 3, type = "field", field = {k = "gamble", n = 2},
 		text = "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"},
 
