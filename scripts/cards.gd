@@ -155,6 +155,15 @@ static var CARDS: Dictionary = {
 		text = "【登場】翻別人的書：複製對手牌庫裡的一張牌。", battlecry = {op = "copy_deck", n = 1}},
 	gg_prez = {name = "萬年社長", art = "🎓", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "gongguan",
 		text = "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。", battlecry = [{op = "summon", id = "gg_member", count = 2}, {op = "draw", n = 2}]},
+	# 新店碧潭篇
+	bt_rice = {name = "光明街油飯", art = "🍚", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "bitan",
+		text = "【登場】補給：讓一個友方手下生命 +2。", target = "friendly_minion", ai = {kind = "buff"},
+		battlecry = {op = "buff_target", a = 0, h = 2}},
+	bt_boat = {name = "天鵝船", art = "🦢", rar = 2, cost = 3, type = "minion", atk = 2, hp = 2, series = "war", only = "bitan",
+		text = "【登場】成雙成對：再召喚一艘 2/2 的天鵝船。", battlecry = {op = "summon", id = "bt_boat", count = 1}},
+	bt_ferryman = {name = "擺渡人", art = "🚣", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "bitan",
+		text = "【登場】送你過河：把一個敵方手下送回對手的手牌。", target = "enemy_minion", ai = {kind = "bounce"},
+		battlecry = {op = "bounce_target"}},
 	# 景美夜市篇
 	jm_girl = {name = "米粉湯孫女", art = "👧", cost = 2, type = "minion", atk = 2, hp = 2},
 	jm_dad = {name = "米粉湯阿爸", art = "👨", cost = 3, type = "minion", atk = 3, hp = 3,

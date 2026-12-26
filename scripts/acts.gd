@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -70,6 +70,7 @@ const CUES := {
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
 		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
+	ferry = [[0.2, "snd", "attack_swing", 0.5], [0.7, "snd", "attack_swing", 0.6], [1.25, "snd", "minion_land_big", 0.8], [1.3, "snd", "spell_cast", 0.9], [1.3, "flash", "9fe0ff", 0.12], [1.65, "snd", "buff", 0.9]],
 	heirloom = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 0.9], [1.0, "shake", 0.25, 0], [1.35, "snd", "attack_swing", 1.2],
 		[1.8, "snd", "buff", 0.9], [2.4, "snd", "buff", 1.1], [2.55, "snd", "spell_cast", 1.0], [2.6, "flash", "ffd9a0", 0.14]],
 	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
@@ -1759,4 +1760,53 @@ func _a_heirloom() -> void:
 	if q3 > 0.0 and q3 < 1.0:
 		for i in 12:
 			spark(g + Vector2(0, -60.0) + Vector2.from_angle(h(i, 7.0) * TAU) * (90.0 + 260.0 * eo(q3) * (0.5 + h(i, 8.0))), 16.0 * (1.0 - q3), Color(1.0, 0.92, 0.6, 1.0 - q3))
+
+
+## 擺渡人：桌面暗成碧潭的藍綠色，月亮升起、水面一道一道的波紋；一艘木船從左邊划進來，擺渡人站在船上搖槳，
+## 船頭掛著一盞燈；船到位後水面盪開一圈一圈的漣漪。
+func _a_ferry() -> void:
+	var g := Vector2(mid.x, mid.y + 60.0)
+	var a := fade(0.0, 0.4, 2.9, 3.3)
+	dim(0.46 * a, Color(0.02, 0.12, 0.16))
+	# 月亮
+	var moon := Vector2(mid.x + 300.0, mid.y - 190.0 + 30.0 * (1.0 - eo(u(0.0, 0.6))))
+	glow(moon, 90.0, Color(1.0, 0.95, 0.7, 0.25 * a))
+	ell(moon, 30.0, 30.0, Color(1.0, 0.96, 0.78, 0.9 * a))
+	# 水面的波紋
+	for i in 7:
+		box(Vector2(mid.x + sin(t * 1.3 + i * 1.7) * 26.0, g.y + 70.0 + i * 16.0), 620.0 - i * 40.0, 2.0, Color(0.55, 0.9, 0.95, (0.34 - i * 0.035) * a))
+	# 船從左邊划進來
+	var q := eo(u(0.2, 1.25))
+	var bob := sin(t * 3.0) * 4.0
+	var bx := lerpf(mid.x - 560.0, g.x, q)
+	var boat := Vector2(bx, g.y + 62.0 + bob)
+	ell(boat + Vector2(0, 26.0), 150.0, 10.0, Color(0, 0, 0, 0.3 * a))
+	if u(0.2, 0.3) > 0.0:
+		star(Vector2(bx, g.y - 40.0 + bob), Z, sin(t * 2.4) * 0.03)
+	# 船身（畫在人的前面）
+	box(boat, 250.0, 34.0, Color(0.45, 0.28, 0.14, a))
+	box(boat + Vector2(0, -12.0), 270.0, 10.0, Color(0.6, 0.4, 0.2, a))
+	box(boat + Vector2(0, 12.0), 210.0, 10.0, Color(0.32, 0.19, 0.1, a))
+	# 槳
+	var sw := sin(t * 2.4) * 0.35
+	box(boat + Vector2(110.0, -30.0), 150.0, 6.0, Color(0.72, 0.52, 0.3, a), 1.1 + sw)
+	# 船頭的燈
+	var lamp := boat + Vector2(-130.0, -46.0 + sin(t * 3.0 + 1.0) * 3.0)
+	box(lamp + Vector2(0, 18.0), 4.0, 34.0, Color(0.3, 0.2, 0.12, a))
+	glow(lamp, 46.0, Color(1.0, 0.8, 0.4, 0.5 * a))
+	ell(lamp, 9.0, 11.0, Color(1.0, 0.88, 0.5, a))
+	# 划過的水花
+	if q < 1.0:
+		for i in 6:
+			var life := fposmod(t * 0.9 + h(i, 3.0), 1.0)
+			puff(boat + Vector2(150.0 + life * 120.0, 20.0 - life * 10.0), 8.0 + 14.0 * life, 0.35 * (1.0 - life) * a)
+	# 到岸：漣漪一圈一圈盪開
+	for k in 3:
+		var qr := u(1.3 + k * 0.28, 2.3 + k * 0.28)
+		if qr > 0.0 and qr < 1.0:
+			rng(boat + Vector2(0, 24.0), 60.0 + 380.0 * eo(qr), Color(0.7, 0.95, 1.0, 0.7 * (1.0 - qr)), 4.0)
+	var q3 := u(1.3, 1.9)
+	if q3 > 0.0 and q3 < 1.0:
+		for i in 10:
+			spark(boat + Vector2((h(i, 5.0) - 0.5) * 300.0, -20.0 - 120.0 * eo(q3) * h(i, 6.0)), 14.0 * (1.0 - q3), Color(0.8, 0.97, 1.0, 1.0 - q3))
 

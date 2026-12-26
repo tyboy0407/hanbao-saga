@@ -692,6 +692,42 @@
 			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
 		},
 		{
+			"id": "bt_rice",
+			"name": "光明街油飯",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】補給：讓一個友方手下生命 +2。"
+		},
+		{
+			"id": "bt_boat",
+			"name": "天鵝船",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【登場】成雙成對：再召喚一艘 2/2 的天鵝船。"
+		},
+		{
+			"id": "bt_ferryman",
+			"name": "擺渡人",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】送你過河：把一個敵方手下送回對手的手牌。"
+		},
+		{
 			"id": "jm_girl",
 			"name": "米粉湯孫女",
 			"type": "minion",

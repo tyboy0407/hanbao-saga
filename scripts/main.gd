@@ -6319,6 +6319,8 @@ func card_cost(pi: int, id: String) -> int:
 	var cost := int(d.cost)
 	if d.type == "minion" and int(P(pi).get("mplay", 0)) == 0:
 		cost = maxi(0, cost - fld("cheap"))
+	if srule("toll") > 0 and id != "coin" and int(P(pi).get("cplay", 0)) == 0:   # 戰役的「過橋費」：每回合的第一張牌多花幾枚
+		cost += srule("toll")
 	if d.type == "secret":   # 場上有【暗招便宜】的手下、招牌加持「熟門熟路」
 		cost -= boon(pi, "sec_cheap")
 		for m in P(pi).board:
@@ -7986,6 +7988,32 @@ func story_heir() -> bool:
 	return true
 
 
+## 戰役的「擺渡」：雙方最左邊（最早上場）的手下坐船到對岸，換邊站。只有一邊有手下就只過去一個。
+func story_ferry() -> void:
+	var go: Array = []
+	for k in 2:
+		var live: Array = P(k).board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
+		go.append(live[0] if not live.is_empty() else null)
+	if go[0] == null and go[1] == null:
+		return
+	log_msg("渡船開了：雙方最左邊的手下坐船到對岸")
+	float_text(P(1).hero.uid, "開船囉！", Color("9fd8ff"), "buff")
+	for k in 2:
+		if go[k] == null:
+			continue
+		var m: Dictionary = go[k]
+		erase_uid(P(k).board, m.uid)
+		m.owner = 1 - k
+		m.sick = true
+		m.attacks_left = 1
+		P(1 - k).board.push_front(m)
+		float_text(m.uid, "坐船過河", Color("c9a6ff"), "steal")
+		log_msg("【%s】坐船到%s那一邊" % [DB.CARDS[m.id].name, who(1 - k)])
+	snd("summon", 0.8, 1.0, 0.08)
+	render()
+	await wait(0.4)
+
+
 ## 還沒上場的接手人一共有幾點生命（只有對手那邊會有；電腦算局面時要算進去，不然會捨不得打倒現在這一位）。
 func heir_left(pi: int) -> int:
 	if pi != 1 or G.is_empty() or not G.has("sr"):
@@ -8267,6 +8295,8 @@ func start_turn(pi: int) -> void:
 			damage(m, 1)
 		render()
 		await wait(0.3)
+	if srule("ferry") > 0 and pi == G.first and round_no() % srule("ferry") == 0:   # 戰役的「擺渡」
+		await story_ferry()
 	if pi == 1:
 		await story_foe_turn()
 	render()
@@ -13702,6 +13732,7 @@ func dev_mode() -> void:
 				await dev_uitest_war3()
 				await dev_uitest_war4()
 				await dev_uitest_war5()
+				await dev_uitest_war6()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16122,6 +16153,7 @@ func dev_uitest() -> void:
 	await dev_uitest_war3()
 	await dev_uitest_war4()
 	await dev_uitest_war5()
+	await dev_uitest_war6()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17710,7 +17742,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 5)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 6)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -18107,7 +18139,7 @@ func dev_uitest_war4() -> void:
 	show_start()
 	dev_check("第四關過關拿到卡背「公館水源地」", prof.extras.has("back:%d" % (META.WAR_N + 3)) and str(META.look_extra("back", META.WAR_N + 3).name) == "公館水源地")
 	await dev_story_at(wid, 4)
-	dev_check("第五關：一開打對手場上就有兩座擋路的裝置藝術", P(1).board.size() == 2 and P(1).board.all(func(m) -> bool: return str(m.id) == "gg_statue" and int(m.hp) == 5))
+	dev_check("第五關：一開打對手場上就有兩座擋路的裝置藝術", P(1).board.filter(func(m) -> bool: return str(m.id) == "gg_statue" and int(m.hp) == 5).size() == 2)   # 對手先手時可能已經多放了別的手下
 	G.over = "win"
 	settle_game()
 	show_start()
@@ -18328,6 +18360,202 @@ func dev_uitest_war5() -> void:
 	prof.skins = {}
 	load_extras(bag)
 	dev_check("讀存檔：第五章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {corn = "jm_hiker"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第六章（新店碧潭篇）：資料、開放順序、「過橋費」和「擺渡」兩條新規則、限定獎勵。
+func dev_uitest_war6() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "bitan"
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("新店碧潭篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("碧潭篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["bt_rice", "bt_boat", "bt_ferryman"]
+	dev_check("碧潭篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("碧潭篇造型、卡背和七位角色的圖都在", art_tex(str(META.SKINS.bt_rower.img)) != null and art_tex(str(META.WAR_BACKS[5].img)) != null
+		and ["bt_duck", "bt_auntie", "bt_toll", "bt_swan", "bt_fountain", "bt_poet", "bt_ferryman"].all(func(id: String) -> bool:
+			return STORY.CAST.has(id) and art_tex(str(STORY.CAST[id].img)) != null))
+	dev_check("擺渡人有自己的登場動畫，難度是兩顆星", ACTS.key_of("bt_ferryman") == "ferry" and int(STORY.WARS[wid].get("stars", 1)) == 2)
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8, bangka = 8, airfield = 8, gongguan = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第六章要第五章全破才開放", not war_open(wid) and war_now() == "jingmei")
+	prof.story.done["jingmei"] = 8
+	dev_check("第五章全破：第六章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第六章", screen == "story" and war_view == wid)
+	var head_ok := false
+	var six_ok := true
+	for nd in start_layer.find_children("*", "Label", true, false):
+		if str(nd.text).contains("第 6 站") and str(nd.text).contains("新北") and str(nd.text).contains("難度 ★★"):
+			head_ok = true
+		if str(nd.text) == "下一站準備中" or str(nd.text) == "？":
+			six_ok = false
+	dev_check("首頁的章節寫著「第 6 站」「新北」和「難度 ★★」，路線上六站都有名字", head_ok and six_ok)
+	await shot(dir + "/uitest_war6.png")
+	await dev_click(o + Vector2(112 + 129 * 4, 512))
+	await frames(2)
+	dev_check("點路線上的景美夜市：回頭看第五章", war_view == "jingmei")
+	await dev_click(o + Vector2(112 + 129 * 5, 512))
+	await frames(2)
+	await dev_click(o + Vector2(600, 150))
+	dev_check("點回新店碧潭、進第一關：上場的是劇情指定的熱炒大哥", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "wok")
+	await frames(2)
+	await shot(dir + "/uitest_war6_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	dev_check("第一關：對手是鴨肉羹頭家，雙方生命 40，每回合多抽一張牌", hero_name(1) == "鴨肉羹頭家" and rule("feast") and rule("crowd") and int(P(0).hero.max_hp) == 40)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	var fat: Dictionary = mk_minion("egg", 0)
+	var rice: Dictionary = mk_minion("bt_rice", 0)
+	P(0).board = [fat, rice]
+	var fat_hp := int(fat.hp)
+	var fat_atk := int(fat.atk)
+	await run_effect(DB.CARDS.bt_rice.battlecry, 0, rice, fat)
+	dev_check("第二關：手下上場生命 +2、回合結束回復 %d 點生命；光明街油飯登場讓友方手下生命 +2" % srule("tea"), rule("sturdy") and srule("tea") == int(stages[1].sr.tea)
+		and str(stages[1].rule[1]).contains("回復 %d 點生命" % srule("tea")) and fat_hp == int(DB.CARDS.egg.hp) + 2 and int(fat.hp) == fat_hp + 2 and int(fat.atk) == fat_atk)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張光明街油飯", owned("bt_rice") == 2)
+	await dev_story_at(wid, 2)
+	var toll := srule("toll")
+	P(0)["cplay"] = 0
+	var first_cost := card_cost(0, "egg")
+	var coin_cost := card_cost(0, "coin")
+	P(0)["cplay"] = 1
+	var next_cost := card_cost(0, "egg")
+	P(0)["cplay"] = 0
+	dev_check("第三關過橋費：每回合第一張牌多花 %d 枚銅板，第二張起照原價，紅包不算；開場 3 枚銅板" % toll, toll == 1 and rule("rich")
+		and first_cost == int(DB.CARDS.egg.cost) + toll and next_cost == int(DB.CARDS.egg.cost) and coin_cost == int(DB.CARDS.coin.cost)
+		and str(stages[2].rule[1]).contains("多花 %d 枚銅板" % toll))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到卡背「碧潭吊橋」", prof.extras.has("back:%d" % (META.WAR_N + 5)) and str(META.look_extra("back", META.WAR_N + 5).name) == "碧潭吊橋")
+	await dev_story_at(wid, 3)
+	var boats_ok: bool = P(1).board.filter(func(m: Dictionary) -> bool: return str(m.id) == "bt_boat").size() == 2   # 對手先手時可能已經多放了別的手下
+	var boat: Dictionary = mk_minion("bt_boat", 0)
+	P(1).board = []   # 不然對手開場的兩艘船可能在檢查途中先打過來
+	P(0).board = [boat]
+	await run_effect(DB.CARDS.bt_boat.battlecry, 0, boat, null)
+	dev_check("第四關：對手開場就有兩艘天鵝船，每回合多一個紅包；天鵝船登場再召喚一艘", boats_ok and rule("redpack")
+		and P(0).board.size() == 2 and str(P(0).board[1].id) == "bt_boat")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到兩張天鵝船", owned("bt_boat") == 2)
+	await dev_story_at(wid, 4)
+	dev_check("第五關水舞秀：每 %d 個回合放水，只演到第 %d 回合，說明寫的跟資料一樣" % [srule("splash"), srule("deadline")], srule("splash") == int(stages[4].sr.splash)
+		and srule("deadline") == int(stages[4].sr.deadline) and str(stages[4].rule[1]).contains("第 %d 回合" % srule("deadline"))
+		and str(stages[4].rule[1]).contains("每%s個回合" % ["零", "一", "兩", "三", "四"][srule("splash")]))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第五關過關拿到造型，直接換上：烤魷魚船長戴上斗笠划船", prof.extras.has("skin:bt_rower") and my_skins() == {squid = "bt_rower"} and card_img("squid") == "bt_rower")
+	await dev_story_at(wid, 5)
+	var hot: Dictionary = mk_minion("egg", 0)
+	var q_at := srule("quiet")
+	G.turn = q_at * 2 - 3
+	var loud: bool = power_block() == ""
+	G.turn = q_at * 2 - 1
+	dev_check("第六關：第 %d 回合開始不能用攤販能力，手下上場攻擊力 +1" % q_at, q_at == int(stages[5].sr.quiet) and loud and power_block() != "" and rule("spicy")
+		and int(hot.atk) == int(DB.CARDS.egg.atk) + 1 and str(stages[5].rule[1]).contains("第 %d 回合" % q_at))
+	G.over = "win"
+	settle_game()
+	show_start()
+	war_hero = "ice"
+	await dev_story_at(wid, 6)
+	dev_check("第七關：挑的攤販跟對手一樣就換人，生命只有 20，攤販能力不用銅板", P(0).hero_id == "ice" and P(1).hero_id == "boba" and rule("rush") and srule("free_power") > 0)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var every := srule("ferry")
+	var mine_a: Dictionary = mk_minion("egg", 0)
+	var mine_b: Dictionary = mk_minion("cat", 0)
+	var his_a: Dictionary = mk_minion("corn", 1)
+	var his_b: Dictionary = mk_minion("oyster", 1)
+	mine_a.sick = false
+	P(0).board = [mine_a, mine_b]
+	P(1).board = [his_a, his_b]
+	await story_ferry()
+	var swap_ok: bool = P(0).board.map(func(m) -> int: return int(m.uid)) == [int(his_a.uid), int(mine_b.uid)]
+	swap_ok = swap_ok and P(1).board.map(func(m) -> int: return int(m.uid)) == [int(mine_a.uid), int(his_b.uid)]
+	swap_ok = swap_ok and int(mine_a.owner) == 1 and int(his_a.owner) == 0 and bool(mine_a.sick) and bool(his_a.sick)
+	dev_check("頭目是擺渡人；渡船開一班：雙方最左邊的手下換邊站，剛下船不能攻擊", hero_name(1) == "擺渡人" and every == int(stages[7].sr.ferry) and swap_ok
+		and str(stages[7].rule[1]).contains("每%s個回合" % ["零", "一", "兩", "三", "四", "五"][every]))
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war6_boss.png")
+	P(0).board = []
+	P(1).board = [his_b]
+	await story_ferry()
+	var solo_ok: bool = P(1).board.is_empty() and P(0).board.size() == 1 and int(his_b.owner) == 0
+	P(0).board = []
+	P(1).board = []
+	await story_ferry()
+	dev_check("只有一邊有手下就只過去一個；兩邊都沒有手下就不開船", solo_ok and P(0).board.is_empty() and P(1).board.is_empty())
+	var big: Dictionary = mk_minion("steak", 1)
+	var man: Dictionary = mk_minion("bt_ferryman", 0)
+	P(0).board = [man]
+	P(1).board = [big]
+	var hand_n: int = P(1).hand.size()
+	await run_effect(DB.CARDS.bt_ferryman.battlecry, 0, man, big)
+	dev_check("擺渡人登場：把一個敵方手下送回對手的手牌", P(1).board.is_empty() and P(1).hand.size() == mini(MAX_HAND, hand_n + 1))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到擺渡人和稱號「碧潭明星攤」", tale_done(wid) == 8 and owned("bt_ferryman") == 1 and title_have(META.title("war_bitan")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war6_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第六章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {squid = "bt_rower"})
 	war_pick = {}
 	war_view = ""
 	prof = keep
