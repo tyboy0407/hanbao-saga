@@ -246,6 +246,8 @@ func quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, col: Color) -> void:
 
 
 func fan(p: Vector2, r: float, col: Color, count: int = 12, rot: float = 0.0, spread: float = 0.1) -> void:   # 放射的光芒
+	if r <= 1.0 or col.a <= 0.0:   # 太小的光芒畫不出三角形，Godot 會印錯誤訊息
+		return
 	var tip := Color(col.r, col.g, col.b, 0.0)
 	for i in count:
 		var a := rot + TAU * i / count
