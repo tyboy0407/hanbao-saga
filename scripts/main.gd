@@ -2636,7 +2636,7 @@ func render_story() -> void:
 	var boss_pic := art_node(b, Rect2(31, 31, 128, 128), str(war.boss), "", 70, "plain")
 	if locked:
 		boss_pic.modulate = Color(0.08, 0.06, 0.12)
-	label(b, Rect2(190, 16, 560, 26), "第 %d 站　%s・%s" % [int(war.stop), war.city, war.place], 17, Color("8a5a2a"), true, HORIZONTAL_ALIGNMENT_LEFT)
+	label(b, Rect2(190, 16, 560, 26), "第 %d 站　%s・%s　　難度 %s" % [int(war.stop), war.city, war.place, "★".repeat(int(war.get("stars", 1)))], 17, Color("8a5a2a"), true, HORIZONTAL_ALIGNMENT_LEFT)
 	label(b, Rect2(182, 42, 560, 44), "《%s》" % war.title, 30, INK, true, HORIZONTAL_ALIGNMENT_LEFT)
 	wrap_label(b, Rect2(192, 90, 556, 84), war.intro, 15, INK, HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_TOP)
 	for k in n:
@@ -2805,7 +2805,7 @@ func render_tale() -> void:
 	var n: int = tale.stages.size()
 	var me := tale_me()
 	screen_begin("tale", tale.title, render_story if war else render_sides)
-	label(start_layer, Rect2(0, 72, W, 24), ("明星夜市戰役　第 %d 站　%s・%s" % [int(tale.stop), tale.city, tale.place]) if war else "主角：%s" % DB.HEROES[tale_hero].name, 16, CREAM)
+	label(start_layer, Rect2(0, 72, W, 24), ("明星夜市戰役　第 %d 站　%s・%s　　難度 %s" % [int(tale.stop), tale.city, tale.place, "★".repeat(int(tale.get("stars", 1)))]) if war else "主角：%s" % DB.HEROES[tale_hero].name, 16, CREAM)
 	# 左：每一關（關卡多就排緊一點）
 	var small := n > 4
 	var rh := 560.0 / n
@@ -8219,6 +8219,13 @@ func start_turn(pi: int) -> void:
 		p.hand.append({uid = next_uid(), id = "coin"})
 	if boon(pi, "heal") > 0:
 		heal(p.hero, 2 * boon(pi, "heal"))
+	if srule("splash") > 0 and pi == G.first and round_no() % srule("splash") == 0 and not all_minions().is_empty():   # 戰役的「定時放水」
+		log_msg("放水了：場上所有手下受到 1 點傷害")
+		float_text(P(pi).hero.uid, "放水！", Color("9fd8ff"), "buff")
+		for m in all_minions():
+			damage(m, 1)
+		render()
+		await wait(0.3)
 	if pi == 1:
 		await story_foe_turn()
 	render()
@@ -13650,6 +13657,7 @@ func dev_mode() -> void:
 				await dev_uitest_war()
 				await dev_uitest_war2()
 				await dev_uitest_war3()
+				await dev_uitest_war4()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16068,6 +16076,7 @@ func dev_uitest() -> void:
 	await dev_uitest_war()
 	await dev_uitest_war2()
 	await dev_uitest_war3()
+	await dev_uitest_war4()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17656,7 +17665,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 3)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 4)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -17930,6 +17939,176 @@ func dev_uitest_war3() -> void:
 	prof.skins = {}
 	load_extras(bag)
 	dev_check("讀存檔：第三章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {eggcake = "nj_pilot"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第四章（公館夜市篇）：資料、難度星星、開放順序、定時放水的規則、開場就在場上的手下、限定獎勵。
+func dev_uitest_war4() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "gongguan"
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("公館夜市篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("公館篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["gg_pancake", "gg_cat", "gg_prez"]
+	dev_check("公館篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("公館篇造型、卡背、社員、裝置藝術、舊書店的圖都在", art_tex(str(META.SKINS.gg_grad.img)) != null and art_tex(str(META.WAR_BACKS[3].img)) != null
+		and art_tex("gg_member") != null and art_tex("gg_statue") != null and art_tex("fd_books") != null)
+	dev_check("萬年社長有自己的登場動畫，社員和裝置藝術都會擋路", ACTS.key_of("gg_prez") == "exam" and DB.CARDS.gg_member.kw.has("taunt") and DB.CARDS.gg_statue.kw.has("taunt"))
+	dev_check("難度星星：前三章一顆，公館篇兩顆", int(STORY.WARS[wid].get("stars", 1)) == 2
+		and ["ningxia", "bangka", "airfield"].all(func(w: String) -> bool: return int(STORY.WARS[w].get("stars", 1)) == 1))
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8, bangka = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第四章要第三章全破才開放", not war_open(wid) and war_now() == "airfield")
+	prof.story.done["airfield"] = 8
+	dev_check("第三章全破：第四章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第四章", screen == "story" and war_view == wid)
+	var stars_ok := false
+	for nd in start_layer.find_children("*", "Label", true, false):
+		if str(nd.text).contains("第 4 站") and str(nd.text).contains("難度 ★★"):
+			stars_ok = true
+	dev_check("首頁的章節寫著「難度 ★★」", stars_ok)
+	await shot(dir + "/uitest_war4.png")
+	await dev_click(o + Vector2(112 + 129 * 2, 512))
+	await frames(2)
+	dev_check("點路線上的南機場夜市：回頭看第三章", war_view == "airfield")
+	await dev_click(o + Vector2(112 + 129 * 3, 512))
+	await frames(2)
+	await dev_click(o + Vector2(600, 150))
+	dev_check("點回公館夜市、進第一關：上場的是劇情指定的珍奶女王", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "boba")
+	await frames(2)
+	await shot(dir + "/uitest_war4_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	dev_check("第一關：對手是粉圓鮮奶學姊，多抽一張牌、雙方生命只有 20", hero_name(1) == "粉圓鮮奶學姊" and rule("crowd") and rule("rush") and int(P(0).hero.max_hp) == 20)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	var egg: Dictionary = mk_minion("egg", 0)
+	var cake: Dictionary = mk_minion("gg_pancake", 0)
+	P(0).hand = []
+	await run_effect(DB.CARDS.gg_pancake.deathrattle, 0, cake, null)
+	dev_check("第二關：回合開始多 1 枚銅板，手下上場生命 +2；蔥抓餅收攤抽一張牌", srule("bargain") == 1 and int(P(0).coins) == mini(MAX_COINS, int(P(0).max_coins) + 1)
+		and int(egg.hp) == int(DB.CARDS.egg.hp) + 2 and P(0).hand.size() == 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張蔥抓餅", owned("gg_pancake") == 2)
+	await dev_story_at(wid, 2)
+	var cat: Dictionary = mk_minion("gg_cat", 0)
+	P(0).hand = []
+	P(0).board = [cat]
+	await run_effect(DB.CARDS.gg_cat.battlecry, 0, cat, null)
+	dev_check("第三關：開場就有領域「舊書店」，攤販能力不能用；舊書店的貓登場多一張對手的牌", str(G.field.id) == "fd_books" and power_block() != "" and P(0).hand.size() == 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到兩張舊書店的貓", owned("gg_cat") == 2)
+	await dev_story_at(wid, 3)
+	var every3 := srule("splash")
+	var wet_a: Dictionary = mk_minion("egg", 0)
+	var wet_b: Dictionary = mk_minion("egg", 1)
+	P(0).board = [wet_a]
+	P(1).board = [wet_b]
+	var hp_a := int(wet_a.hp)
+	G.turn = every3 * 2 - 3   # 不是放水的回合
+	await start_turn(int(G.first))
+	var dry_ok: bool = int(wet_a.hp) == hp_a and int(wet_b.hp) == hp_a
+	G.turn = every3 * 2 - 2   # 下一個輪到先手的回合就是第 every3 回合
+	await start_turn(int(G.first))
+	dev_check("第四關：每 %d 個回合放一次水，場上所有手下受到 1 點傷害" % every3, every3 == int(stages[3].sr.splash) and dry_ok
+		and int(wet_a.hp) == hp_a - 1 and int(wet_b.hp) == hp_a - 1 and str(stages[3].rule[1]).contains("每三個回合"))
+	G.active = 0
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到卡背「公館水源地」", prof.extras.has("back:%d" % (META.WAR_N + 3)) and str(META.look_extra("back", META.WAR_N + 3).name) == "公館水源地")
+	await dev_story_at(wid, 4)
+	dev_check("第五關：一開打對手場上就有兩座擋路的裝置藝術", P(1).board.size() == 2 and P(1).board.all(func(m) -> bool: return str(m.id) == "gg_statue" and int(m.hp) == 5))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第五關過關拿到造型，直接換上：滷蛋衛兵戴上學士帽", prof.extras.has("skin:gg_grad") and my_skins() == {egg = "gg_grad"} and card_img("egg") == "gg_grad")
+	await dev_story_at(wid, 5)
+	var hot: Dictionary = mk_minion("egg", 0)
+	dev_check("第六關：攤販能力不用銅板，手下上場攻擊力 +1", srule("free_power") > 0 and rule("spicy") and int(hot.atk) == int(DB.CARDS.egg.atk) + 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	war_hero = "ice"
+	await dev_story_at(wid, 6)
+	dev_check("第七關：挑的攤販跟對手一樣就換人，開場 3 枚銅板，只有 %d 個回合" % srule("deadline"), P(0).hero_id == "ice" and P(1).hero_id == "tofu" and rule("rich")
+		and srule("deadline") == int(stages[6].sr.deadline) and str(stages[6].rule[1]).contains("第 %d 回合" % srule("deadline")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var every := int(stages[7].sr.every)
+	var boss_ok: bool = hero_name(1) == "萬年社長" and int(P(1).hero.max_hp) == 30 + int(stages[7].hp) and str(stages[7].rule[1]).contains("多 %d 點生命" % int(stages[7].hp))
+	var seat_ok: bool = P(1).board.size() == 2 and P(1).board.all(func(m) -> bool: return str(m.id) == "gg_member")
+	P(1).board = []
+	G.turn = every * 2
+	await story_foe_turn()
+	dev_check("頭目是萬年社長，場上先坐著兩位社員，每 %d 個回合再來一位" % every, boss_ok and seat_ok and P(1).board.size() == 1 and str(P(1).board[0].id) == "gg_member")
+	P(0).board = []
+	P(0).hand = []
+	await run_effect(DB.CARDS.gg_prez.battlecry, 0, null, null)
+	dev_check("萬年社長登場：召喚兩位社員，抽 2 張牌", P(0).board.size() == 2 and P(0).board.all(func(m) -> bool: return str(m.id) == "gg_member") and P(0).hand.size() == 2)
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war4_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到萬年社長和稱號「公館明星攤」", tale_done(wid) == 8 and owned("gg_prez") == 1 and title_have(META.title("war_gongguan")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war4_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第四章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {egg = "gg_grad"})
 	war_pick = {}
 	war_view = ""
 	prof = keep

@@ -628,6 +628,82 @@
 			"text": "【登場】召喚三架 1/1【衝衝衝】的紙飛機。"
 		},
 		{
+			"id": "gg_member",
+			"name": "宵夜社社員",
+			"type": "minion",
+			"cost": 1,
+			"atk": 1,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [
+				"taunt"
+			],
+			"text": ""
+		},
+		{
+			"id": "gg_statue",
+			"name": "裝置藝術",
+			"type": "minion",
+			"cost": 2,
+			"atk": 0,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [
+				"taunt"
+			],
+			"text": ""
+		},
+		{
+			"id": "gg_pancake",
+			"name": "蔥抓餅",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [],
+			"text": "【收攤】趁熱吃：抽一張牌。"
+		},
+		{
+			"id": "gg_cat",
+			"name": "舊書店的貓",
+			"type": "minion",
+			"cost": 3,
+			"atk": 3,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【登場】翻別人的書：複製對手牌庫裡的一張牌。"
+		},
+		{
+			"id": "gg_prez",
+			"name": "萬年社長",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
+		},
+		{
+			"id": "fd_books",
+			"name": "舊書店",
+			"type": "field",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "雙方都不能使用攤販能力。"
+		},
+		{
 			"id": "fd_stairs",
 			"name": "旋轉樓梯",
 			"type": "field",

@@ -1554,6 +1554,61 @@ def build():
     a("fd_stairs", sway([20], 15, k=0.3, period=16),  # 旋轉樓梯：一點亮光沿著樓梯一圈一圈繞上去，盆栽的葉子晃一晃
       fx("sparkle", pts=[(26, 27, 0), (17, 24, 3), (7, 21, 6), (9, 18, 10), (21, 14, 13), (27, 11, 16), (21, 9, 19), (11, 6, 22), (4, 4, 25)], small=True, c="W"))
 
+    # ---- 明星夜市戰役：公館夜市篇 ----
+    a("gg_milk", breathe(21, ops=[0, 7, 8, 9, 11]), blink(), sway([0], 6, k=0.12, period=16, phase=4, down=True),  # 粉圓鮮奶學姊：馬尾輕輕甩、把杯子端高一下、杯身掃過一道光
+      move([16, 17, 22, 24], rep((0, 0), 20) + rep((0, -1), 8) + rep((0, 0), 4)),
+      fx("glint", rect=(22, 9, 30, 22), at=8, span=5), fx("sparkle", pts=[(30, 6, 24)], small=True, c="W"))
+    FLIP = rep((0, 0), 18) + [(0, -1), (0, -2), (0, -2), (0, -1)] + rep((0, 0), 10)
+    a("gg_cook", breathe(20, ops=[4, 5, 6, 7, 9, 10, 11]), wave([9, 10], 5, sign=-1),  # 蔥抓餅師傅：毛巾的結飄、挑一下眉、鍋鏟一頂把餅拋起來、餅冒熱氣
+      move([13], rep((0, 0), 26) + rep((0, -1), 4) + rep((0, 0), 2)), move([22], FLIP),
+      move([19, 20, 27], rep((0, 0), 17) + [(0, -1), (0, -1)] + rep((0, 0), 13)),
+      fx("steam", x=25, y=2, n=2, gap=5, rise=3), fx("sparkle", pts=[(20, 3, 23)], small=True, c="W"))
+    a("gg_books", breathe(19, ops=[15, 16, 17, 18, 19]), blink(at=(19, 20)),  # 舊書店老闆：手指往嘴前再靠一下、眼鏡反光、書堆上飄著灰塵
+      move([30, 31], rep((0, 0), 2) + rep((0, -1), 6) + rep((0, 0), 24)),
+      fx("glint", rect=(7, 11, 18, 15), at=10, span=5), fx("sparkle", pts=[(26, 10, 4), (30, 14, 18)], small=True, c="W"))
+    DRIP = rep((0, 0), 12) + [(0, 1), (0, 1), (0, 2), (0, 3)] + rep((0, 3), 8) + rep((0, -1), 8)   # 水滴：掛著、滴下去、不見、再慢慢冒出來
+    a("gg_pump", breathe(19, ops=[5, 6, 7, 8]), blink(),  # 水源地老技師：鬍子抖兩下、扳手往上頂兩下、水管口的水滴慢慢冒出來再滴下去、工程帽反光
+      move([14], rep((0, 0), 16) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1)] + rep((0, 0), 10)),
+      move([0, 1, 16], rep((0, 0), 8) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1), (0, 0), (0, 0)]),
+      move([22], DRIP), show([22], ev(lambda f: f < 16 or f >= 24)),
+      fx("glint", rect=(6, 1, 23, 9), at=4, span=6), fx("sparkle", pts=[(27, 2, 13)], small=True, c="W"))
+    a("gg_artist", breathe(20, ops=[11, 14, 15, 16], lag=[15, 16]), blink(),  # 山城的藝術家：畫筆在空中揮兩筆、調色盤抬一下、筆尖閃一下
+      wag([0, 1, 2], (27, 21), poses=rep(0, 8) + [8, 8, 0, 0, -8, -8, 0, 0]),
+      move([26], UP16, phase=4), fx("sparkle", pts=[(29, 2, 14), (3, 23, 28)], small=True, c="pink2"))
+    a("gg_singer", breathe(20, ops=[7, 8, 9, 10, 18], period=8), blink(at=(20, 21)),  # 樂團主唱：跟著節拍點頭、拳頭一下一下往上揮、嘴巴一張一合、音符飄出來
+      move([0, 1, 2], [(0, 0), (0, 0), (0, -1), (0, -2), (0, -2), (0, -1), (0, 0), (0, 0)]),
+      pulse([14], 13, 17, rep((1, 1), 6) + rep((1, 0.5), 2)),
+      fx("note", x=27, y=11, c="purple1", period=16, life=10, rise=6, t0=2), fx("note", x=23, y=6, c="pink1", period=16, life=10, rise=5, t0=10),
+      fx("sparkle", pts=[(21, 16, 5)], small=True, c="W"))
+    a("gg_prez", breathe(19, ops=[9, 10, 11, 12, 13, 14], lag=[14]), sway([14], 4, k=0.3, period=16),  # 萬年社長：慢慢眨一下眼、眼珠往旁邊瞄一眼、紅筆點兩下、眼鏡和臂章反光、翹起來的頭髮晃
+      show([25, 26], ev(lambda f: f not in (12, 13, 14))), move([26], rep((0, 0), 20) + rep((-1, 0), 8) + rep((0, 0), 4)),
+      wag([0, 1], (27, 21), poses=rep(0, 24) + [-9, -9, 0, 0, -9, -9, 0, 0]),
+      fx("glint", rect=(9, 11, 20, 15), at=4, span=5), fx("sparkle", pts=[(26, 28, 16)], small=True))
+    CLICK = rep(0, 8) + [5, 5, 0, 0, 5, 5, 0, 0]
+    a("gg_member", breathe(20, ops=[7, 8, 9, 10, 11]), blink(hide=[15]), wave([9, 10], 5, sign=-1),  # 宵夜社社員：頭巾的結飄、筷子喀喀夾兩下、拳頭往上頂一下
+      wag([0], (26, 18), poses=CLICK), wag([1], (28, 18), poses=[-d for d in CLICK]),
+      move([6], rep((0, 0), 12) + rep((0, -1), 4)), fx("sparkle", pts=[(27, 1, 12)], small=True, c="W"))
+    a("gg_statue", breathe(24, ops=[3, 4, 5, 6]), blink(),  # 裝置藝術：三角形搖搖欲墜、圓球滾過去又滾回來、圓環一直轉
+      wag([4, 6], (10, 15), poses=rep(0, 4) + rep(4, 4) + rep(0, 4) + rep(-4, 4)), move([5], rep((0, 0), 10) + rep((1, 0), 6)),
+      pulse([6], 12, 2, rep((1, 1), 2) + rep((0.6, 1), 2) + rep((0.3, 1), 2) + rep((0.6, 1), 2)),
+      fx("sparkle", pts=[(25, 5, 6), (4, 8, 20)], small=True))
+    a("gg_pancake", breathe(19, ops=[0], wide=True), blink(hide=[5]),  # 蔥抓餅：軟軟地呼吸、冒熱氣、酥皮閃一下
+      fx("steam", x=16, y=3, n=2, gap=10, rise=4), fx("sparkle", pts=[(7, 7, 6), (25, 8, 22)], small=True, c="W"))
+    a("gg_cat", breathe(19, ops=[8]), blink([20], at=(20, 21, 22, 23), hide=[18, 19]),  # 舊書店的貓：肚子慢慢起伏、睜開的那隻眼睛左右瞄、瞇一下、耳朵抖一下、尾巴甩
+      move([20], rep((0, 0), 4) + rep((-1, 0), 4) + rep((0, 0), 4) + rep((1, 0), 4) + rep((0, 0), 16)),
+      wag([12], (13, 9), poses=rep(0, 26) + [-14, -14, 0, 0, 0, 0]), wag([7], (26, 15), deg=10, period=16, phase=4),
+      fx("zzz", x=19, y=5, period=32, life=10, t0=24, rise=4))
+    a("gg_grad", breathe(24, still=[0, 1], lag=[7, 10, 13, 14]), blink(),  # 畢業滷蛋：跟滷蛋衛兵一樣呼吸、眨眼、矛尖閃光，帽穗左右晃、證書反光
+      sway([13, 14], 5, k=0.15, period=16, phase=4, down=True), fx("sparkle", pts=[(27, 3, 10)], small=True, c="W"),
+      fx("glint", rect=(17, 26, 25, 28), at=22, span=4))
+    TAPDRIP = rep((0, 0), 10) + [(0, 1), (0, 2), (0, 4), (0, 6)] + rep((0, 6), 6) + rep((0, -2), 4) + rep((0, -1), 4) + rep((0, 0), 4)
+    a("gg_tap", pulse([0], 15, 4, rep((1, 1), 14) + rep((0.8, 1), 2) + rep((0.55, 1), 2) + rep((0.8, 1), 2) + rep((1, 1), 12)),  # 老水龍頭：水滴滴下去濺一下、把手轉一下、水滴再慢慢冒出來、黃銅掃過一道光
+      move([8], TAPDRIP), show([8], ev(lambda f: f < 14 or f >= 20)),
+      fx("glint", rect=(3, 3, 27, 22), at=24, span=8), fx("sparkle", pts=[(23, 30, 14)], small=True, c="blue2"))
+    a("fd_books", detach([32, 34]), sway([31, 32, 33, 34, 16, 17], 0, k=0.13, period=16, phase=4, down=True),  # 舊書店：吊燈輕輕晃、茶冒熱氣、書背掃過一道光、燈下飄著灰塵
+      fx("steam", x=26, y=18, n=1, rise=4), fx("glint", rect=(1, 3, 15, 11), at=6, span=6), fx("glint", rect=(1, 15, 20, 23), at=20, span=6),
+      fx("sparkle", pts=[(20, 11, 12), (24, 10, 26)], small=True, c="yellow2"))
+
 
 if __name__ == "__main__":
     main()

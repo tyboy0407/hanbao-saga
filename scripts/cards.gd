@@ -146,7 +146,18 @@ static var CARDS: Dictionary = {
 		text = "【打烊】越蒸越香：獲得 +1 攻擊力。", end_turn = {op = "buff_self", a = 1, h = 0}},
 	nj_captain = {name = "老機長", art = "🛩", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "airfield",
 		text = "【登場】召喚三架 1/1【衝衝衝】的紙飛機。", battlecry = {op = "summon", id = "nj_plane", count = 3}},
+	# 公館夜市篇
+	gg_member = {name = "宵夜社社員", art = "🧑‍🎓", cost = 1, type = "minion", atk = 1, hp = 2, kw = ["taunt"]},
+	gg_statue = {name = "裝置藝術", art = "🗿", cost = 2, type = "minion", atk = 0, hp = 5, kw = ["taunt"]},
+	gg_pancake = {name = "蔥抓餅", art = "🫓", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "gongguan",
+		text = "【收攤】趁熱吃：抽一張牌。", deathrattle = {op = "draw", n = 1}},
+	gg_cat = {name = "舊書店的貓", art = "🐈", rar = 2, cost = 3, type = "minion", atk = 3, hp = 3, series = "war", only = "gongguan",
+		text = "【登場】翻別人的書：複製對手牌庫裡的一張牌。", battlecry = {op = "copy_deck", n = 1}},
+	gg_prez = {name = "萬年社長", art = "🎓", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "gongguan",
+		text = "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。", battlecry = [{op = "summon", id = "gg_member", count = 2}, {op = "draw", n = 2}]},
 	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
+	fd_books = {name = "舊書店", art = "📚", cost = 2, type = "field", field = {k = "no_power"},
+		text = "雙方都不能使用攤販能力。"},
 	fd_stairs = {name = "旋轉樓梯", art = "🌀", cost = 3, type = "field", field = {k = "swap_draw"},
 		text = "雙方回合開始抽的牌，改從對方的牌庫抽。"},
 	fd_pinball = {name = "懷舊彈珠台", art = "🎱", cost = 3, type = "field", field = {k = "gamble", n = 2},

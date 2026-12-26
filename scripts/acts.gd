@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -30,7 +30,7 @@ const PICS := {
 	fortune = ["coin"], inferno = ["chili"], flood = ["pearl"], sage = ["douhua"], icelord = ["snowball"], wokking = ["power_lid"],
 	idol = ["apprentice"], twins = ["pearl"], monkey = ["c_mxh8f7i11n"], scoop = ["fish", "blackfish", "c_mxh7ps1bnh"], steam = ["power_lid"],
 	notroach = ["c_mxepwetuuo"], jackpot = ["big_doll"], crane = ["doll"], wanted = ["c_hero_liao"],
-	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"], airshow = ["nj_plane"],
+	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"], airshow = ["nj_plane"], exam = ["gg_member"],
 }
 ## 聲音、震動、閃光：[第幾秒, 種類, 參數…]。種類：snd（音效名字、音高）、shake（0～1）、flash（顏色、濃度）、stop（頓住幾毫秒）
 const CUES := {
@@ -68,6 +68,8 @@ const CUES := {
 		[2.3, "snd", "debuff", 1.4], [2.9, "snd", "attack_swing", 0.8], [3.35, "snd", "minion_land", 1.1], [3.45, "snd", "minion_land", 1.2]],
 	airshow = [[0.1, "snd", "attack_swing", 0.5], [0.9, "snd", "minion_land_big", 1.0], [0.9, "shake", 0.4, 0], [1.3, "snd", "attack_swing", 1.2], [1.5, "snd", "attack_swing", 1.3], [1.7, "snd", "attack_swing", 1.4],
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
+	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
+		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
 	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
 }
 
@@ -1630,4 +1632,72 @@ func _a_airshow() -> void:
 		var q2 := u(2.5, 3.15)
 		if q2 > 0.0 and q2 < 1.0:
 			spark(g + Vector2(0, -90) + Vector2.from_angle(h(i, 7.0) * TAU) * (80.0 + 250.0 * eo(q2) * (0.5 + h(i, 8.0))), 16.0 * (1.0 - q2), Color(0.8, 0.95, 1.0, 1.0 - q2))
+
+
+## 萬年社長：桌面變成黑板的墨綠色，考卷從上面一張一張飄下來；一張書桌推上來，社長從疊得高高的考卷後面站起來，
+## 用紅筆畫一個大圈、打出一百分；兩位社員從左右兩邊翻著跟斗進場，落在他旁邊的位置（跟登場效果召喚的兩位社員對得上），
+## 最後兩張考卷飛進手牌（抽 2 張牌）。
+func _a_exam() -> void:
+	var g := Vector2(mid.x, mid.y + 70.0)
+	var a := fade(0.0, 0.4, 3.35, 3.8)
+	var red := Color(0.95, 0.16, 0.2)
+	dim(0.42 * a, Color(0.03, 0.13, 0.1))
+	for i in 7:   # 黑板上淡淡的粉筆橫線
+		box(Vector2(640.0, 60.0 + i * 100.0), 1280.0, 2.0, Color(1, 1, 1, 0.05 * a))
+	for i in 16:   # 飄下來的考卷
+		var yy := fposmod(h(i, 2.0) * 800.0 + t * (90.0 + 80.0 * h(i, 1.0)), 800.0) - 40.0
+		var xx := 60.0 + h(i, 3.0) * 1160.0 + sin(t * 2.0 + i) * 26.0
+		var rr := sin(t * 1.6 + i * 1.3) * 0.5
+		box(Vector2(xx, yy), 26.0, 34.0, Color(1, 1, 0.94, 0.42 * a), rr)
+		box(Vector2(xx, yy), 14.0, 3.0, Color(red, 0.5 * a), rr)
+	# 社長：從書桌後面站起來，畫圈的時候點一下頭
+	var rise := u(0.55, 1.0)
+	var nod := sin(u(1.25, 1.6) * PI)
+	if rise > 0.0:
+		star(g + Vector2(0, lerpf(170.0, -34.0, eb(rise)) + nod * 10.0), Z, sin(t * 2.2) * 0.02 * u(1.0, 1.4))
+	# 書桌和一疊越堆越高的考卷（畫在社長前面）
+	var dy := lerpf(280.0, 0.0, eo(u(0.1, 0.5)))
+	box(g + Vector2(0, 98.0 + dy), 340.0, 28.0, Color(0.45, 0.28, 0.14, a))
+	box(g + Vector2(0, 84.0 + dy), 360.0, 10.0, Color(0.66, 0.44, 0.22, a))
+	for sx in [-1.0, 1.0]:
+		box(g + Vector2(sx * 146.0, 134.0 + dy), 16.0, 48.0, Color(0.36, 0.22, 0.1, a))
+	for i in int(12.0 * u(0.2, 0.9)):
+		box(g + Vector2(-122.0 + sin(i * 2.1) * 4.0, 76.0 - i * 6.0 + dy), 62.0, 5.0, Color(1, 1, 0.94 - 0.05 * (i % 2), a))
+	if on(1.0, 1.5):
+		for i in 6:
+			puff(g + Vector2((h(i, 5.0) - 0.5) * 320.0, 80.0 - 30.0 * u(1.0, 1.5)), 18.0 + 12.0 * h(i, 6.0), 0.45 * (1.0 - u(1.0, 1.5)))
+	# 紅筆畫圈、一百分、底下兩條線
+	var c := g + Vector2(214.0, -124.0)
+	var mark := u(1.25, 1.65)
+	if mark > 0.0:
+		for i in int(30.0 * eo(mark)):
+			var ang := -PI * 0.6 + i / 30.0 * TAU * 1.08
+			ell(c + Vector2(cos(ang) * 96.0, sin(ang) * 62.0), 5.0, 5.0, Color(red, a))
+		txt("100", c, 64, Color(red, a * u(1.55, 1.7)), -0.12, eb(u(1.55, 1.9)), Color(1, 1, 0.94))
+		for k in 2:
+			var w := 120.0 * eo(u(1.85 + k * 0.08, 2.05 + k * 0.08))
+			if w > 1.0:
+				box(c + Vector2(4.0, 50.0 + k * 9.0), w, 4.0, Color(red, a), -0.12)
+		var q3 := u(1.62, 2.2)
+		if q3 > 0.0 and q3 < 1.0:
+			for i in 10:
+				spark(c + Vector2.from_angle(h(i, 7.0) * TAU) * (70.0 + 190.0 * eo(q3) * (0.5 + h(i, 8.0))), 16.0 * (1.0 - q3), Color(1.0, 0.9, 0.4, 1.0 - q3))
+	# 兩位社員：從兩邊翻著跟斗進場，落在旁邊的位置
+	for k in 2:
+		var born := 1.9 + k * 0.25
+		var q := u(born, born + 0.8)
+		if q <= 0.0:
+			continue
+		var sx := 1.0 if k == 0 else -1.0
+		var dest := Vector2(clampf(goal.x + sx * 114.0, 260.0, 940.0), goal.y)
+		var pp := arc_at(Vector2(640.0 + sx * 720.0, g.y + 40.0), dest, eo(q), 150.0)
+		pc("gg_member", pp, 84.0, -sx * TAU * 2.0 * (1.0 - eo(q)), a if q < 1.0 else 1.0 - u(dur - 0.22, dur), Vector2(-sx, 1.0))
+		var landed := u(born + 0.8, born + 1.1)
+		if landed > 0.0 and landed < 1.0:
+			rng(dest, 14.0 + 46.0 * landed, Color(1, 1, 1, (1.0 - landed) * 0.8), 5.0)
+	# 兩張考卷飛進手牌
+	for k in 2:
+		var q2 := u(2.75 + k * 0.15, 3.3 + k * 0.15)
+		if q2 > 0.0 and q2 < 1.0:
+			cardlet(arc_at(g + Vector2(-122.0, 10.0), own_hand + Vector2((k - 0.5) * 90.0, 0.0), eo(q2), 130.0), 34.0, q2 * TAU, Color(1, 1, 0.94, a), "")
 
