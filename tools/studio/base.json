@@ -692,6 +692,92 @@
 			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
 		},
 		{
+			"id": "jm_girl",
+			"name": "米粉湯孫女",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": ""
+		},
+		{
+			"id": "jm_dad",
+			"name": "米粉湯阿爸",
+			"type": "minion",
+			"cost": 3,
+			"atk": 3,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "【收攤】女兒接手：召喚 2/2 的米粉湯孫女。"
+		},
+		{
+			"id": "jm_bao",
+			"name": "生煎包",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [
+				"shield"
+			],
+			"text": ""
+		},
+		{
+			"id": "jm_skewer",
+			"name": "炭烤雞腿串",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【登場】炭火噴濺：造成 2 點傷害。"
+		},
+		{
+			"id": "jm_grandpa",
+			"name": "米粉湯阿公",
+			"type": "minion",
+			"cost": 5,
+			"atk": 4,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【收攤】兒子接手：召喚 3/3 的米粉湯阿爸。阿爸收攤後，換 2/2 的孫女接手。"
+		},
+		{
+			"id": "fd_twobowl",
+			"name": "兩種湯頭",
+			"type": "field",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "雙方每回合打出的第一個 2 費以下手下，再多召喚一個。"
+		},
+		{
+			"id": "fd_smokehouse",
+			"name": "煙燻爐",
+			"type": "field",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "每打出一張法術，對對方攤販造成 1 點傷害（紅包不算）。"
+		},
+		{
 			"id": "fd_books",
 			"name": "舊書店",
 			"type": "field",

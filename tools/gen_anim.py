@@ -1609,6 +1609,63 @@ def build():
       fx("steam", x=26, y=18, n=1, rise=4), fx("glint", rect=(1, 3, 15, 11), at=6, span=6), fx("glint", rect=(1, 15, 20, 23), at=20, span=6),
       fx("sparkle", pts=[(20, 11, 12), (24, 10, 26)], small=True, c="yellow2"))
 
+    # ---- 明星夜市戰役：景美夜市篇 ----
+    TWICE = [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1), (0, 0), (0, 0)]   # 往上頂兩下，每一下停兩格
+    a("jm_bean", breathe(21, ops=[5, 6, 7, 8]), blink(),  # 豆花小老闆：頭上的汗珠滑下來、端碗的手抖兩下、豆花反光
+      move([14], rep((0, 0), 16) + [(0, 1), (0, 1), (0, 2), (0, 2), (0, 3), (0, 4)] + rep((0, 0), 10)), show([14], ev(lambda f: 4 <= f < 22)),
+      move([0, 15, 17, 18, 22], rep((0, 0), 24) + TWICE),
+      fx("sparkle", pts=[(24, 14, 8)], small=True, c="W"))
+    a("jm_bbq", breathe(21, ops=[8, 9, 10, 11]), blink(), wag([0, 1, 4], (27, 22), poses=[0, 0, -8, -8, -14, -14, -8, -8]),  # 炭烤頭家：扇子一直搧、汗珠滴下來、炭火一閃一閃、肉串冒煙、火星往上竄
+      move([21], rep((0, 0), 8) + [(0, 1), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5)] + rep((0, 0), 2)), show([21], ev(lambda f: f % 16 < 14)),
+      show([29], ev(lambda f: f % 8 < 4)), show([30], ev(lambda f: f % 8 >= 2)),
+      fx("steam", x=10, y=21, n=2, gap=10, rise=5), fx("ember", rect=(1, 21, 19, 28), n=4))
+    CHOP = rep(0, 16) + [-12, -12, 0, 0, -12, -12, 0, 0] + rep(0, 8)
+    a("jm_goose", breathe(21, ops=[9, 10, 11, 12, 15]), blink(hide=[18]), wag([0, 1], (28, 21), poses=CHOP),  # 鵝肉老闆娘：菜刀剁兩下、刀面反光、鵝肉冒煙、耳環閃一下
+      move([39], RISE), fx("steam", x=5, y=23, n=1, rise=3),
+      fx("glint", rect=(24, 2, 31, 11), at=4, span=5), fx("sparkle", pts=[(6, 18, 12)], small=True))
+    a("jm_bunlady", breathe(21, ops=[8, 9, 10, 11, 12]), blink(), wave([10, 11], 5, sign=-1),  # 生煎包阿姨：頭巾的結飄、把鍋蓋掀高一下、鍋裡的生煎包輪流跳、冒蒸氣
+      move([0, 1, 2, 34, 35], rep((0, 0), 16) + rep((0, -1), 8) + rep((0, 0), 8)),
+      move([21], UP8), move([25], UP8, phase=4), move([29], UP8, phase=2),
+      fx("steam", x=9, y=22, n=3, gap=6, rise=4), fx("glint", rect=(18, 4, 31, 12), at=10, span=6))
+    a("jm_hermit", breathe(21, ops=[5, 6, 7, 14, 18], lag=[14, 18]), sway([7], 20, k=0.06, period=16, down=True),  # 仙跡岩的仙仔：鬍子尾巴輕輕擺、鬍子抖兩下偷笑、木杖在地上點兩下、斗笠閃一下
+      move([9], rep((0, 0), 8) + TWICE + rep((0, 0), 16)), move([0, 1, 21], rep((0, 0), 24) + TWICE),
+      fx("sparkle", pts=[(9, 4, 4)], small=True, c="W"))
+    a("jm_wheel", breathe(21, ops=[4, 5, 6, 7, 8, 12, 13], period=8), blink(hide=[16]),  # 車輪餅少東：跟著節拍點頭、把車輪餅往上拋一下、車輪餅冒熱氣
+      move([21], rep((0, 0), 18) + [(0, -1), (0, -2), (0, -2), (0, -1)] + rep((0, 0), 10)),
+      move([30], rep((0, 0), 16) + rep((0, -1), 2) + rep((0, 0), 14)),
+      fx("steam", x=24, y=2, n=2, gap=5, rise=3), fx("sparkle", pts=[(20, 3, 23)], small=True, c="W"))
+    a("jm_grandpa", breathe(20, ops=[16, 17, 18, 19]),  # 米粉湯阿公：挑一下白眉毛、把湯杓舉高一下、掛在杓邊的米粉晃、鍋裡的米粉浮浮沉沉、湯鍋一直冒煙、湯杓和圍裙反光
+      move([23], rep((0, 0), 26) + rep((0, -1), 4) + rep((0, 0), 2)),
+      move([0, 1, 2, 3, 6, 7, 39], rep((0, 0), 10) + rep((0, -1), 2) + rep((0, -2), 6) + rep((0, -1), 2) + rep((0, 0), 12)),
+      sway([6, 7], 6, k=0.2, period=16, down=True), move([36], UP8),
+      fx("steam", x=24, y=22, n=3, gap=5, rise=7), fx("glint", rect=(20, 4, 31, 10), at=4, span=6),
+      fx("glint", rect=(5, 23, 21, 31), at=22, span=8), fx("sparkle", pts=[(30, 2, 20), (3, 24, 30)], small=True, c="W"))
+    a("jm_dad", breathe(20, ops=[12, 13, 14, 15]), blink(),  # 米粉湯阿爸：撈網抖兩下把油瀝掉、最上面那塊炸物跳一下、油滴下來、炸物冒熱氣
+      move([0, 1, 2, 3, 4, 26], rep((0, 0), 16) + TWICE + rep((0, 0), 8)),
+      move([3], rep((0, 0), 20) + [(0, -1), (0, -2), (0, -2), (0, -1)] + rep((0, 0), 8)),
+      fx("drop", x=25, y=13, c="yellow1", period=16, life=6, rise=-5, t0=4), fx("steam", x=26, y=2, n=2, gap=5, rise=3))
+    a("jm_girl", breathe(20, ops=[0, 7, 8, 9, 10, 11]), blink(hide=[16]), sway([0], 6, k=0.14, period=8, down=True),  # 米粉湯孫女：馬尾甩、一邊吆喝一邊把碗一下一下舉高、碗冒熱氣
+      move([21, 23, 25, 27, 28], rep((0, 0), 4) + rep((0, -1), 4)),
+      pulse([18], 13, 17, rep((1, 1), 6) + rep((1, 0.5), 2)),
+      fx("steam", x=26, y=1, n=2, gap=5, rise=2), fx("sparkle", pts=[(19, 3, 10)], small=True, c="W"))
+    a("jm_bao", breathe(21, ops=[2, 5], wide=True), blink(hide=[14]),  # 生煎包：軟軟地呼吸、冒熱氣、底下的冰花滋滋閃
+      fx("steam", x=16, y=3, n=2, gap=10, rise=4), fx("sparkle", pts=[(4, 24, 6), (28, 25, 22), (15, 28, 14)], small=True, c="yellow2"))
+    a("jm_skewer", move([0, 14, 15, 16, 17, 18], UP16), blink(), flame([10, 11]),  # 炭烤雞腿串：整串在火上一上一下、火舌在舔、醬汁反光、火星往上竄
+      show([25], ev(lambda f: f % 8 < 4)), fx("ember", rect=(7, 12, 24, 20), n=5),
+      fx("glint", rect=(2, 2, 30, 19), at=8, span=8))
+    a("jm_hiker", breathe(26, still=[32, 33], lag=[27]), blink(), wave([23], 21), sway([0, 1], 30, k=0.08, period=16),  # 登山烤玉米：跟烤玉米戰士一樣呼吸、眨眼、頭巾飄、葉子搖，木杖點兩下、斗笠閃一下
+      move([32, 33], rep((0, 0), 24) + TWICE), fx("sparkle", pts=[(12, 3, 10)], small=True, c="W"))
+    a("jm_flume", move([6], [(f // 2, 0) for f in range(16)]), move([15], [(0, 0), (0, 1), (0, 2), (0, 3)]),  # 景美的老水梘：槽裡的水一直往前流、水柱往下沖、水花濺起來
+      show([18], ev(lambda f: f % 4 < 2)), move([19], [(0, 0), (0, -1), (-1, -2), (-1, -2), (-1, -1), (0, 0), (0, 0), (0, 0)]),
+      show([19], ev(lambda f: f % 8 < 6)), fx("sparkle", pts=[(23, 30, 3), (31, 27, 19)], small=True, c="W"))
+    a("fd_twobowl", move([23], RISE), move([24], RISE, phase=4), move([10], UP16), move([19], UP16, phase=8),  # 兩種湯頭：兩碗豆花輪流晃一下、花生和紅豆浮浮沉沉、熱氣一直冒、碗身輪流掃過一道光
+      move([12], UP8, phase=2), move([21], UP8, phase=6),
+      fx("glint", rect=(1, 16, 14, 24), at=6, span=6), fx("glint", rect=(17, 16, 30, 24), at=22, span=6))
+    a("fd_smokehouse", sway([5], 4, k=0.15, period=16, down=True),  # 煙燻爐：爐門裡的火一明一暗、鐵鉤輕輕晃、煙囪的煙往上飄、火星從爐門竄出來、爐頂掃過一道光
+      pulse([15], 15, 21, rep((1, 1), 2) + rep((1.3, 1.3), 2) + rep((1, 1), 2) + rep((0.7, 0.7), 2)),
+      move([20], [(0, 0), (0, 0), (1, 0), (1, 0), (1, -1), (1, -1), (0, -1), (0, -1)]),
+      fx("ember", rect=(11, 11, 19, 17), n=2), fx("glint", rect=(7, 7, 23, 12), at=12, span=6))
+
 
 if __name__ == "__main__":
     main()

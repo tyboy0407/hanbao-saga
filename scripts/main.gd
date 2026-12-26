@@ -7946,6 +7946,8 @@ func check_over() -> bool:
 	var b: bool = P(1).hero.hp <= 0
 	if not a and not b:
 		return false
+	if b and not a and story_heir():
+		return false
 	G.over = "draw" if (a and b) else ("lose" if a else "win")
 	if dry:
 		return true   # 只是試打：知道會分出勝負就好
@@ -7954,6 +7956,45 @@ func check_over() -> bool:
 	if not sim:
 		show_game_over()
 	return true
+
+
+## 戰役的「一代傳一代」：對手倒下時下一位接手（換名字、頭像和台詞，生命回到指定的點數）。還有人接手就回傳 true。
+func story_heir() -> bool:
+	var heirs: Array = G.get("sr", {}).get("heirs", [])
+	var k := int(G.get("heir_at", 0))
+	if k >= heirs.size():
+		return false
+	var h: Dictionary = heirs[k]
+	var old_name := hero_name(1)
+	G["heir_at"] = k + 1
+	var hero: Dictionary = P(1).hero
+	hero.max_hp = int(h.hp)
+	hero.hp = int(h.hp)
+	if STORY.CAST.has(str(h.get("npc", ""))):
+		P(1)["alias"] = STORY.CAST[str(h.npc)]
+	for id in h.get("help", []):   # 接手的人帶來的手下
+		summon(1, str(id))
+	if dry:
+		return true   # 只是試打：不用演
+	log_msg("%s倒下了，%s接手" % [old_name, hero_name(1)])
+	said.erase("hi")
+	said.erase("low")
+	ai_say("hi")
+	float_text(hero.uid, "換我接手！", Color("ffd23f"), "buff")
+	snd("summon", 0.9, 1.0, 0.08)
+	render()
+	return true
+
+
+## 還沒上場的接手人一共有幾點生命（只有對手那邊會有；電腦算局面時要算進去，不然會捨不得打倒現在這一位）。
+func heir_left(pi: int) -> int:
+	if pi != 1 or G.is_empty() or not G.has("sr"):
+		return 0
+	var heirs: Array = G.sr.get("heirs", [])
+	var n := 0
+	for k in range(int(G.get("heir_at", 0)), heirs.size()):
+		n += int(heirs[k].hp)
+	return n
 
 
 func play_card(pi: int, uid: int, target) -> void:
@@ -8536,10 +8577,12 @@ func eval_state(pi: int) -> float:
 	v += (my.hand.size() - en.hand.size()) * W_HAND
 	v -= en.deck.size() * W_BURN + (4.0 if en.deck.is_empty() else 0.0)   # 燒掉對手的牌庫；只算對手那邊，其他動作的比較不受影響
 	v += (my.max_coins - en.max_coins) * 2.0 + my.coins * 0.15
-	v += my.hero.hp * W_SELF
-	v -= en.hero.hp * W_FACE * (1.0 + W_RUSH * quest_near(1 - pi))   # 對手的任務快做完了：搶在獎勵出來之前多打臉
-	v += maxi(0, 12 - en.hero.hp) * 0.35   # 對手血越少，每一點傷害越值錢
-	if threat >= my.hero.hp:
+	var my_hp: int = my.hero.hp + heir_left(pi)        # 戰役的「一代傳一代」：後面還有人接手，就還沒到最後
+	var en_hp: int = en.hero.hp + heir_left(1 - pi)
+	v += my_hp * W_SELF
+	v -= en_hp * W_FACE * (1.0 + W_RUSH * quest_near(1 - pi))   # 對手的任務快做完了：搶在獎勵出來之前多打臉
+	v += maxi(0, 12 - en_hp) * 0.35   # 對手血越少，每一點傷害越值錢
+	if threat >= my_hp:
 		v -= 25.0   # 對手場上的攻擊力下回合就能打死我
 	if is_frozen(en.hero):
 		v += 1.0
@@ -13658,6 +13701,7 @@ func dev_mode() -> void:
 				await dev_uitest_war2()
 				await dev_uitest_war3()
 				await dev_uitest_war4()
+				await dev_uitest_war5()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16077,6 +16121,7 @@ func dev_uitest() -> void:
 	await dev_uitest_war2()
 	await dev_uitest_war3()
 	await dev_uitest_war4()
+	await dev_uitest_war5()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17665,7 +17710,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 4)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 5)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -18109,6 +18154,180 @@ func dev_uitest_war4() -> void:
 	prof.skins = {}
 	load_extras(bag)
 	dev_check("讀存檔：第四章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {egg = "gg_grad"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第五章（景美夜市篇）：資料、開放順序、兩個新領域、頭目「一代傳一代」的規則、限定獎勵。
+func dev_uitest_war5() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "jingmei"
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("景美夜市篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("景美篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["jm_bao", "jm_skewer", "jm_grandpa"]
+	dev_check("景美篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("景美篇造型、卡背、阿爸、孫女、兩個領域的圖都在", art_tex(str(META.SKINS.jm_hiker.img)) != null and art_tex(str(META.WAR_BACKS[4].img)) != null
+		and art_tex("jm_dad") != null and art_tex("jm_girl") != null and art_tex("fd_twobowl") != null and art_tex("fd_smokehouse") != null)
+	dev_check("米粉湯阿公有自己的登場動畫，難度是兩顆星", ACTS.key_of("jm_grandpa") == "heirloom" and int(STORY.WARS[wid].get("stars", 1)) == 2)
+	var heirs: Array = stages[7].sr.heirs
+	dev_check("接手的兩代人都在角色表裡，帶來的手下是內建卡，說明寫的生命跟資料一樣", heirs.size() == 2 and heirs.all(func(hh: Dictionary) -> bool:
+		return STORY.CAST.has(str(hh.npc)) and art_tex(str(STORY.CAST[str(hh.npc)].img)) != null and str(stages[7].rule[1]).contains("%d 點生命" % int(hh.hp)) and hh.get("help", []).all(func(id) -> bool: return DB.CARDS.has(id) and not str(id).begins_with("c_"))))
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8, bangka = 8, airfield = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第五章要第四章全破才開放", not war_open(wid) and war_now() == "gongguan")
+	prof.story.done["gongguan"] = 8
+	dev_check("第四章全破：第五章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第五章", screen == "story" and war_view == wid)
+	var stars_ok := false
+	for nd in start_layer.find_children("*", "Label", true, false):
+		if str(nd.text).contains("第 5 站") and str(nd.text).contains("難度 ★★"):
+			stars_ok = true
+	dev_check("首頁的章節寫著「第 5 站」和「難度 ★★」", stars_ok)
+	await shot(dir + "/uitest_war5.png")
+	await dev_click(o + Vector2(112 + 129 * 3, 512))
+	await frames(2)
+	dev_check("點路線上的公館夜市：回頭看第四章", war_view == "gongguan")
+	await dev_click(o + Vector2(112 + 129 * 4, 512))
+	await frames(2)
+	await dev_click(o + Vector2(600, 150))
+	dev_check("點回景美夜市、進第一關：上場的是劇情指定的豆花阿嬤", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "tofu")
+	await frames(2)
+	await shot(dir + "/uitest_war5_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	dev_check("第一關：對手是豆花小老闆，開場就有領域「兩種湯頭」，回合開始多 1 枚銅板", hero_name(1) == "豆花小老闆" and str(G.field.id) == "fd_twobowl" and fld("twin") > 0
+		and srule("bargain") == 1 and int(P(0).coins) == mini(MAX_COINS, int(P(0).max_coins) + 1))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	var hot: Dictionary = mk_minion("egg", 0)
+	var hit: Dictionary = mk_minion("egg", 1)
+	var hit_hp := int(hit.hp)
+	var sk: Dictionary = mk_minion("jm_skewer", 0)
+	P(0).board = [sk]
+	P(1).board = [hit]
+	await run_effect(DB.CARDS.jm_skewer.battlecry, 0, sk, hit)
+	dev_check("第二關：手下上場攻擊力 +1、回合結束自己受到 1 點傷害；炭烤雞腿串登場造成 2 點傷害", rule("spicy") and srule("heat") == 1
+		and int(hot.atk) == int(DB.CARDS.egg.atk) + 1 and int(hit.hp) == hit_hp - 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張炭烤雞腿串", owned("jm_skewer") == 2)
+	await dev_story_at(wid, 2)
+	dev_check("第三關：開場就有領域「煙燻爐」（打法術燒對方 1 點），雙方生命只有 20", str(G.field.id) == "fd_smokehouse" and fld("spell_burn") == 1 and rule("rush") and int(P(0).hero.max_hp) == 20)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到卡背「景美老水梘」", prof.extras.has("back:%d" % (META.WAR_N + 4)) and str(META.look_extra("back", META.WAR_N + 4).name) == "景美老水梘")
+	await dev_story_at(wid, 3)
+	var every3 := int(stages[3].sr.every)
+	P(1).board = []
+	G.turn = every3 * 2
+	await story_foe_turn()
+	dev_check("第四關：多抽一張牌，對手每 %d 個回合多一顆有鍋蓋的生煎包" % every3, rule("crowd") and P(1).board.size() == 1 and str(P(1).board[0].id) == "jm_bao"
+		and DB.CARDS.jm_bao.kw.has("shield") and str(stages[3].rule[1]).contains("每%s個回合" % ["零", "一", "兩", "三", "四", "五", "六"][every3]))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到兩張生煎包", owned("jm_bao") == 2)
+	await dev_story_at(wid, 4)
+	dev_check("第五關：撐過 %d 回合就贏，說明寫的跟資料一樣" % srule("survive"), srule("survive") == int(stages[4].sr.survive) and str(stages[4].rule[1]).contains("撐過 %d 回合" % srule("survive"))
+		and (int(stages[4].cards) == 0 or str(stages[4].rule[1]).contains("多 %d 張牌" % int(stages[4].cards)))
+		and (int(stages[4].coin) == 0 or str(stages[4].rule[1]).contains("多 %d 枚銅板" % int(stages[4].coin))))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第五關過關拿到造型，直接換上：烤玉米戰士戴上斗笠", prof.extras.has("skin:jm_hiker") and my_skins() == {corn = "jm_hiker"} and card_img("corn") == "jm_hiker")
+	await dev_story_at(wid, 5)
+	var fat: Dictionary = mk_minion("egg", 0)
+	dev_check("第六關：手下上場生命 +2，攤販能力不用銅板", rule("sturdy") and srule("free_power") > 0 and int(fat.hp) == int(DB.CARDS.egg.hp) + 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	war_hero = "chicken"
+	await dev_story_at(wid, 6)
+	dev_check("第七關：挑的攤販跟對手一樣就換人，開場 3 枚銅板、多抽一張牌", P(0).hero_id == "chicken" and P(1).hero_id == "wok" and rule("rich") and rule("crowd"))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var total := int(heirs[0].hp) + int(heirs[1].hp)
+	var first_ok: bool = hero_name(1) == "米粉湯阿公" and heir_left(1) == total and heir_left(0) == 0
+	P(1).board = []
+	P(1).hero.hp = 0
+	var go1 := check_over()
+	var help0: Array = heirs[0].get("help", [])
+	var dad_ok: bool = not go1 and G.over == "" and hero_name(1) == "米粉湯阿爸" and int(P(1).hero.hp) == int(heirs[0].hp) and int(P(1).hero.max_hp) == int(heirs[0].hp) and hero_img(1) == "jm_dad"
+	dev_check("頭目是米粉湯阿公；阿公倒下後阿爸接手，生命回到 %d 點，帶著 %d 個手下上場" % [int(heirs[0].hp), help0.size()], first_ok and dad_ok
+		and P(1).board.map(func(m) -> String: return str(m.id)) == help0.map(func(id) -> String: return str(id)))
+	P(1).hero.hp = -3
+	var go2 := check_over()
+	dev_check("阿爸倒下後孫女接手，生命回到 %d 點；後面沒有人了" % int(heirs[1].hp), not go2 and G.over == "" and hero_name(1) == "米粉湯孫女" and int(P(1).hero.hp) == int(heirs[1].hp)
+		and heir_left(1) == 0 and not story_heir())
+	var gp: Dictionary = mk_minion("jm_grandpa", 0)
+	P(0).board = []
+	await run_effect(DB.CARDS.jm_grandpa.deathrattle, 0, gp, null)
+	var son_ok: bool = P(0).board.size() == 1 and str(P(0).board[0].id) == "jm_dad"
+	var son: Dictionary = P(0).board[0] if son_ok else gp
+	P(0).board = []
+	await run_effect(DB.CARDS.jm_dad.deathrattle, 0, son, null)
+	dev_check("米粉湯阿公收攤換阿爸上場，阿爸收攤換孫女上場", son_ok and P(0).board.size() == 1 and str(P(0).board[0].id) == "jm_girl")
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war5_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到米粉湯阿公和稱號「景美明星攤」", tale_done(wid) == 8 and owned("jm_grandpa") == 1 and title_have(META.title("war_jingmei")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war5_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第五章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {corn = "jm_hiker"})
 	war_pick = {}
 	war_view = ""
 	prof = keep

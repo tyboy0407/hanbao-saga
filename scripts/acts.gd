@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -30,7 +30,7 @@ const PICS := {
 	fortune = ["coin"], inferno = ["chili"], flood = ["pearl"], sage = ["douhua"], icelord = ["snowball"], wokking = ["power_lid"],
 	idol = ["apprentice"], twins = ["pearl"], monkey = ["c_mxh8f7i11n"], scoop = ["fish", "blackfish", "c_mxh7ps1bnh"], steam = ["power_lid"],
 	notroach = ["c_mxepwetuuo"], jackpot = ["big_doll"], crane = ["doll"], wanted = ["c_hero_liao"],
-	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"], airshow = ["nj_plane"], exam = ["gg_member"],
+	banquet = ["oyster", "egg", "stinky", "eggcake"], snake = ["bk_viper"], airshow = ["nj_plane"], exam = ["gg_member"], heirloom = ["jm_dad", "jm_girl"],
 }
 ## 聲音、震動、閃光：[第幾秒, 種類, 參數…]。種類：snd（音效名字、音高）、shake（0～1）、flash（顏色、濃度）、stop（頓住幾毫秒）
 const CUES := {
@@ -70,6 +70,8 @@ const CUES := {
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
 		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
+	heirloom = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 0.9], [1.0, "shake", 0.25, 0], [1.35, "snd", "attack_swing", 1.2],
+		[1.8, "snd", "buff", 0.9], [2.4, "snd", "buff", 1.1], [2.55, "snd", "spell_cast", 1.0], [2.6, "flash", "ffd9a0", 0.14]],
 	bean = [[0.2, "snd", "attack_swing", 0.6], [0.9, "snd", "bounce", 1.0], [0.9, "shake", 0.4, 0], [1.5, "snd", "bounce", 1.2], [1.9, "snd", "bounce", 1.4], [2.6, "snd", "emote", 1.2], [3.1, "snd", "steal", 1.0]],
 }
 
@@ -1702,4 +1704,59 @@ func _a_exam() -> void:
 		var q2 := u(2.75 + k * 0.15, 3.3 + k * 0.15)
 		if q2 > 0.0 and q2 < 1.0:
 			cardlet(arc_at(g + Vector2(-122.0, 10.0), own_hand + Vector2((k - 0.5) * 90.0, 0.0), eo(q2), 130.0), 34.0, q2 * TAU, Color(1, 1, 0.94, a), "")
+
+
+## 米粉湯阿公：桌面暗成暖暖的咖啡色，一口大湯鍋推上來、冒著蒸氣；阿公從蒸氣後面站起來，
+## 阿爸和孫女的身影一左一右出現在他背後，一點金色的光從阿公傳給阿爸、再傳給孫女（一代傳一代），
+## 三個人一起亮一下，然後兩個晚輩淡掉（他們要等阿公收攤才會上場）。
+func _a_heirloom() -> void:
+	var g := Vector2(mid.x, mid.y + 70.0)
+	var a := fade(0.0, 0.4, 3.35, 3.8)
+	var gold := Color(1.0, 0.85, 0.45)
+	dim(0.42 * a, Color(0.14, 0.07, 0.03))
+	var glowup := sin(u(2.5, 3.2) * PI)
+	fan(g + Vector2(0, -30.0), 420.0 * glowup, Color(gold, 0.22 * glowup * a), 14, t * 0.3)
+	# 背後的兩代人
+	var dad_p := g + Vector2(-176.0, -62.0)
+	var girl_p := g + Vector2(176.0, -62.0)
+	for it in [["jm_dad", dad_p, 1.3], ["jm_girl", girl_p, 1.8]]:
+		var qa := u(float(it[2]), float(it[2]) + 0.45)
+		if qa > 0.0:
+			var kp: Vector2 = it[1] + Vector2(0, 16.0 * (1.0 - eo(qa)) - glowup * 8.0)
+			glow(kp, 86.0, Color(gold, 0.25 * qa * a))
+			pc(str(it[0]), kp, 132.0, 0.0, 0.85 * qa * a)
+	# 阿公：從湯鍋後面站起來
+	var rise := u(0.55, 1.0)
+	if rise > 0.0:
+		star(g + Vector2(0, lerpf(170.0, -34.0, eb(rise)) - glowup * 10.0), Z, sin(t * 2.0) * 0.02 * u(1.0, 1.4))
+	# 大湯鍋（畫在阿公前面）
+	var pot := g + Vector2(0, 112.0 + lerpf(280.0, 0.0, eo(u(0.1, 0.5))))
+	for sx in [-1.0, 1.0]:
+		box(pot + Vector2(sx * 150.0, -22.0), 30.0, 12.0, Color(0.2, 0.2, 0.24, a))
+	box(pot, 270.0, 70.0, Color(0.34, 0.35, 0.4, a))
+	box(pot + Vector2(0, 20.0), 270.0, 30.0, Color(0.25, 0.26, 0.31, a))
+	ell(pot + Vector2(0, -35.0), 140.0, 20.0, Color(0.5, 0.52, 0.58, a))
+	ell(pot + Vector2(0, -35.0), 126.0, 14.0, Color(0.95, 0.9, 0.78, a))
+	for i in 9:   # 蒸氣
+		var life := fposmod(t * 0.55 + h(i, 1.0), 1.0)
+		puff(pot + Vector2((h(i, 2.0) - 0.5) * 220.0 + sin(t * 1.5 + i) * 10.0, -40.0 - life * 190.0), 18.0 + 26.0 * life, 0.4 * (1.0 - life) * a * u(0.3, 0.6))
+	# 一點金光：阿公 → 阿爸 → 孫女
+	var q1 := u(1.35, 1.8)
+	var q2 := u(1.85, 2.4)
+	if q1 > 0.0 and q1 < 1.0:
+		var lp := arc_at(g + Vector2(0, -60.0), dad_p, eo(q1), 120.0)
+		glow(lp, 34.0, Color(gold, 0.8))
+		spark(lp, 22.0, Color(1, 1, 0.85))
+	elif q2 > 0.0 and q2 < 1.0:
+		var lp2 := arc_at(dad_p, girl_p, eo(q2), 170.0)
+		glow(lp2, 34.0, Color(gold, 0.8))
+		spark(lp2, 22.0, Color(1, 1, 0.85))
+	for it in [[dad_p, 1.8], [girl_p, 2.4]]:
+		var qr := u(float(it[1]), float(it[1]) + 0.35)
+		if qr > 0.0 and qr < 1.0:
+			rng(it[0], 20.0 + 70.0 * qr, Color(gold, 0.8 * (1.0 - qr)), 5.0)
+	var q3 := u(2.5, 3.2)
+	if q3 > 0.0 and q3 < 1.0:
+		for i in 12:
+			spark(g + Vector2(0, -60.0) + Vector2.from_angle(h(i, 7.0) * TAU) * (90.0 + 260.0 * eo(q3) * (0.5 + h(i, 8.0))), 16.0 * (1.0 - q3), Color(1.0, 0.92, 0.6, 1.0 - q3))
 

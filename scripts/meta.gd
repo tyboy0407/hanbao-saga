@@ -348,6 +348,7 @@ const WAR_BACKS := [
 	{name = "艋舺紅牌樓", a = "5a1420", b = "ffb84a", img = "bk_arch"},
 	{name = "南機場紙飛機", a = "1f3a5a", b = "9fd8ff", img = "nj_plane"},
 	{name = "公館水源地", a = "0f4a5a", b = "8ff0e0", img = "gg_tap"},
+	{name = "景美老水梘", a = "4a2f1a", b = "9fe0ff", img = "jm_flume"},
 ]
 ## 卡片造型：把一張卡的圖換成另一張（名字和效果不變）。card 是哪張卡、img 換成哪張圖；拿到之後記在 prof.extras 的「skin:代號」，
 ## 正在用的記在 prof.skins（卡片代號 → 造型代號）。對戰時跟著外觀一起帶進去，對手也看得到。
@@ -356,6 +357,7 @@ const SKINS := {
 	bk_pomp = {card = "mochi", name = "艋舺油頭力士", img = "bk_pomp"},
 	nj_pilot = {card = "eggcake", name = "南機場小飛官", img = "nj_pilot"},
 	gg_grad = {card = "egg", name = "公館畢業滷蛋", img = "gg_grad"},
+	jm_hiker = {card = "corn", name = "景美登山玉米", img = "jm_hiker"},
 }
 const MASTER_FRAME := {name = "圖鑑大師框", a = "e0335e", b = "ffe9a8", gem = "5ae0ff"}
 
@@ -440,6 +442,8 @@ const TITLES := [
 		show = {move = "rise", img = "nj_captain", cols = ["9fd8ff", "ffffff", "ffe14d"]}},
 	{id = "war_gongguan", name = "公館明星攤", how = "打完明星夜市戰役「公館夜市篇」", extra = true, say = "期末考？我每一科都滿分。",
 		show = {move = "rise", img = "gg_prez", cols = ["8ff0e0", "ffffff", "ffe14d"]}},
+	{id = "war_jingmei", name = "景美明星攤", how = "打完明星夜市戰役「景美夜市篇」", extra = true, say = "這個味道，我們家傳了三代。",
+		show = {move = "rise", img = "jm_grandpa", cols = ["ffd9a0", "ffffff", "ffe14d"]}},
 	{id = "master", name = "行走的圖鑑", how = "把每一個系列都收集齊全", extra = true, say = "你的每一張牌，我都有兩張。",
 		show = {move = "swirl", img = "c_al_menu", cols = ["ff7ab8", "5ae0ff", "ffe14d"]}},
 ]
