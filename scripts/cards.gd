@@ -155,6 +155,13 @@ static var CARDS: Dictionary = {
 		text = "【登場】翻別人的書：複製對手牌庫裡的一張牌。", battlecry = {op = "copy_deck", n = 1}},
 	gg_prez = {name = "萬年社長", art = "🎓", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "gongguan",
 		text = "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。", battlecry = [{op = "summon", id = "gg_member", count = 2}, {op = "draw", n = 2}]},
+	# 桃園夜市篇
+	ty_shrimpcake = {name = "煎蝦餅", art = "🍤", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "taoyuan",
+		text = "【登場】又酸又辣：讓一個友方手下攻擊力 +2。", target = "friendly_minion", ai = {kind = "buff"},
+		battlecry = {op = "buff_target", a = 2, h = 0}},
+	ty_scooter = {name = "外送機車", art = "🛵", rar = 2, cost = 4, type = "minion", atk = 4, hp = 4, kw = ["charge"], series = "war", only = "taoyuan"},
+	ty_chief = {name = "夜市會長", art = "🚶", rar = 4, cost = 6, type = "minion", atk = 4, hp = 6, series = "war", only = "taoyuan",
+		text = "【登場】每一攤我都認得：從別家攤販的牌裡拿 2 張到手上。", battlecry = {op = "guest", n = 2}},
 	# 新店碧潭篇
 	bt_rice = {name = "光明街油飯", art = "🍚", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "bitan",
 		text = "【登場】補給：讓一個友方手下生命 +2。", target = "friendly_minion", ai = {kind = "buff"},
@@ -175,6 +182,12 @@ static var CARDS: Dictionary = {
 	jm_grandpa = {name = "米粉湯阿公", art = "👴", rar = 4, cost = 5, type = "minion", atk = 4, hp = 5, series = "war", only = "jingmei",
 		text = "【收攤】兒子接手：召喚 3/3 的米粉湯阿爸。阿爸收攤後，換 2/2 的孫女接手。", deathrattle = {op = "summon", id = "jm_dad", count = 1}},
 	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
+	fd_sweetsoup = {name = "甜湯鍋", art = "🍲", cost = 2, type = "field", field = {k = "heal_up", n = 2},
+		text = "雙方每次回復生命時，多回復 2 點。"},
+	fd_bigpot = {name = "大鼎", art = "🥘", cost = 2, type = "field", field = {k = "lid"},
+		text = "所有手下上場時獲得【鍋蓋】。"},
+	fd_poe = {name = "擲筊", art = "🌙", cost = 3, type = "field", field = {k = "gamble", n = 2},
+		text = "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"},
 	fd_twobowl = {name = "兩種湯頭", art = "🥣", cost = 2, type = "field", field = {k = "twin", n = 2},
 		text = "雙方每回合打出的第一個 2 費以下手下，再多召喚一個。"},
 	fd_smokehouse = {name = "煙燻爐", art = "♨", cost = 2, type = "field", field = {k = "spell_burn", n = 1},

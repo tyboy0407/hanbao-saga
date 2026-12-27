@@ -1722,6 +1722,84 @@ def build():
       fx("sparkle", pts=[(20, 5, 2), (6, 12, 12), (25, 11, 20), (11, 5, 26)], small=True, c="W"),
       fx("sparkle", pts=[(21, 24, 8), (9, 24, 24)], small=True, c="W"))
 
+    # ---- 明星夜市戰役：桃園夜市篇 ----
+    DIP = [(0, 1), (0, 1), (0, 0), (0, 0), (0, 1), (0, 1), (0, 0), (0, 0)]            # 往下頓兩下，每一下停兩格
+    a("ty_rider", breathe(21, ops=[12, 14], period=8), blink(hide=[21]),  # 外送騎士：跟著引擎一顛一顛、背後的保溫箱慢半拍跟著跳、催兩下油門、後照鏡抖一下還閃一下、鏡片反光
+      move([0], rep((0, 0), 2) + rep((0, -1), 4) + rep((0, 0), 2)),
+      move([4, 5], rep((0, 0), 6) + rep((0, -1), 2)),
+      move([29], rep((0, 0), 20) + DIP + rep((0, 0), 4)),
+      fx("glint", rect=(8, 6, 25, 8), at=6, span=5), fx("sparkle", pts=[(28, 16, 14)], small=True, c="W"))
+    a("ty_sister", breathe(21, ops=[6, 7, 8, 9]), blink(),  # 蝦餅阿姊：把夾著的蝦餅頓兩下瀝油、滴下一滴油、油鍋裡的兩片蝦餅浮浮沉沉、油泡往上冒、鍋子冒熱氣、蝦餅閃一下
+      move([26, 27, 28, 34], rep((0, 0), 16) + DIP + rep((0, 0), 8)),
+      move([21], UP8), move([22], UP8, phase=4),
+      fx("drop", x=26, y=15, c="yellow1", period=32, life=6, rise=-5, t0=19),
+      fx("bubble", rect=(2, 27, 16, 29), n=3, period=8, life=5, c="W"),
+      fx("steam", x=9, y=25, n=2, gap=8, rise=4), fx("sparkle", pts=[(22, 9, 26)], small=True, c="W"))
+    a("ty_guotie", breathe(21, ops=[8, 9, 10, 11, 12]), blink(at=(20, 21)),  # 鍋貼師傅：煎鏟敲兩下、鍋貼像被點名一樣一顆接一顆跳一下、眉毛往下壓一下、鐵板冒熱氣、鏟面反光
+      wag([0, 1, 2], (27, 22), poses=rep(0, 6) + [-8, -8, 0, 0, -8, -8, 0, 0] + rep(0, 18)),
+      *[move([22 + 4 * i], rep((0, 0), 14 + 2 * i) + rep((0, -1), 2) + rep((0, 0), 16 - 2 * i)) for i in range(5)],
+      move([15], rep((0, 0), 25) + rep((0, 1), 3) + rep((0, 0), 4)),
+      fx("steam", x=10, y=23, n=3, gap=7, rise=4), fx("glint", rect=(23, 2, 31, 10), at=1, span=5))
+    a("ty_granny", breathe(21, ops=[13, 14, 15, 16, 17, 18, 19, 21]),  # 甜湯阿婆：笑著點頭、把湯杓舉高一下、杓邊滴下一滴芋頭湯、碗裡的芋頭和米粒浮浮沉沉、碗冒熱氣、湯杓反光、髮簪和耳環閃一下
+      move([0, 1, 2, 3, 37], rep((0, 0), 8) + rep((0, -1), 2) + rep((0, -2), 8) + rep((0, -1), 2) + rep((0, 0), 12)),
+      move([7], rep((0, 0), 20) + [(0, 1), (0, 1), (0, 3), (0, 3), (0, 6), (0, 6), (0, 9), (0, 9)] + rep((0, 0), 4)), show([7], ev(lambda f: 20 <= f < 28)),
+      move([31], UP16), move([33], UP16, phase=8),
+      fx("steam", x=10, y=24, n=2, gap=8, rise=4), fx("glint", rect=(21, 5, 31, 10), at=12, span=5),
+      fx("sparkle", pts=[(17, 1, 4), (21, 17, 14)], small=True, c="W"))
+    a("ty_ding", breathe(19, ops=[0, 1, 5, 6, 7, 8, 9]), blink(), wave([0, 1], 22),  # 鼎邊趖老師傅：毛巾的結飄、拿杓子的手一沉一沉地淋、米漿一直往下流、鼎裡的料浮浮沉沉、大鼎冒熱氣、鼎邊那圈米漿反光
+      move([18, 29, 30, 33], UP16),
+      move([27], UP16), move([28], UP16, phase=8), move([26], UP8, phase=2),
+      fx("drop", x=19, y=20, c="white0", period=4, life=4, rise=-4),
+      fx("steam", x=5, y=23, n=1, rise=7), fx("steam", x=12, y=24, n=1, rise=4, phase=8),
+      fx("glint", rect=(3, 25, 29, 28), at=20, span=8))
+    a("ty_temple", breathe(21, ops=[14, 15, 16, 17, 18]), blink(at=(10, 11)),  # 大廟的廟公：背後的紅燈籠輕輕晃、八字鬍抖兩下、把手上的筊往上舉兩下、筊閃一下、老花眼鏡反光、一縷香煙往上飄
+      sway([0, 1, 2, 3, 6], 0, k=0.1, period=16, down=True),
+      move([33, 34, 36, 38], rep((0, 0), 18) + TWICE + rep((0, 0), 6)),
+      move([30], rep((0, 0), 4) + [(0, -1), (0, -1), (0, 0), (0, 0), (0, -1), (0, -1)] + rep((0, 0), 22)),
+      fx("glint", rect=(9, 14, 19, 16), at=8, span=4), fx("sparkle", pts=[(24, 14, 27), (30, 15, 29)], small=True, c="W"),
+      fx("steam", x=2, y=24, n=1, rise=8, c="white1"))
+    a("ty_chief", breathe(23, ops=[18, 19, 20, 21, 22, 23, 24]), blink(),  # 夜市會長：背後那串小燈泡輪流亮、輕輕晃，挑一下眉，手電筒左右照一圈、亮兩下，胸前的哨子跟著晃、徽章閃一下、背心的反光條掃過一道光
+      move([1, 5], UP16), move([3, 7], UP16, phase=8),
+      fx("sparkle", pts=[(1, 2, 0), (5, 4, 4), (25, 4, 8), (29, 3, 12)], small=True, every=16),
+      move([27], rep((0, 0), 26) + rep((0, -1), 4) + rep((0, 0), 2)),
+      sway([15, 16], 25, k=0.2, period=16, down=True),
+      move([34, 35, 39], rep((0, 0), 2) + rep((-1, 0), 6) + rep((0, 0), 8) + rep((1, 0), 6) + rep((0, 0), 10)),
+      show([37], ev(lambda f: f % 8 < 6)),
+      fx("sparkle", pts=[(25, 24, 10), (25, 24, 24)]),
+      fx("sparkle", pts=[(6, 26, 18)], small=True, c="W"), fx("glint", rect=(1, 30, 29, 30), at=28, span=4))
+    a("ty_shrimpcake", breathe(27, ops=[0, 4, 13], wide=True), blink(hide=[15]),  # 煎蝦餅：軟軟地呼吸、頂上的蝦子跳一下、蝦鬚抖兩下、冒熱氣、酥脆的邊和檸檬角各閃一下
+      move([4, 13], rep((0, 0), 24) + [(0, -1), (0, -2), (0, -2), (0, -1)] + rep((0, 0), 4)),
+      move([13], rep((0, 0), 8) + TWICE + rep((0, 0), 16)),
+      fx("steam", x=15, y=5, n=2, gap=14, rise=3), fx("sparkle", pts=[(5, 23, 6), (22, 27, 18)], small=True, c="W"),
+      fx("sparkle", pts=[(28, 27, 12)], small=True, c="W"))
+    a("ty_scooter", bob(ops=[5, 6, 7, 10, 12, 16, 17, 18, 20, 21, 22], period=8, lag=[12]), blink(at=(8, 9)),  # 外送機車：車身一顛一顛、保溫箱慢半拍跟著跳、輪子一直轉、後面的風一道一道往後飛、排氣管噗噗冒煙、大燈閃兩下
+      move([0], [(0, 0), (1, 0), (2, 0), (3, 0)]),
+      show([4], ev(lambda f: f % 4 < 2)),
+      move([28], [(0, 0), (0, 0), (1, -1), (1, -1), (2, -1), (2, -2), (2, -2), (2, -2)]), show([28], ev(lambda f: f % 8 < 6)),
+      fx("sparkle", pts=[(6, 11, 4), (6, 11, 20)], small=True, c="W"))
+    a("ty_lace", breathe(16, ops=[4, 5]), breathe(25, ops=[16, 17], phase=8), blink([7], at=(10, 11)), blink([19], at=(25, 26)),  # 冰花鍋貼兄弟：跟鍋貼兄弟一樣呼吸、眨眼、冒熱氣，底下的冰花滋滋地閃
+      fx("steam", x=10, y=6, n=1), fx("steam", x=25, y=15, n=1, phase=8),
+      fx("sparkle", pts=[(1, 19, 4), (21, 20, 14), (30, 29, 20), (10, 30, 28)], small=True, c="W"))
+    a("ty_roof", sway([0, 1, 3, 6], 19, k=0.12, period=16, down=True), sway([7, 8, 10, 13], 19, k=0.12, period=16, phase=4, down=True),  # 大廟的屋頂：兩盞燈籠一前一後輕輕晃、屋脊的寶珠閃一下、屋瓦掃過一道光、燕尾的尖端各閃一下
+      fx("sparkle", pts=[(15, 5, 6)]), fx("glint", rect=(2, 10, 29, 16), at=18, span=8),
+      fx("sparkle", pts=[(3, 3, 22), (28, 3, 26)], small=True, c="W"))
+    a("fd_sweetsoup", move([30], RISE), move([31], RISE, phase=4), move([17], UP16), move([25], UP16, phase=8),  # 甜湯鍋：兩鍋輪流冒熱氣、芋頭塊和米粒浮浮沉沉、掛在鍋邊的湯杓晃一下、燈泡閃一下、鍋身輪流掃過一道光
+      move([18], UP8, phase=2), move([26], UP8, phase=6),
+      wag([27, 28, 29], (6, 12), poses=rep(0, 8) + [4, 4, 8, 8, 4, 4] + rep(0, 18)),
+      show([6], ev(lambda f: f not in (9, 10, 24, 25))),
+      fx("glint", rect=(1, 16, 14, 25), at=6, span=6), fx("glint", rect=(17, 16, 30, 25), at=22, span=6),
+      fx("sparkle", pts=[(15, 3, 14)], small=True))
+    a("fd_bigpot", flame([2], period=16, seed=1), flame([3], period=16, seed=4), move([17], RISE), move([18], RISE, phase=4),  # 大鼎：灶口的火舌在舔、火星往上竄、湯裡的料浮浮沉沉、湯面冒泡、熱氣一直冒、鼎邊那圈米漿掃過一道光
+      move([13], UP16), move([14], UP16, phase=8), move([12], UP8, phase=2), move([15], UP8, phase=6),
+      fx("bubble", rect=(8, 15, 24, 23), n=3, period=16, life=6, c="milk2"),
+      fx("ember", rect=(0, 20, 3, 28), n=2, seed=2), fx("ember", rect=(28, 20, 31, 28), n=2, seed=9),
+      fx("glint", rect=(2, 6, 29, 17), at=10, span=8))
+    a("fd_poe", show([12], ev(lambda f: f % 8 < 5)), show([14], ev(lambda f: (f + 3) % 8 < 5)), show([16], ev(lambda f: (f + 6) % 8 < 5)),  # 擲筊：三炷香的火頭輪流亮、細細的煙往上飄、圓面朝上的那片筊落地後晃兩下、香爐和桌巾各掃過一道光、兩片筊各閃一下
+      wag([28], (22, 25), poses=rep(0, 14) + [5, 5, 0, -5, -5, 0, 3, 3, 0, -3, -3] + rep(0, 7)),
+      fx("steam", x=16, y=2, n=3, gap=2, rise=3, c="white1"),
+      fx("glint", rect=(9, 7, 22, 12), at=4, span=5), fx("glint", rect=(0, 12, 31, 18), at=22, span=8),
+      fx("sparkle", pts=[(20, 23, 6), (6, 25, 28)], small=True, c="W"))
+
 
 if __name__ == "__main__":
     main()

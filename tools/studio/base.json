@@ -692,6 +692,44 @@
 			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
 		},
 		{
+			"id": "ty_shrimpcake",
+			"name": "煎蝦餅",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】又酸又辣：讓一個友方手下攻擊力 +2。"
+		},
+		{
+			"id": "ty_scooter",
+			"name": "外送機車",
+			"type": "minion",
+			"cost": 4,
+			"atk": 4,
+			"hp": 4,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [
+				"charge"
+			],
+			"text": ""
+		},
+		{
+			"id": "ty_chief",
+			"name": "夜市會長",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 6,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】每一攤我都認得：從別家攤販的牌裡拿 2 張到手上。"
+		},
+		{
 			"id": "bt_rice",
 			"name": "光明街油飯",
 			"type": "minion",
@@ -788,6 +826,42 @@
 			"rar": 4,
 			"kw": [],
 			"text": "【收攤】兒子接手：召喚 3/3 的米粉湯阿爸。阿爸收攤後，換 2/2 的孫女接手。"
+		},
+		{
+			"id": "fd_sweetsoup",
+			"name": "甜湯鍋",
+			"type": "field",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "雙方每次回復生命時，多回復 2 點。"
+		},
+		{
+			"id": "fd_bigpot",
+			"name": "大鼎",
+			"type": "field",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "所有手下上場時獲得【鍋蓋】。"
+		},
+		{
+			"id": "fd_poe",
+			"name": "擲筊",
+			"type": "field",
+			"cost": 3,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "自己的回合開始時擲骰子。1～2：英雄受到 2 點傷害；3～4：抽 1 張牌；5～6：獲得 2 枚銅板。"
 		},
 		{
 			"id": "fd_twobowl",

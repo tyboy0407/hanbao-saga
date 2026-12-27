@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -70,6 +70,8 @@ const CUES := {
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
 		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
+	parade = [[0.1, "snd", "coin_gain", 0.8], [0.5, "snd", "minion_land", 0.8], [1.1, "snd", "minion_land_big", 0.9], [1.3, "snd", "attack_swing", 1.0], [1.48, "snd", "attack_swing", 1.1],
+		[1.66, "snd", "attack_swing", 1.2], [1.84, "snd", "attack_swing", 1.3], [2.1, "snd", "buff", 1.0], [2.1, "flash", "ffd23f", 0.12], [2.3, "snd", "coins_many", 1.0]],
 	ferry = [[0.2, "snd", "attack_swing", 0.5], [0.7, "snd", "attack_swing", 0.6], [1.25, "snd", "minion_land_big", 0.8], [1.3, "snd", "spell_cast", 0.9], [1.3, "flash", "9fe0ff", 0.12], [1.65, "snd", "buff", 0.9]],
 	heirloom = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 0.9], [1.0, "shake", 0.25, 0], [1.35, "snd", "attack_swing", 1.2],
 		[1.8, "snd", "buff", 0.9], [2.4, "snd", "buff", 1.1], [2.55, "snd", "spell_cast", 1.0], [2.6, "flash", "ffd9a0", 0.14]],
@@ -1809,4 +1811,41 @@ func _a_ferry() -> void:
 	if q3 > 0.0 and q3 < 1.0:
 		for i in 10:
 			spark(boat + Vector2((h(i, 5.0) - 0.5) * 300.0, -20.0 - 120.0 * eo(q3) * h(i, 6.0)), 14.0 * (1.0 - q3), Color(0.8, 0.97, 1.0, 1.0 - q3))
+
+
+## 夜市會長：桌面暗成暖暖的夜色，一串彩色燈泡從左到右亮起來；會長從左邊走進來站定，
+## 四張別家攤販顏色的牌從四個角落飛進手牌（每一攤他都認得），最後灑一陣彩色紙片。
+func _a_parade() -> void:
+	var g := Vector2(mid.x, mid.y + 40.0)
+	var a := fade(0.0, 0.4, 2.9, 3.3)
+	dim(0.44 * a, Color(0.16, 0.06, 0.05))
+	var cols: Array[Color] = [Color("ff5c5c"), Color("ffd23f"), Color("6fe08a"), Color("6fc3ff"), Color("ff9de0")]
+	# 一串燈泡
+	var lit := eo(u(0.0, 0.7))
+	for i in 15:
+		var f := i / 14.0
+		if f > lit:
+			continue
+		var c: Color = cols[i % 5]
+		var bp := Vector2(mid.x - 560.0 + 1120.0 * f, mid.y - 250.0 + sin(f * PI) * 46.0 + sin(t * 2.0 + i) * 3.0)
+		var tw := 0.6 + 0.4 * sin(t * 6.0 + i * 1.9)
+		glow(bp, 26.0, Color(c.r, c.g, c.b, 0.35 * tw * a))
+		ell(bp, 7.0, 9.0, Color(c.r, c.g, c.b, a))
+	# 會長從左邊走進來
+	var walk := u(0.5, 1.1)
+	if walk > 0.0:
+		var still := u(1.1, 1.4)
+		ell(g + Vector2(lerpf(-420.0, 0.0, eo(walk)), 118.0), 110.0, 14.0, Color(0, 0, 0, 0.35 * a * walk))
+		star(g + Vector2(lerpf(-420.0, 0.0, eo(walk)), -20.0 + sin(t * 7.0) * 5.0 * (1.0 - still)), Z, sin(t * 7.0) * 0.03 * (1.0 - still))
+	# 四張別家的牌飛進手牌
+	var corners: Array[Vector2] = [Vector2(mid.x - 520.0, mid.y - 200.0), Vector2(mid.x + 520.0, mid.y - 200.0), Vector2(mid.x - 520.0, mid.y + 60.0), Vector2(mid.x + 520.0, mid.y + 60.0)]
+	for i in 4:
+		var q := u(1.3 + i * 0.18, 2.1 + i * 0.18)
+		if q > 0.0 and q < 1.0:
+			var cc: Color = cols[i]
+			var cp := arc_at(corners[i], own_hand, eo(q), 140.0)
+			glow(cp, 40.0, Color(cc.r, cc.g, cc.b, 0.4))
+			cardlet(cp, 46.0, lerpf(-0.6, 0.0, q) * (1.0 if i % 2 == 0 else -1.0), cc)
+	if u(2.0, 2.9) > 0.0:
+		confetti(a * (1.0 - u(2.5, 3.2)), 30)
 
