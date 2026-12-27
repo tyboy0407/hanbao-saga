@@ -10,6 +10,7 @@ const FX = preload("res://scripts/fx.gd")
 const ACTS = preload("res://scripts/acts.gd")
 const AUDIO = preload("res://scripts/audio.gd")
 const META = preload("res://scripts/meta.gd")
+const CLOUD := preload("res://scripts/cloud.gd")
 const STORY := preload("res://scripts/story.gd")
 const FANCY_SHADER = preload("res://shaders/fancy.gdshader")
 
@@ -53,6 +54,9 @@ const MAX_HAND := 10
 const MAX_COINS := 10
 
 const SAVE_PATH := "user://save.json"
+const SAVE_BACKUP_PATH := "user://save_before_cloud.json"   # 換成雲端的進度之前，這台裝置原本的那一份
+const CLOUD_PUSH_MS := 3000                            # 存檔後過多久傳上雲端
+const CLOUD_RETRY_MS := 30000                          # 傳不上去的話，多久後再試
 const START_COINS := 1000                              # 新玩家的金幣
 const PACK_COST := 500                                 # 一包卡的價錢
 const PACK_SIZE := 6                                   # 一包幾張
@@ -234,6 +238,23 @@ var stake_paid := 0           # 這一局已經付出去的押注
 var settled := true           # 這一局的金幣結算過了沒
 var result_note := ""         # 結算說明，顯示在結束畫面
 var menu_note := ""           # 回主選單時要顯示一次的訊息
+var cloud: Node               # 帳號和雲端存檔（cloud.gd）
+var acct_on := false          # 這次執行要不要用帳號功能（測試模式不用）
+var cloud_busy := false       # 正在跟雲端對資料
+var cloud_boot := false       # 開遊戲的那一次同步還沒做完
+var cloud_push_at := 0        # 什麼時候要把進度傳上雲端（0＝沒有排）
+var cloud_wait := {}          # 雲端有這台裝置沒看過的進度，等回主畫面處理 {data, rev}
+var cloud_state := ""         # ok｜offline｜syncing
+var cloud_ask: Control        # 「要用哪一份進度」的視窗
+var acct_note := ""           # 帳號畫面上的一行訊息
+var acct_note_c := GREEN
+var acct_gate := false        # 帳號畫面是開遊戲時先出現的那一次
+var acct_veil: Control        # 「連線中」的遮罩
+var acct_box: Control         # 打帳號密碼的小視窗
+var acct_edits: Array = []
+var acct_js_cb                # 網頁版：表單送出時叫回來的函式（要留著，不然會被回收）
+var acct_del_ms := 0          # 「刪除帳號」要在這之前再按一次
+var dev_fk := {}              # 介面測試用的假 Supabase
 var dev_brain := 1            # 測試時代替玩家出牌的電腦用哪一級的腦袋
 var screen := "menu"          # 目前在哪個選單畫面
 var pick_types := {}          # 編牌組的篩選：只看哪幾種（minion／spell／field），空的＝全部
@@ -481,6 +502,14 @@ func _ready() -> void:
 	load_profile()
 	apply_options()
 	check_achs(true)   # 之前就達成的成就不用再提示一次
+	cloud = CLOUD.new()
+	add_child(cloud)
+	acct_on = save_enabled
+	cloud.keep = save_enabled
+	cloud.load_session()
+	if cloud_on():
+		cloud_boot = true
+		cloud_boot_sync.call_deferred()
 	if OS.has_feature("web"):
 		var q = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('room') || ''")
 		if q is String and q.length() == 6 and q.is_valid_int():
@@ -518,6 +547,8 @@ func _process(dt: float) -> void:
 	var now_usec := Time.get_ticks_usec()
 	var real_dt := clampf((now_usec - feel_usec) / 1000000.0, 0.0, 0.5)   # 實際經過的時間：頓住（time_scale 很小）或畫面更新變慢的時候，震動照常消退
 	feel_usec = now_usec
+	if cloud_push_at != 0 and Time.get_ticks_msec() >= cloud_push_at:
+		cloud_push()
 	if trauma > 0.0:
 		trauma = maxf(0.0, trauma - SHAKE_DECAY * real_dt)
 		var amp := trauma * trauma * SHAKE_STRENGTH
@@ -1038,44 +1069,58 @@ func new_profile() -> Dictionary:
 		extras = {},   # 另外拿到的外觀和稱號：「back:112」「title:s12」「title:c_系列」，「half:系列」是收集一半的獎勵領過了
 		books = {},   # 每位攤販的牌組本 {at, list [{name, deck}…]}，正在用的那一副在 decks
 		looks = {}, look_seen = {}, star_paid = {},   # 每位攤販換上的外觀 {frame, back, table}；看過幾級的獎勵；領過幾顆星的獎金
+		cards_kept = {},   # 這台裝置不認得的自訂卡（還沒發布的）有幾張：先留著，免得雲端存檔在不同裝置之間來回時弄丟
 		skins = {},   # 換上的卡片造型：卡片代號 → 造型代號（拿到的造型記在 extras 的「skin:代號」）
 		story = {done = {}, fails = {}}}   # 明星夜市戰役和攤販外傳：每篇過了幾關；每一關（「哪一篇:關」）輸了幾次
 
 
 ## 讀存檔。存檔壞掉或缺東西時，用新玩家的資料補上，不會讓遊戲開不起來。
 func load_profile() -> void:
-	prof = new_profile()
+	var data = null
 	if save_enabled and FileAccess.file_exists(SAVE_PATH):
 		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		var data = JSON.parse_string(f.get_as_text()) if f != null else null
-		if data is Dictionary:
-			var coins = data.get("coins")
-			if coins is float or coins is int:
-				prof.coins = maxi(0, int(coins))
-			var cards = data.get("cards")
-			if cards is Dictionary:
-				for id in cards:
-					var n = cards[id]
-					if DB.CARDS.has(id) and DB.CARDS[id].has("rar") and (n is float or n is int):
-						prof.cards[id] = maxi(owned(id), clampi(int(n), 0, DB.limit_of(id)))
-			var decks = data.get("decks")
-			if decks is Dictionary:
-				for hid in DB.HEROES:
-					if decks.get(hid) is Array:
-						prof.decks[hid] = clean_deck(hid, decks[hid])
-			load_books(data.get("books"))
-			var h := str(data.get("hero", ""))
-			if DB.HEROES.has(h):
-				prof.hero = h
-			var sw = data.get("solo_wins")
-			if sw is Array:
-				for i in mini(sw.size(), LEVELS.size()):
-					if sw[i] is float or sw[i] is int:
-						prof.solo_wins[i] = maxi(0, int(sw[i]))
-			var lv = data.get("level")
-			if (lv is float or lv is int) and level_open(clampi(int(lv), 0, LEVELS.size() - 1)):
-				prof.level = clampi(int(lv), 0, LEVELS.size() - 1)
-			load_extras(data)
+		data = JSON.parse_string(f.get_as_text()) if f != null else null
+	apply_profile(data)
+
+
+## 把一份存檔的內容（這台裝置的檔案，或雲端拿下來的）變成現在的玩家資料。
+func apply_profile(data) -> void:
+	prof = new_profile()
+	if data is Dictionary:
+		var coins = data.get("coins")
+		if coins is float or coins is int:
+			prof.coins = maxi(0, int(coins))
+		var cards = data.get("cards")
+		if cards is Dictionary:
+			if data.get("cards_kept") is Dictionary:   # 之前不認得、先留著的：現在認得的話就放回收藏
+				cards = cards.duplicate()
+				for id in data.cards_kept:
+					if not cards.has(id):
+						cards[id] = data.cards_kept[id]
+			for id in cards:
+				var n = cards[id]
+				if DB.CARDS.has(id) and DB.CARDS[id].has("rar") and (n is float or n is int):
+					prof.cards[id] = maxi(owned(id), clampi(int(n), 0, DB.limit_of(id)))
+				elif not DB.CARDS.has(id) and str(id).begins_with("c_") and (n is float or n is int) and prof.cards_kept.size() < 600:
+					prof.cards_kept[str(id)] = clampi(int(n), 0, 9)
+		var decks = data.get("decks")
+		if decks is Dictionary:
+			for hid in DB.HEROES:
+				if decks.get(hid) is Array:
+					prof.decks[hid] = clean_deck(hid, decks[hid])
+		load_books(data.get("books"))
+		var h := str(data.get("hero", ""))
+		if DB.HEROES.has(h):
+			prof.hero = h
+		var sw = data.get("solo_wins")
+		if sw is Array:
+			for i in mini(sw.size(), LEVELS.size()):
+				if sw[i] is float or sw[i] is int:
+					prof.solo_wins[i] = maxi(0, int(sw[i]))
+		var lv = data.get("level")
+		if (lv is float or lv is int) and level_open(clampi(int(lv), 0, LEVELS.size() - 1)):
+			prof.level = clampi(int(lv), 0, LEVELS.size() - 1)
+		load_extras(data)
 	my_hero = prof.hero
 
 
@@ -1097,6 +1142,12 @@ func load_books(src) -> void:
 
 
 func save_profile() -> void:
+	save_local()
+	cloud_touch()   # 登入中：過幾秒把進度傳上雲端
+
+
+## 只寫這台裝置的存檔。
+func save_local() -> void:
 	prof.hero = my_hero
 	if not save_enabled:
 		return
@@ -1804,8 +1855,19 @@ func toast(text: String) -> void:
 
 
 func render_menu() -> void:
+	if account_gate():   # 還沒登入、也還沒說過「先不登入」：先看登入畫面
+		render_account(true)
+		return
 	ensure_daily()
 	screen_begin("menu", "")
+	if account_ready():   # 左上角：帳號
+		var ab := mk_button(start_layer, Rect2(20, 16, 230, 46), "" if cloud.signed_in() else "登入／註冊", 19, open_account)
+		style_button(ab, Color("7bd0ff"))
+		ab.tooltip_text = cloud_status_text()
+		if cloud.signed_in():
+			var off: bool = cloud_state == "offline" or not cloud_wait.is_empty()
+			panel(ab, Rect2(14, 16, 14, 14), sb(Color("ff8a8a") if off else Color("ffd23f") if cloud.dirty else Color("3fbf5f"), INK, 2, 7))
+			name_label(ab, Rect2(36, 0, 184, 46), cloud.acct, 19, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	var t := label(start_layer, Rect2(0, 14, W, 100), "憨包戰紀", 76, PICK, true)
 	t.add_theme_constant_override("outline_size", 20)
 	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
@@ -1821,11 +1883,13 @@ func render_menu() -> void:
 	var special_sub := "四種難度＋今日特別場「%s」" % META.RULES[META.daily_rule()].name
 	if prof.special_day != META.today():
 		special_sub += "（首勝加碼還沒領）"
-	var special_mode_sub := "明星夜市戰役、夜市巡迴、夜市黑白切"
+	var special_mode_sub := "明星夜市戰役、巡迴、黑白切、無盡車輪戰"
 	if tour.on:
 		special_mode_sub = "夜市巡迴進行中"
 	elif prof.cut.on:
 		special_mode_sub = "夜市黑白切進行中：第 %d 段，生命 %d／%d" % [int(prof.cut.act) + 1, int(prof.cut.hp), int(prof.cut.max_hp)]
+	elif prof.wheel.on:
+		special_mode_sub = "無盡夜市車輪戰進行中：過了 %d 關" % int(prof.wheel.get("stage", 0))
 	var items := [
 		["一般對戰", "電腦對戰（四種難度＋今日特別場）、連線對戰", COIN, render_normal],
 		["特殊模式對戰", special_mode_sub, TOUR_C, render_special],
@@ -1914,6 +1978,12 @@ func render_menu() -> void:
 		13, Color("d8cfee"))
 	if not tut.is_empty():
 		return   # 教學正在帶著看主畫面：不跳簽到
+	if cloud_boot:   # 開遊戲的同步還沒做完：先等一下，免得玩到一半進度被換掉
+		account_wait_show("正在讀雲端的進度…")
+		return
+	if not cloud_wait.is_empty():
+		cloud_settle.call_deferred()
+		return
 	if login_pending():
 		show_login.call_deferred()
 	elif tut_pending():
@@ -6249,6 +6319,496 @@ func _on_quit_pressed() -> void:
 	var costly: bool = not G.is_empty() and G.over == "" and ((net_mode != "" and stake_paid > 0)
 		or (net_mode == "" and str(G.get("mode", "")) in ["tour", "cut", "wheel"] and G.phase == "play"))
 	quit_btn.text = "離開算輸？" if costly else "確定離開？"
+
+
+# ============================================================ 帳號與雲端存檔（跟 Supabase 講話的部分在 cloud.gd）
+# 訪客：進度只存在這台裝置。登入之後：每次存檔過幾秒自動傳上雲端；開遊戲時先看雲端有沒有比較新的。
+# 兩邊都改過（別台裝置也玩過）的時候不自己決定，跳出視窗讓玩家挑一份。
+
+## 這次執行要不要用帳號功能（測試模式不用；還沒填 Supabase 的網址和金鑰時也不用）。
+func account_ready() -> bool:
+	return acct_on and cloud != null and cloud.enabled()
+
+
+func cloud_on() -> bool:
+	return account_ready() and cloud.signed_in()
+
+
+## 開遊戲要不要先看到登入畫面：還沒登入、也還沒按過「先不登入」。
+func account_gate() -> bool:
+	return account_ready() and not cloud.signed_in() and not cloud.skip and G.is_empty() and tut.is_empty()
+
+
+## 這份進度還是全新的（沒打過、沒開過包、金幣沒動過）：被雲端的蓋掉也沒差。
+func prof_fresh() -> bool:
+	return int(prof.stats.games) == 0 and int(prof.stats.packs) == 0 and int(prof.coins) == START_COINS
+
+
+## 一份存檔的大概內容（給玩家挑「用哪一份」的時候看）。
+func prof_brief(d: Dictionary) -> Array:
+	var kinds := 0
+	if d.get("cards") is Dictionary:
+		for id in d.cards:
+			if _num(d.cards[id]) > 0 and DB.CARDS.has(id):
+				kinds += 1
+	var st: Dictionary = d.stats if d.get("stats") is Dictionary else {}
+	var war := 0
+	if d.get("story") is Dictionary and d.story.get("done") is Dictionary:
+		for k in d.story.done:
+			war += _num(d.story.done[k])
+	return ["金幣 %s" % money(_num(d.get("coins"))), "卡片 %d 種" % kinds, "打過 %d 場，贏 %d 場" % [_num(st.get("games")), _num(st.get("wins"))],
+		"戰役和外傳過了 %d 關" % war]
+
+
+func cloud_status_text() -> String:
+	if not cloud_on():
+		return "訪客：進度只存在這台裝置"
+	if cloud_busy:
+		return "正在跟雲端對資料…"
+	if not cloud_wait.is_empty():
+		return "雲端有另一份進度，回主畫面挑要用哪一份"
+	if cloud_state == "offline":
+		return "連不上雲端：進度先存在這台裝置，等一下會再試"
+	if cloud.dirty:
+		return "有進度還沒傳上雲端，幾秒後會自動上傳"
+	return "進度已經存到雲端"
+
+
+## 存檔之後：記下「有東西還沒上傳」，排幾秒後傳一次（連續存很多次也只傳一次）。
+func cloud_touch() -> void:
+	if not cloud_on():
+		return
+	cloud.mark_dirty()
+	if cloud_push_at == 0:
+		cloud_push_at = Time.get_ticks_msec() + CLOUD_PUSH_MS
+
+
+## 登入過期（太久沒開，或憑證失效）：變回訪客，請玩家再登入一次。進度留在這台裝置。
+func cloud_lost_check(was_on: bool) -> void:
+	if was_on and account_ready() and not cloud.signed_in():
+		cloud_state = ""
+		cloud_wait = {}
+		menu_note = "帳號的登入過期了，進度先存在這台裝置。請再登入一次。"
+		if screen == "account":
+			render_account(acct_gate)
+		elif screen == "menu" and G.is_empty() and tut.is_empty():
+			render_menu()
+
+
+func cloud_push() -> void:
+	cloud_push_at = 0
+	if not cloud_on() or cloud_busy or not cloud_wait.is_empty():
+		return
+	if int(cloud.rev) < 0:   # 還沒跟雲端對過
+		await cloud_sync()
+		return
+	cloud_busy = true
+	var r: Dictionary = await cloud.push(prof)
+	cloud_busy = false
+	if r.ok:
+		cloud_state = "ok"
+		if cloud.dirty:   # 上傳的時候又存了一次
+			cloud_touch()
+	elif r.conflict:
+		await cloud_sync()
+	else:
+		cloud_state = "offline"
+		cloud_push_at = (Time.get_ticks_msec() + CLOUD_RETRY_MS) if cloud.signed_in() else 0
+		cloud_lost_check(true)
+	if screen == "account":
+		render_account(acct_gate)
+
+
+## 跟雲端對一次：雲端沒有存檔就把這台裝置的傳上去；雲端比較新就拿下來（兩邊都改過就問玩家）。
+func cloud_sync() -> void:
+	if not cloud_on() or cloud_busy:
+		return
+	cloud_busy = true
+	cloud_state = "syncing"
+	var r: Dictionary = await cloud.pull()
+	cloud_busy = false
+	if not r.ok:
+		cloud_state = "offline"
+		if cloud.signed_in() and cloud.dirty:
+			cloud_push_at = Time.get_ticks_msec() + CLOUD_RETRY_MS
+		cloud_lost_check(true)
+		return
+	if not r.found:   # 新帳號：這台裝置的進度帶進帳號
+		cloud.rev = 0
+		cloud.dirty = true
+		await cloud_push()
+		return
+	if int(r.rev) == int(cloud.rev):   # 雲端就是這台裝置上次看到的那一版
+		cloud_state = "ok"
+		if cloud.dirty:
+			await cloud_push()
+		return
+	cloud_wait = {data = r.data, rev = int(r.rev)}
+	cloud_state = "ok"
+	cloud_settle()
+
+
+## 雲端有這台裝置沒看過的進度：這台裝置沒有改過就直接用雲端的；有改過就讓玩家挑。對戰中先不動，回主畫面再處理。
+func cloud_settle() -> void:
+	if cloud_wait.is_empty() or cloud_asking() or not G.is_empty() or not tut.is_empty() or not (screen in ["menu", "account"]):
+		return
+	if not cloud_on():
+		cloud_wait = {}
+		return
+	if prof_fresh() or (int(cloud.rev) >= 0 and not cloud.dirty):
+		cloud_take()
+		return
+	var veil := plain(start_layer, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)
+	cloud_ask = veil
+	panel(veil, Rect2(0, 0, W, H), sb(Color(0, 0, 0, 0.72)))
+	panel(veil, Rect2(190, 96, 900, 528), sb(Color("241a3d"), GOLD, 3, 20, Color(0, 0, 0, 0.6), 16))
+	label(veil, Rect2(190, 110, 900, 46), "要用哪一份進度？", 32, PICK, true)
+	wrap_label(veil, Rect2(240, 160, 800, 50), "帳號「%s」在雲端的進度，跟這台裝置上的不一樣。挑一份留下來，另一份會被蓋掉。" % cloud.acct, 16, CREAM)
+	var sides := [["雲端的進度", prof_brief(cloud_wait.data), Color("7bd0ff"), "用雲端的", cloud_take],
+		["這台裝置的進度", prof_brief(prof), Color("9be38a"), "用這台裝置的", cloud_keep_local]]
+	for i in sides.size():
+		var x := 240.0 + i * 410.0
+		panel(veil, Rect2(x, 224, 390, 300), sb(Color(0.07, 0.05, 0.14, 0.9), Color(sides[i][2], 0.7), 2, 16))
+		label(veil, Rect2(x, 236, 390, 36), sides[i][0], 24, sides[i][2], true)
+		for j in sides[i][1].size():
+			label(veil, Rect2(x, 284.0 + j * 34.0, 390, 30), sides[i][1][j], 18, CREAM)
+		style_button(mk_button(veil, Rect2(x + 55, 446, 280, 60), sides[i][3], 24, sides[i][4]), sides[i][2])
+	label(veil, Rect2(190, 540, 900, 26), "通常選雲端的：那是你在別台裝置上最後玩到的地方。", 15, Color("d8cfee"))
+	label(veil, Rect2(190, 568, 900, 24), "選了雲端的，這台裝置原本的進度會另外留一份備份檔。", 13, Color("b8b0c8"))
+
+
+func cloud_asking() -> bool:
+	return cloud_ask != null and is_instance_valid(cloud_ask) and cloud_ask.is_inside_tree()
+
+
+## 開遊戲時已經是登入狀態：先跟雲端對一次，對完才讓玩家開始（主畫面上蓋著「正在讀雲端的進度」）。
+func cloud_boot_sync() -> void:
+	await cloud_sync()
+	cloud_boot = false
+	account_wait_hide()
+	if screen == "menu" and G.is_empty() and not cloud_asking():
+		render_menu()
+
+
+func cloud_ask_close() -> void:
+	if cloud_ask != null and is_instance_valid(cloud_ask):
+		cloud_ask.queue_free()
+	cloud_ask = null
+
+
+## 用雲端的進度：換掉這台裝置的（原本的另存一份備份）。
+func cloud_take() -> void:
+	cloud_ask_close()
+	if cloud_wait.is_empty():
+		return
+	if save_enabled and FileAccess.file_exists(SAVE_PATH) and not prof_fresh():
+		DirAccess.copy_absolute(SAVE_PATH, SAVE_BACKUP_PATH)
+	apply_profile(cloud_wait.data)
+	cloud.rev = int(cloud_wait.rev)
+	cloud.dirty = false
+	cloud.save_session()
+	cloud_wait = {}
+	cloud_push_at = 0
+	save_local()
+	apply_options()
+	check_achs(true)
+	menu_note = "接上帳號「%s」在雲端的進度了。" % cloud.acct
+	render_menu()
+
+
+## 用這台裝置的進度：蓋掉雲端的。
+func cloud_keep_local() -> void:
+	cloud_ask_close()
+	if cloud_wait.is_empty():
+		return
+	cloud.rev = int(cloud_wait.rev)
+	cloud.dirty = true
+	cloud.save_session()
+	cloud_wait = {}
+	menu_note = "留下這台裝置的進度，正在傳上雲端。"
+	render_menu()
+	cloud_push()
+
+
+# ---- 帳號畫面
+
+func open_account() -> void:
+	acct_note = ""
+	render_account()
+
+
+## 帳號畫面。gate：開遊戲時先出現的那一次（多一個「先不登入」，沒有返回鍵）。
+func render_account(gate: bool = false) -> void:
+	acct_gate = gate
+	var signed: bool = cloud.signed_in()
+	screen_begin("account", "帳號", Callable() if (gate and not signed) else render_menu)
+	panel(start_layer, Rect2(340, 100, 600, 536), sb(Color(0.07, 0.05, 0.14, 0.9), Color(GOLD, 0.45), 2, 18))
+	if not signed:
+		label(start_layer, Rect2(340, 116, 600, 44), "登入之後，進度跟著帳號走", 28, PICK, true)
+		wrap_label(start_layer, Rect2(390, 164, 500, 82),
+			"金幣、卡片、牌組和各種紀錄都會存到雲端。換電腦、換手機，登入同一個帳號就能接著玩。這台裝置上現在的進度，註冊的時候會一起帶進帳號。", 16, CREAM)
+		if acct_note != "":
+			label(start_layer, Rect2(340, 252, 600, 28), acct_note, 16, acct_note_c, true)
+		style_button(mk_button(start_layer, Rect2(440, 288, 400, 66), "登入", 28, account_form.bind("login", "", "")), Color("9be38a"))
+		style_button(mk_button(start_layer, Rect2(440, 366, 400, 66), "註冊新帳號", 28, account_form.bind("signup", "", "")), Color("7bd0ff"))
+		if gate:
+			style_button(mk_button(start_layer, Rect2(440, 444, 400, 58), "先不登入，用訪客玩", 22, account_skip), Color("c9c2dd"))
+		wrap_label(start_layer, Rect2(390, 514, 500, 110),
+			"帳號用英文、數字和底線，%d～%d 個字；密碼至少 %d 個字。不用填信箱。\n忘記密碼沒辦法自己找回，請記好。\n訪客的進度只存在這台裝置，之後隨時可以從主畫面左上角註冊。" % [CLOUD.NAME_MIN, CLOUD.NAME_MAX, CLOUD.PASS_MIN],
+			14, Color("d8cfee"))
+		return
+	label(start_layer, Rect2(340, 118, 600, 28), "登入中的帳號", 16, Color("d8cfee"), true)
+	label(start_layer, Rect2(340, 148, 600, 54), cloud.acct, 40, Color.WHITE, true)
+	var bad: bool = cloud_state == "offline" or not cloud_wait.is_empty()
+	label(start_layer, Rect2(340, 206, 600, 28), cloud_status_text(), 17, Color("ff8a8a") if bad else GREEN, true)
+	if acct_note != "":
+		label(start_layer, Rect2(340, 240, 600, 28), acct_note, 16, acct_note_c, true)
+	style_button(mk_button(start_layer, Rect2(440, 280, 400, 60), "馬上同步一次", 24, account_sync_now), Color("7bd0ff"))
+	style_button(mk_button(start_layer, Rect2(440, 352, 400, 60), "換密碼", 24, account_form.bind("pass", "", "")), Color("ffe9a8"))
+	style_button(mk_button(start_layer, Rect2(440, 424, 400, 60), "登出", 24, account_logout), Color("c9c2dd"))
+	var del_now: bool = Time.get_ticks_msec() < acct_del_ms
+	style_button(mk_button(start_layer, Rect2(440, 496, 400, 52), "再按一次：永久刪除帳號和雲端進度" if del_now else "刪除帳號", 17, account_delete), Color("ff8a8a"))
+	wrap_label(start_layer, Rect2(390, 556, 500, 72),
+		"登出後這台裝置會留著目前的進度，用訪客身分繼續玩。\n刪除帳號會把雲端的進度一起刪掉，沒辦法復原；這台裝置上的進度不會動。", 14, Color("d8cfee"))
+
+
+func account_say(text: String, good: bool = false) -> void:
+	acct_note = text
+	acct_note_c = GREEN if good else Color("ff8a8a")
+
+
+## 「先不登入」：記起來，之後開遊戲不再問（主畫面左上角隨時可以登入）。
+func account_skip() -> void:
+	cloud.skip = true
+	cloud.save_session()
+	render_menu()
+
+
+func account_wait_show(text: String) -> void:
+	account_wait_hide()
+	acct_veil = plain(start_layer, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)
+	panel(acct_veil, Rect2(0, 0, W, H), sb(Color(0, 0, 0, 0.6)))
+	panel(acct_veil, Rect2(440, 310, 400, 100), sb(Color("2a1840"), GOLD, 3, 18))
+	label(acct_veil, Rect2(440, 310, 400, 100), text, 24, PICK, true)
+
+
+func account_wait_hide() -> void:
+	if acct_veil != null and is_instance_valid(acct_veil):
+		acct_veil.queue_free()
+	acct_veil = null
+
+
+## 打帳號和密碼的小視窗。mode：login 登入、signup 註冊、pass 換密碼。
+## 網頁版用瀏覽器自己的輸入框（手機才叫得出鍵盤，密碼管理員也認得）；電腦版用遊戲裡的輸入框。
+func account_form(mode: String, nm: String, err: String) -> void:
+	var title: String = {"login": "登入", "signup": "註冊新帳號", "pass": "換密碼"}[mode]
+	var rows: Array = []   # [欄位名稱, 是不是密碼, 提示]
+	if mode != "pass":
+		rows.append(["帳號", false, "英文、數字、底線，%d～%d 個字" % [CLOUD.NAME_MIN, CLOUD.NAME_MAX]])
+	rows.append(["新密碼" if mode == "pass" else "密碼", true, "至少 %d 個字" % CLOUD.PASS_MIN])
+	if mode != "login":
+		rows.append(["再打一次", true, "跟上面一樣的密碼"])
+	if OS.has_feature("web"):
+		account_form_web(mode, title, rows, nm, err)
+		return
+	account_form_close()
+	var veil := plain(start_layer, Rect2(0, 0, W, H), Control.MOUSE_FILTER_STOP)
+	acct_box = veil
+	acct_edits = []
+	panel(veil, Rect2(0, 0, W, H), sb(Color(0, 0, 0, 0.65)))
+	var ph := 214.0 + rows.size() * 78.0
+	var top := floorf((H - ph) / 2.0)
+	panel(veil, Rect2(340, top, 600, ph), sb(Color("2a1840"), GOLD, 3, 18))
+	label(veil, Rect2(340, top + 14, 600, 44), title, 30, PICK, true)
+	for i in rows.size():
+		var y := top + 72.0 + i * 78.0
+		label(veil, Rect2(380, y, 130, 50), rows[i][0], 20, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
+		var le := LineEdit.new()
+		le.max_length = CLOUD.PASS_MAX if rows[i][1] else CLOUD.NAME_MAX
+		le.secret = rows[i][1]
+		le.placeholder_text = rows[i][2]
+		le.add_theme_font_override("font", font)
+		le.add_theme_font_size_override("font_size", 21)
+		veil.add_child(le)
+		le.position = Vector2(510, y)
+		le.size = Vector2(390, 50)
+		if not rows[i][1]:
+			le.text = nm
+		le.text_submitted.connect(func(_t: String) -> void: account_form_ok(mode))
+		acct_edits.append(le)
+	var by := top + 72.0 + rows.size() * 78.0
+	label(veil, Rect2(340, by, 600, 28), err, 16, Color("ff8a8a"), true)
+	style_button(mk_button(veil, Rect2(420, by + 44, 210, 60), title if mode != "signup" else "註冊", 24, account_form_ok.bind(mode)), Color("9be38a"))
+	style_button(mk_button(veil, Rect2(650, by + 44, 210, 60), "取消", 24, account_form_close), Color("c9c2dd"))
+	label(veil, Rect2(340, by + 110, 600, 24), "密碼只會送到帳號伺服器，遊戲和這台裝置都不會存。", 13, Color("b8b0c8"))
+	acct_edits[1 if (nm != "" and acct_edits.size() > 1 and mode != "pass") else 0].grab_focus()
+
+
+func account_form_close() -> void:
+	if acct_box != null and is_instance_valid(acct_box):
+		acct_box.queue_free()
+	acct_box = null
+	acct_edits = []
+
+
+func account_form_ok(mode: String) -> void:
+	var vals: Array = []
+	for le in acct_edits:
+		vals.append((le as LineEdit).text)
+	account_form_close()
+	if mode == "pass":
+		account_submit(mode, "", str(vals[0]), str(vals[1]))
+	else:
+		account_submit(mode, str(vals[0]), str(vals[1]), str(vals[2]) if vals.size() > 2 else str(vals[1]))
+
+
+## 網頁版：在頁面上疊一個真的表單，送出後把值交回來。
+func account_form_web(mode: String, title: String, rows: Array, nm: String, err: String) -> void:
+	if acct_js_cb == null:
+		acct_js_cb = JavaScriptBridge.create_callback(_account_js_done)
+		JavaScriptBridge.get_interface("window").hbAcctDone = acct_js_cb
+	var cfg := {mode = mode, title = title, rows = rows, name = nm, err = err, ok = title if mode != "signup" else "註冊", name_max = CLOUD.NAME_MAX, pass_max = CLOUD.PASS_MAX,
+		foot = "密碼只會送到帳號伺服器，遊戲和這台裝置都不會存。"}
+	JavaScriptBridge.eval(ACCT_FORM_JS.replace("__CFG__", JSON.stringify(cfg)))
+
+
+func _account_js_done(args: Array) -> void:
+	var d = JSON.parse_string(str(args[0])) if args.size() > 0 else null
+	if not (d is Dictionary) or d.get("ok") != true:
+		return
+	var vals: Array = d.vals if d.get("vals") is Array else []
+	var mode := str(d.get("mode", "login"))
+	if mode == "pass" and vals.size() >= 2:
+		account_submit(mode, "", str(vals[0]), str(vals[1]))
+	elif mode != "pass" and vals.size() >= 2:
+		account_submit(mode, str(vals[0]), str(vals[1]), str(vals[2]) if vals.size() > 2 else str(vals[1]))
+
+
+## 檢查、送出。失敗就把視窗再打開，留著帳號和錯在哪裡。
+func account_submit(mode: String, nm: String, pw: String, pw2: String) -> void:
+	nm = nm.strip_edges()
+	var err: String = CLOUD.check("abc" if mode == "pass" else nm, pw)
+	if err == "" and mode != "login" and pw != pw2:
+		err = "兩次打的密碼不一樣。"
+	if err != "":
+		account_form(mode, nm, err)
+		return
+	account_wait_show("連線中…")
+	var r: Dictionary
+	match mode:
+		"signup":
+			r = await cloud.signup(nm, pw)
+		"login":
+			r = await cloud.login(nm, pw)
+		_:
+			r = await cloud.set_password(pw)
+	if not r.ok:
+		account_wait_hide()
+		cloud_lost_check(mode == "pass")
+		if screen == "account" and (mode != "pass" or cloud.signed_in()):
+			account_form(mode, nm, str(r.err))
+		return
+	if mode == "pass":
+		account_wait_hide()
+		account_say("密碼換好了。", true)
+		render_account(acct_gate)
+		return
+	cloud.skip = true   # 有過帳號的裝置，登出後開遊戲不用再跳登入畫面
+	cloud.save_session()
+	account_say("註冊好了，這台裝置的進度已經帶進帳號。" if mode == "signup" else "登入了。", true)
+	menu_note = "歡迎，%s！%s" % [cloud.acct, "帳號註冊好了，之後進度會自動存到雲端。" if mode == "signup" else "已經登入。"]
+	account_wait_show("正在讀雲端的進度…")
+	await cloud_sync()
+	account_wait_hide()
+	if screen != "account" or cloud_asking():
+		return
+	if acct_gate:
+		render_menu()
+	else:
+		render_account(acct_gate)
+
+
+func account_sync_now() -> void:
+	if cloud_busy:
+		return
+	account_wait_show("正在跟雲端對資料…")
+	cloud.dirty = true
+	await cloud_sync()
+	account_wait_hide()
+	if screen == "account" and not cloud_asking():
+		if cloud_state == "offline":
+			account_say("連不上雲端，等一下再試。")
+		elif cloud.signed_in():
+			account_say("同步好了。", true)
+		render_account(acct_gate)
+
+
+## 登出。還有進度沒傳上去就先傳；這台裝置的進度留著。
+func account_logout() -> void:
+	account_wait_show("登出中…")
+	if cloud.dirty and int(cloud.rev) >= 0 and cloud_wait.is_empty() and not cloud_busy:
+		await cloud_push()
+	if cloud.signed_in():
+		await cloud.logout()
+	cloud_wait = {}
+	cloud_state = ""
+	cloud_push_at = 0
+	account_wait_hide()
+	account_say("已經登出。這台裝置留著目前的進度。", true)
+	render_account(acct_gate)
+
+
+## 刪除帳號：要連按兩次。
+func account_delete() -> void:
+	if Time.get_ticks_msec() >= acct_del_ms:
+		acct_del_ms = Time.get_ticks_msec() + 4000
+		render_account(acct_gate)
+		return
+	acct_del_ms = 0
+	account_wait_show("刪除中…")
+	var ok: bool = await cloud.delete_account()
+	account_wait_hide()
+	if ok:
+		cloud_wait = {}
+		cloud_state = ""
+		cloud_push_at = 0
+		account_say("帳號和雲端的進度都刪掉了。這台裝置上的進度還在。", true)
+	else:
+		account_say("刪除沒有成功，請檢查網路後再試一次。")
+	render_account(acct_gate)
+
+
+const ACCT_FORM_JS := """(function(c){
+var old=document.getElementById('hb-acct');if(old)old.remove();
+var w=document.createElement('div');w.id='hb-acct';
+w.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:9999;background:rgba(10,8,22,.82);display:flex;align-items:center;justify-content:center;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif';
+var f=document.createElement('form');
+f.style.cssText='background:#2a1840;border:3px solid #e8b84a;border-radius:18px;padding:18px 22px;width:380px;max-width:88vw;max-height:94vh;overflow:auto;box-sizing:border-box;color:#fff4dc';
+var h=document.createElement('div');h.textContent=c.title;h.style.cssText='font-size:24px;font-weight:800;color:#ffd23f;text-align:center;margin-bottom:10px';f.appendChild(h);
+var ins=[];
+c.rows.forEach(function(r,i){
+var l=document.createElement('label');l.textContent=r[0];l.style.cssText='display:block;font-size:15px;font-weight:700;margin:8px 0 4px';
+var x=document.createElement('input');x.type=r[1]?'password':'text';x.placeholder=r[2];x.maxLength=r[1]?c.pass_max:c.name_max;
+x.autocapitalize='off';x.autocorrect='off';x.spellcheck=false;
+x.autocomplete=r[1]?(c.mode==='login'?'current-password':'new-password'):'username';
+x.name=r[1]?'password'+i:'username';
+if(!r[1])x.value=c.name;
+x.style.cssText='display:block;width:100%;box-sizing:border-box;font-size:18px;padding:9px 10px;border-radius:10px;border:2px solid #6b5a8e;background:#fff;color:#221133';
+l.appendChild(x);f.appendChild(l);ins.push(x);});
+var e=document.createElement('div');e.textContent=c.err;e.style.cssText='min-height:20px;font-size:14px;font-weight:700;color:#ff8a8a;text-align:center;margin:8px 0 4px';f.appendChild(e);
+var row=document.createElement('div');row.style.cssText='display:flex;gap:12px;margin-top:6px';
+function btn(t,bg,type){var b=document.createElement('button');b.type=type;b.textContent=t;b.style.cssText='flex:1;font-size:19px;font-weight:800;padding:11px 0;border-radius:12px;border:3px solid #2b1b3a;color:#2b1b3a;cursor:pointer;background:'+bg;row.appendChild(b);return b;}
+btn(c.ok,'#9be38a','submit');
+var no=btn('取消','#c9c2dd','button');
+f.appendChild(row);
+var t=document.createElement('div');t.textContent=c.foot;t.style.cssText='font-size:12px;color:#b8b0c8;text-align:center;margin-top:10px';f.appendChild(t);
+function done(ok){var v=ins.map(function(x){return x.value;});w.remove();var k=document.querySelector('canvas');if(k)k.focus();window.hbAcctDone(JSON.stringify({ok:ok,mode:c.mode,vals:v}));}
+f.addEventListener('submit',function(ev){ev.preventDefault();done(true);});
+no.addEventListener('click',function(){done(false);});
+['keydown','keyup','keypress','mousedown','mouseup','touchstart','touchend','wheel'].forEach(function(n){w.addEventListener(n,function(ev){ev.stopPropagation();});});
+w.appendChild(f);document.body.appendChild(w);
+(c.name&&ins.length>1&&c.mode!=='pass'?ins[1]:ins[0]).focus();
+})(__CFG__)"""
 
 
 # ============================================================ 房間大廳與連線對戰
@@ -14591,6 +15151,10 @@ func dev_mode() -> void:
 				await dev_uitest_war9()
 				await dev_uitest_war10()
 				await dev_uitest_war_route()
+			elif OS.get_cmdline_user_args().has("--only=account"):   # 只跑帳號和雲端存檔那一段
+				sim = true
+				await frames(3)
+				await dev_uitest_account()
 			elif OS.get_cmdline_user_args().has("--only=wheel"):   # 只跑無盡夜市車輪戰那一段
 				sim = true
 				await frames(3)
@@ -14616,6 +15180,14 @@ func dev_mode() -> void:
 			return
 		if a.begins_with("--dumpdb="):
 			dev_dumpdb(a.get_slice("=", 1))
+			get_tree().quit()
+			return
+		if a == "--cloudtest" or a.begins_with("--cloudtest="):   # 連伺服器跑一輪帳號和存檔（不給網址就用正式的 Supabase）
+			var ckey := "test-key"
+			for a2 in OS.get_cmdline_user_args():
+				if a2.begins_with("--cloudkey="):
+					ckey = a2.get_slice("=", 1)
+			await dev_cloudtest(a.get_slice("=", 1) if a.contains("=") else "", ckey)
 			get_tree().quit()
 			return
 		if a == "--checkdb":
@@ -16999,6 +17571,7 @@ func dev_uitest() -> void:
 	await dev_uitest_cut()
 	dev_uitest_cut_save()
 	await dev_uitest_wheel()
+	await dev_uitest_account()
 	var tf_bad: Array = []
 	for tf_id in DB.CARDS:
 		var tf_text := card_text(DB.CARDS[tf_id])
@@ -18193,6 +18766,483 @@ func dev_uitest_wheel() -> void:
 	prof = keep
 	wheel_note = ""
 	wheel_view = ""
+
+
+## 連伺服器跑一輪（--cloudtest：用 cloud.gd 裡填的 Supabase；--cloudtest=網址：用 tools/fake_supabase.py 那種本機的假伺服器）。
+## 會註冊兩個測試帳號（hb_t 開頭），跑完自己刪掉。
+func dev_cloudtest(url: String, key: String) -> void:
+	if url != "":
+		cloud.url = url
+		cloud.key = key
+	if not cloud.enabled():
+		print("FAIL  還沒填 Supabase 的網址和金鑰（scripts/cloud.gd 的 URL 和 KEY）")
+		return
+	cloud.keep = false
+	cloud.load_session()
+	var tag := "t%d" % (randi() % 90000000 + 10000000)
+	var a := "hb_" + tag + "a"
+	var b := "hb_" + tag + "b"
+	var pw := "pw-%d-%d" % [randi(), randi()]
+	var r: Dictionary = await cloud.signup(a, pw)
+	dev_check("註冊：成功就直接是登入狀態" + ("" if r.ok else "（%s）" % r.err), r.ok and cloud.signed_in() and cloud.acct == a)
+	if not r.ok:
+		return
+	var uid_a: String = cloud.uid
+	var p: Dictionary = await cloud.pull()
+	dev_check("新帳號：雲端還沒有存檔", p.ok and not p.found and int(p.rev) == 0)
+	cloud.rev = 0
+	var u: Dictionary = await cloud.push({coins = 123, note = "憨包戰紀"})
+	dev_check("第一次上傳", u.ok and int(cloud.rev) == 1)
+	p = await cloud.pull()
+	dev_check("讀回來一樣（中文也是）", p.ok and p.found and int(p.rev) == 1 and int(p.data.get("coins", 0)) == 123 and str(p.data.get("note", "")) == "憨包戰紀")
+	u = await cloud.push({coins = 456})
+	dev_check("再上傳：版本加一", u.ok and int(cloud.rev) == 2)
+	cloud.rev = 1
+	u = await cloud.push({coins = 1})
+	dev_check("拿舊的版本上傳：不寫入，回報衝突", not u.ok and u.conflict)
+	cloud.rev = 0
+	u = await cloud.push({coins = 2})
+	dev_check("已經有存檔還當成第一次上傳：不寫入，回報衝突", not u.ok and u.conflict)
+	p = await cloud.pull()
+	dev_check("雲端沒有被蓋掉", p.ok and p.found and int(p.data.get("coins", 0)) == 456 and int(p.rev) == 2)
+	cloud.rev = 2
+	var text: String = JSON.stringify(prof)
+	u = await cloud.push(prof)
+	p = await cloud.pull()
+	dev_check("整份遊戲進度（%d KB）上傳再讀回來：內容和順序都一樣" % (text.to_utf8_buffer().size() / 1024), u.ok and p.ok and p.found and JSON.stringify(p.data) == JSON.stringify(JSON.parse_string(text)))
+	cloud.expires = 0.0
+	var fresh: bool = await cloud.alive()
+	p = await cloud.pull()
+	dev_check("存取憑證過期：換一張新的，照樣讀得到", fresh and p.ok and p.found and cloud.signed_in())
+	r = await cloud.set_password(pw + "x")
+	dev_check("換密碼" + ("" if r.ok else "（%s）" % r.err), r.ok)
+	await cloud.logout()
+	dev_check("登出", not cloud.signed_in())
+	r = await cloud.login(a, pw)
+	dev_check("舊密碼登不進去", not r.ok and str(r.err).contains("不對"))
+	r = await cloud.login(a.to_upper(), pw + "x")
+	dev_check("新密碼登入（帳號大小寫不同也可以），名字還是註冊時打的", r.ok and cloud.uid == uid_a and cloud.acct == a)
+	r = await cloud.signup(a.to_upper(), "whatever-123")
+	dev_check("重複的帳號不能註冊" + ("" if not r.ok else "（竟然成功了）"), not r.ok and str(r.err).contains("已經有人用了"))
+	await cloud.logout()
+	r = await cloud.signup(b, pw)
+	dev_check("註冊第二個帳號", r.ok and cloud.uid != uid_a)
+	var raw: Dictionary = await cloud._call(HTTPClient.METHOD_GET, "/rest/v1/saves?select=rev")
+	dev_check("第二個帳號看不到別人的存檔", int(raw.code) == 200 and raw.body is Array and raw.body.is_empty())
+	raw = await cloud._call(HTTPClient.METHOD_PATCH, "/rest/v1/saves?user_id=eq." + uid_a, {data = {coins = 666}, rev = 99}, true, "return=representation")
+	dev_check("第二個帳號改不到別人的存檔", int(raw.code) >= 400 or (raw.body is Array and raw.body.is_empty()))
+	raw = await cloud._call(HTTPClient.METHOD_POST, "/rest/v1/saves", {user_id = uid_a, name = "x", data = {}, rev = 1}, true, "return=minimal")
+	dev_check("第二個帳號不能替別人新增存檔（回 %d）" % int(raw.code), int(raw.code) >= 400)
+	raw = await cloud._call(HTTPClient.METHOD_GET, "/rest/v1/saves?select=rev", null, false)
+	dev_check("沒登入的人（只有公開金鑰）讀不到任何存檔（回 %d）" % int(raw.code), int(raw.code) >= 400 or (raw.body is Array and raw.body.is_empty()))
+	var gone: bool = await cloud.delete_account()
+	dev_check("刪除第二個帳號", gone and not cloud.signed_in())
+	r = await cloud.login(b, pw)
+	dev_check("刪掉的帳號登不進去", not r.ok)
+	r = await cloud.login(a, pw + "x")
+	p = await cloud.pull()
+	dev_check("第一個帳號的存檔沒有被動到", r.ok and p.ok and p.found and int(p.rev) == 3)
+	gone = await cloud.delete_account()
+	r = await cloud.login(a, pw + "x")
+	dev_check("刪除第一個帳號，測試帳號都清掉了", gone and not r.ok)
+	cloud.load_session()
+
+
+## 介面測試用的假 Supabase：帳號、憑證、存檔都放在記憶體裡。規則照真的：密碼不對 400、帳號重複 422、
+## 只讀得到自己那一列、改存檔要指定「現在是第幾版」。
+func dev_fake_cloud(method: int, path: String, body, token: String) -> Dictionary:
+	var fk: Dictionary = dev_fk
+	fk.calls += 1
+	if fk.down:
+		return {code = 0, body = null}
+	var b: Dictionary = body if body is Dictionary else {}
+	var me := str(fk.tokens.get(token, ""))
+	var grant := func(id: String) -> Dictionary:
+		fk.seq += 1
+		var t := "tok%d" % fk.seq
+		fk.tokens[t] = id
+		fk.refresh["ref%d" % fk.seq] = id
+		return {code = 200, body = {access_token = t, refresh_token = "ref%d" % fk.seq, expires_in = int(fk.ttl), user = {id = id, user_metadata = {name = fk.users[id].name}}}}
+	if path == "/auth/v1/signup":
+		for id in fk.users:
+			if fk.users[id].email == str(b.email):
+				return {code = 422, body = {error_code = "user_already_exists", msg = "User already registered"}}
+		fk.seq += 1
+		var nid := "user-%d" % fk.seq
+		fk.users[nid] = {email = str(b.email), pw = str(b.password), name = str(b.data.name)}
+		return grant.call(nid)
+	if path == "/auth/v1/token?grant_type=password":
+		for id in fk.users:
+			if fk.users[id].email == str(b.email) and fk.users[id].pw == str(b.password):
+				return grant.call(id)
+		return {code = 400, body = {error_code = "invalid_credentials", msg = "Invalid login credentials"}}
+	if path == "/auth/v1/token?grant_type=refresh_token":
+		var rid := str(fk.refresh.get(str(b.get("refresh_token", "")), ""))
+		if rid == "" or not fk.users.has(rid):
+			return {code = 400, body = {error_code = "refresh_token_not_found", msg = "Invalid Refresh Token"}}
+		return grant.call(rid)
+	if me == "" or not fk.users.has(me):
+		return {code = 401, body = {message = "JWT expired"}}
+	if path.begins_with("/auth/v1/logout"):
+		fk.tokens.erase(token)
+		return {code = 204, body = null}
+	if path == "/auth/v1/user" and method == HTTPClient.METHOD_PUT:
+		if fk.users[me].pw == str(b.password):
+			return {code = 422, body = {error_code = "same_password"}}
+		fk.users[me].pw = str(b.password)
+		return {code = 200, body = {id = me}}
+	if path == "/rest/v1/rpc/delete_account":
+		fk.users.erase(me)
+		fk.saves.erase(me)
+		return {code = 204, body = null}
+	if path.begins_with("/rest/v1/saves"):
+		if method == HTTPClient.METHOD_GET:
+			if not path.ends_with("user_id=eq." + me) or not fk.saves.has(me):
+				return {code = 200, body = []}
+			return {code = 200, body = [JSON.parse_string(JSON.stringify({data = fk.saves[me].data, rev = fk.saves[me].rev}))]}
+		if method == HTTPClient.METHOD_POST:
+			if str(b.user_id) != me:
+				return {code = 403, body = {code = "42501"}}
+			if fk.saves.has(me):
+				return {code = 409, body = {code = "23505"}}
+			fk.saves[me] = {data = JSON.parse_string(JSON.stringify(b.data)), rev = int(b.rev), name = str(b.name)}
+			return {code = 201, body = null}
+		if method == HTTPClient.METHOD_PATCH:
+			var want := int(path.get_slice("rev=eq.", 1))
+			if not path.contains("user_id=eq.%s&" % me) or not fk.saves.has(me) or int(fk.saves[me].rev) != want:
+				return {code = 200, body = []}
+			fk.saves[me].data = JSON.parse_string(JSON.stringify(b.data))
+			fk.saves[me].rev = int(b.rev)
+			return {code = 200, body = [{rev = int(b.rev)}]}
+	return {code = 404, body = null}
+
+
+## 畫面上（某一層）看得到的字全部接起來。
+func dev_texts(n: Node) -> String:
+	var out := ""
+	if n is Label or n is Button:
+		out += str(n.text) + "\n"
+	for c in n.get_children():
+		if not (c is CanvasItem) or c.visible:
+			out += dev_texts(c)
+	return out
+
+
+## 介面測試：帳號畫面、註冊登入、雲端存檔同步（用假的 Supabase，不連線）。
+func dev_uitest_account() -> void:
+	var o: Vector2 = stage.global_position
+	for n in fx.get_children():
+		n.queue_free()
+	var keep: Dictionary = prof.duplicate(true)
+	var dir := OS.get_user_data_dir()
+	# 帳號和密碼的規定
+	dev_check("帳號：只收英文、數字、底線，3～16 個字；密碼至少 6 個字", CLOUD.check("hanbao_01", "secret1") == "" and CLOUD.check("ab", "secret1") != ""
+		and CLOUD.check("a".repeat(17), "secret1") != "" and CLOUD.check("憨包", "secret1") != "" and CLOUD.check("han bao", "secret1") != ""
+		and CLOUD.check("hanbao", "12345") != "" and CLOUD.check("a@b.c", "secret1") != "" and CLOUD.check("abc", "123456") == "")
+	dev_check("帳號不分大小寫（換成同一個信箱）", CLOUD.mail_of("HanBao") == CLOUD.mail_of("hanbao") and CLOUD.mail_of("abc").ends_with("@" + CLOUD.MAIL_DOMAIN))
+	dev_check("還沒填 Supabase 的網址和金鑰、或是測試模式：沒有帳號功能，遊戲照舊", not account_ready() and not account_gate() and not cloud_on())
+	# 存檔原封不動地來回（雲端拿下來的資料跟這台裝置的檔案走同一條路）
+	prof.coins = 4321
+	prof.crumbs = 77
+	prof.stats.games = 12
+	prof.stats.wins = 7
+	var round1: String = JSON.stringify(prof)
+	apply_profile(JSON.parse_string(round1))
+	dev_check("存檔轉成文字再讀回來，內容一樣", JSON.stringify(prof) == round1 and int(prof.coins) == 4321 and int(prof.crumbs) == 77)
+	var odd: Dictionary = JSON.parse_string(round1)
+	odd.cards["c_not_here_yet"] = 2
+	apply_profile(odd)
+	var kept1: bool = int(prof.cards_kept.get("c_not_here_yet", 0)) == 2 and not prof.cards.has("c_not_here_yet")
+	apply_profile(JSON.parse_string(JSON.stringify(prof)))
+	dev_check("這台裝置不認得的自訂卡：張數另外留著，不會在來回同步的時候弄丟", kept1 and int(prof.cards_kept.get("c_not_here_yet", 0)) == 2)
+	prof.cards_kept = {}
+	# 假的後端接上去
+	dev_fk = {users = {}, tokens = {}, refresh = {}, saves = {}, seq = 0, ttl = 3600, down = false, calls = 0}
+	cloud.fake = dev_fake_cloud
+	cloud.load_session()
+	acct_on = true
+	apply_profile(null)
+	dev_check("新玩家開遊戲：先看到登入畫面", account_ready() and account_gate() and prof_fresh())
+	render_menu()
+	await frames(2)
+	var txt: String = dev_texts(start_layer)
+	dev_check("登入畫面：登入、註冊新帳號、先不登入，沒有返回鍵", screen == "account" and txt.contains("登入\n") and txt.contains("註冊新帳號") and txt.contains("先不登入，用訪客玩")
+		and not txt.contains("返回") and acct_gate)
+	await shot(dir + "/uitest_account_gate.png")
+	await dev_click(o + Vector2(640, 473))
+	dev_check("按「先不登入」：進主畫面，之後不再問", screen == "menu" and cloud.skip and not account_gate() and not cloud.signed_in())
+	txt = dev_texts(start_layer)
+	dev_check("主畫面左上角有「登入／註冊」", txt.contains("登入／註冊"))
+	await frames(2)
+	await shot(dir + "/uitest_account_menu_guest.png")
+	# 訪客先玩出一點進度，再註冊
+	prof.coins = 2500
+	prof.stats.games = 3
+	prof.stats.wins = 2
+	save_profile()
+	dev_check("訪客存檔不會碰雲端", int(dev_fk.calls) == 0 and cloud_push_at == 0)
+	await dev_click(o + Vector2(135, 39))
+	txt = dev_texts(start_layer)
+	dev_check("從主畫面點進帳號畫面：有返回鍵，沒有「先不登入」", screen == "account" and txt.contains("返回") and not txt.contains("先不登入") and not acct_gate)
+	await dev_click(o + Vector2(640, 399))
+	dev_check("按「註冊新帳號」：跳出三個欄位（帳號、密碼、再打一次），密碼不顯示", acct_box != null and acct_edits.size() == 3 and not acct_edits[0].secret
+		and acct_edits[1].secret and acct_edits[2].secret)
+	await frames(2)
+	await shot(dir + "/uitest_account_signup.png")
+	acct_edits[0].text = "Hanbao_Fan"
+	acct_edits[1].text = "secret1"
+	acct_edits[2].text = "secret2"
+	account_form_ok("signup")
+	await frames(2)
+	txt = dev_texts(start_layer)
+	dev_check("兩次密碼不一樣：不送出，視窗留著、帳號還在、說哪裡不對", acct_box != null and txt.contains("兩次打的密碼不一樣") and acct_edits[0].text == "Hanbao_Fan"
+		and int(dev_fk.calls) == 0 and not cloud.signed_in())
+	acct_edits[1].text = "123"
+	acct_edits[2].text = "123"
+	account_form_ok("signup")
+	await frames(2)
+	dev_check("密碼太短：不送出", dev_texts(start_layer).contains("密碼至少要 6 個字") and int(dev_fk.calls) == 0)
+	acct_edits[1].text = "secret1"
+	acct_edits[2].text = "secret1"
+	account_form_ok("signup")
+	for i in 40:
+		await frames(1)
+		if not cloud_busy and cloud.signed_in() and acct_veil == null:
+			break
+	await frames(3)
+	var uid1: String = cloud.uid
+	dev_check("註冊成功：直接是登入狀態", cloud.signed_in() and cloud.acct == "Hanbao_Fan" and dev_fk.users.has(uid1) and str(dev_fk.users[uid1].email) == "hanbao_fan@" + CLOUD.MAIL_DOMAIN)
+	dev_check("註冊時把這台裝置的進度帶進帳號", dev_fk.saves.has(uid1) and int(dev_fk.saves[uid1].data.coins) == 2500 and int(dev_fk.saves[uid1].rev) == 1
+		and int(cloud.rev) == 1 and not cloud.dirty and int(prof.coins) == 2500)
+	txt = dev_texts(start_layer)
+	dev_check("帳號畫面換成登入後的樣子：帳號名稱、同步狀態、換密碼、登出、刪除帳號", screen == "account" and txt.contains("Hanbao_Fan") and txt.contains("進度已經存到雲端")
+		and txt.contains("換密碼") and txt.contains("登出") and txt.contains("刪除帳號"))
+	await shot(dir + "/uitest_account_signed.png")
+	render_menu()
+	await frames(2)
+	dev_check("主畫面左上角換成帳號名稱", dev_texts(start_layer).contains("Hanbao_Fan") and not dev_texts(start_layer).contains("登入／註冊"))
+	await shot(dir + "/uitest_account_menu.png")
+	# 存檔 → 自動上傳
+	prof.coins = 2600
+	save_profile()
+	dev_check("登入後存檔：記下還沒上傳，排幾秒後傳", cloud.dirty and cloud_push_at != 0)
+	save_profile()
+	save_profile()
+	cloud_push_at = 1
+	for i in 20:
+		await frames(1)
+		if not cloud_busy and not cloud.dirty:
+			break
+	dev_check("時間到自動上傳：雲端是新的進度，版本加一", int(dev_fk.saves[uid1].data.coins) == 2600 and int(dev_fk.saves[uid1].rev) == 2 and int(cloud.rev) == 2
+		and not cloud.dirty and cloud_push_at == 0 and cloud_state == "ok")
+	# 斷線
+	dev_fk.down = true
+	prof.coins = 2700
+	save_profile()
+	await cloud_push()
+	dev_check("連不上雲端：進度留在這台裝置，記著還沒上傳，等一下再試", cloud.dirty and cloud_state == "offline" and cloud_push_at != 0 and cloud.signed_in()
+		and int(dev_fk.saves[uid1].data.coins) == 2600 and cloud_status_text().contains("連不上"))
+	dev_fk.down = false
+	await cloud_push()
+	dev_check("連上之後補傳", not cloud.dirty and int(dev_fk.saves[uid1].data.coins) == 2700 and int(dev_fk.saves[uid1].rev) == 3 and cloud_state == "ok")
+	# 別台裝置存過、這台沒改：直接接上雲端的
+	dev_fk.saves[uid1].data.coins = 9000
+	dev_fk.saves[uid1].rev = 4
+	await cloud_sync()
+	await frames(2)
+	dev_check("別台裝置玩過、這台沒有新進度：直接接上雲端的，不用問", int(prof.coins) == 9000 and int(cloud.rev) == 4 and not cloud.dirty and cloud_wait.is_empty()
+		and not cloud_asking() and screen == "menu")
+	# 兩邊都改過：問玩家
+	dev_fk.saves[uid1].data.coins = 9500
+	dev_fk.saves[uid1].rev = 5
+	prof.coins = 9100
+	save_profile()
+	await cloud_push()
+	await frames(2)
+	txt = dev_texts(start_layer)
+	dev_check("兩邊都改過：不自己決定，跳出視窗列出兩份進度", cloud_asking() and txt.contains("要用哪一份進度") and txt.contains("金幣 9,500") and txt.contains("金幣 9,100")
+		and int(dev_fk.saves[uid1].data.coins) == 9500 and int(prof.coins) == 9100)
+	await shot(dir + "/uitest_account_choose.png")
+	await dev_click(o + Vector2(435, 476))
+	await frames(2)
+	dev_check("選「用雲端的」：這台裝置換成雲端的進度", not cloud_asking() and int(prof.coins) == 9500 and int(cloud.rev) == 5 and not cloud.dirty and cloud_wait.is_empty())
+	dev_fk.saves[uid1].data.coins = 9900
+	dev_fk.saves[uid1].rev = 6
+	prof.coins = 9600
+	save_profile()
+	await cloud_push()
+	await frames(2)
+	dev_check("再一次兩邊都改過：又跳出視窗", cloud_asking() and int(prof.coins) == 9600)
+	await dev_click(o + Vector2(845, 476))
+	for i in 20:
+		await frames(1)
+		if not cloud_busy and not cloud.dirty:
+			break
+	dev_check("選「用這台裝置的」：蓋掉雲端的", not cloud_asking() and int(prof.coins) == 9600 and int(dev_fk.saves[uid1].data.coins) == 9600 and int(dev_fk.saves[uid1].rev) == 7
+		and int(cloud.rev) == 7)
+	# 對戰中不換進度
+	dev_fk.saves[uid1].data.coins = 100
+	dev_fk.saves[uid1].rev = 8
+	prof.coins = 9700
+	cloud.dirty = true
+	screen = "solo"
+	await cloud_sync()
+	dev_check("不在主畫面的時候發現雲端有另一份：先放著，不打斷", not cloud_wait.is_empty() and not cloud_asking() and int(prof.coins) == 9700)
+	await cloud_push()
+	dev_check("還沒挑之前不會把這台裝置的傳上去蓋掉雲端", int(dev_fk.saves[uid1].data.coins) == 100)
+	render_menu()
+	await frames(3)
+	dev_check("回到主畫面才問", cloud_asking())
+	cloud_keep_local()
+	for i in 20:
+		await frames(1)
+		if not cloud_busy and not cloud.dirty:
+			break
+	# 換密碼
+	open_account()
+	await frames(1)
+	account_submit("pass", "", "newpass9", "newpass9")
+	for i in 20:
+		await frames(1)
+		if acct_veil == null:
+			break
+	await frames(2)
+	dev_check("換密碼", str(dev_fk.users[uid1].pw) == "newpass9" and dev_texts(start_layer).contains("密碼換好了") and cloud.signed_in())
+	# 登出：這台裝置的進度留著
+	prof.coins = 9800
+	save_profile()
+	await account_logout()
+	await frames(2)
+	dev_check("登出：先把沒傳的傳上去；變回訪客，這台裝置的進度還在", not cloud.signed_in() and int(dev_fk.saves[uid1].data.coins) == 9800 and int(prof.coins) == 9800
+		and screen == "account" and dev_texts(start_layer).contains("註冊新帳號") and not account_gate())
+	# 登入：密碼不對、帳號重複
+	account_submit("login", "hanbao_fan", "secret1", "secret1")
+	for i in 20:
+		await frames(1)
+		if acct_box != null:
+			break
+	dev_check("舊密碼登不進去：說帳號或密碼不對，視窗留著", not cloud.signed_in() and acct_box != null and dev_texts(start_layer).contains("帳號或密碼不對"))
+	await frames(2)
+	await shot(dir + "/uitest_account_login_bad.png")
+	account_form_close()
+	account_submit("signup", "HANBAO_fan", "whatever1", "whatever1")
+	for i in 20:
+		await frames(1)
+		if acct_box != null:
+			break
+	dev_check("註冊已經有人用的帳號（大小寫不同也算）：說換一個名字", not cloud.signed_in() and dev_texts(start_layer).contains("已經有人用了") and dev_fk.users.size() == 1)
+	account_form_close()
+	account_submit("login", "hanbao_fan", "newpass9", "")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	dev_check("用新密碼登入同一個帳號：直接接回去，不用挑", cloud.signed_in() and cloud.uid == uid1 and not cloud_asking() and int(prof.coins) == 9800 and int(cloud.rev) == int(dev_fk.saves[uid1].rev))
+	# 第二個帳號：這台裝置有進度、雲端也有 → 要挑
+	await account_logout()
+	account_submit("signup", "second_one", "pass22", "pass22")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	var uid2: String = cloud.uid
+	dev_check("同一台裝置再註冊一個帳號：兩個帳號各有各的存檔", uid2 != uid1 and dev_fk.saves.has(uid2) and dev_fk.saves.size() == 2 and int(cloud.rev) == 1)
+	await account_logout()
+	account_submit("login", "Hanbao_Fan", "newpass9", "")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	dev_check("換登入另一個帳號、這台裝置上有別的進度：跳出視窗讓玩家挑", cloud.uid == uid1 and cloud_asking())
+	cloud_take()
+	await frames(2)
+	# 在全新的裝置登入：直接拿雲端的
+	await account_logout()
+	apply_profile(null)
+	cloud.load_session()
+	dev_fk.saves[uid1].data.coins = 7777
+	account_submit("login", "hanbao_fan", "newpass9", "")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	dev_check("在全新的裝置登入：直接接上雲端的進度", cloud.signed_in() and not cloud_asking() and int(prof.coins) == 7777 and int(prof.stats.games) == 3)
+	# 憑證過期：自動換新的；換不到就變回訪客
+	cloud.expires = 0.0
+	var tok0: String = cloud.access
+	prof.coins = 7800
+	save_profile()
+	await cloud_push()
+	dev_check("存取憑證過期：自己換一張新的再上傳", cloud.access != tok0 and int(dev_fk.saves[uid1].data.coins) == 7800 and cloud.signed_in())
+	cloud.expires = 0.0
+	dev_fk.refresh.clear()
+	prof.coins = 7900
+	save_profile()
+	render_menu()
+	await cloud_push()
+	await frames(2)
+	dev_check("登入過期：變回訪客，進度留在這台裝置，主畫面提醒再登入一次", not cloud.signed_in() and int(prof.coins) == 7900 and dev_texts(start_layer).contains("登入過期") and screen == "menu")
+	# 開遊戲時的同步
+	account_submit("login", "hanbao_fan", "newpass9", "")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null and not cloud_asking():
+			break
+	if cloud_asking():
+		cloud_keep_local()
+	for i in 20:
+		await frames(1)
+		if not cloud_busy and not cloud.dirty:
+			break
+	dev_fk.saves[uid1].data.coins = 8888
+	dev_fk.saves[uid1].rev = int(dev_fk.saves[uid1].rev) + 1
+	cloud_boot = true
+	render_menu()
+	await frames(1)
+	dev_check("開遊戲時已經登入：主畫面先蓋著「正在讀雲端的進度」", acct_veil != null and dev_texts(start_layer).contains("正在讀雲端的進度"))
+	await cloud_boot_sync()
+	await frames(2)
+	dev_check("讀完接上雲端的進度，遮罩收掉", not cloud_boot and acct_veil == null and int(prof.coins) == 8888 and screen == "menu")
+	# 刪除帳號
+	open_account()
+	await frames(1)
+	account_delete()
+	await frames(1)
+	dev_check("刪除帳號要再按一次才算", cloud.signed_in() and dev_fk.users.has(uid1) and dev_texts(start_layer).contains("再按一次"))
+	await shot(dir + "/uitest_account_delete.png")
+	await account_delete()
+	await frames(2)
+	dev_check("刪除帳號：帳號和雲端存檔都沒了，這台裝置的進度還在", not cloud.signed_in() and not dev_fk.users.has(uid1) and not dev_fk.saves.has(uid1) and dev_fk.saves.has(uid2)
+		and int(prof.coins) == 8888 and dev_texts(start_layer).contains("都刪掉了"))
+	# 從開遊戲的登入畫面直接註冊
+	cloud.load_session()
+	render_menu()
+	await frames(1)
+	var gate_ok: bool = screen == "account" and acct_gate
+	account_submit("signup", "gate_one", "pass33", "pass33")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	dev_check("從開遊戲的登入畫面註冊：註冊完直接進主畫面", gate_ok and screen == "menu" and cloud.signed_in() and dev_texts(start_layer).contains("gate_one")
+		and dev_texts(start_layer).contains("歡迎，gate_one"))
+	# 收尾
+	acct_on = false
+	cloud.fake = Callable()
+	cloud.load_session()
+	cloud_wait = {}
+	cloud_state = ""
+	cloud_push_at = 0
+	acct_note = ""
+	prof = keep
+	my_hero = prof.hero
+	render_menu()
+	await frames(2)
 
 
 ## 介面測試：攤販表情、黑白切加辣、多副牌組、牌組代碼（--uitest --only=books）。
