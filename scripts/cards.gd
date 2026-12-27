@@ -155,6 +155,14 @@ static var CARDS: Dictionary = {
 		text = "【登場】翻別人的書：複製對手牌庫裡的一張牌。", battlecry = {op = "copy_deck", n = 1}},
 	gg_prez = {name = "萬年社長", art = "🎓", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "gongguan",
 		text = "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。", battlecry = [{op = "summon", id = "gg_member", count = 2}, {op = "draw", n = 2}]},
+	# 新竹城隍廟篇
+	hc_gongwan = {name = "摔貢丸", art = "🍡", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "hsinchu",
+		text = "【登場】用力摔：造成 1 點傷害。", target = "any", ai = {kind = "damage", n = 1},
+		battlecry = {op = "damage_target", n = 1}},
+	hc_persimmon = {name = "風乾柿餅", art = "🍊", rar = 2, cost = 3, type = "minion", atk = 2, hp = 4, series = "war", only = "hsinchu",
+		text = "【打烊】越曬越甜：自己的攻擊力 +1。", end_turn = {op = "buff_self", a = 1, h = 0}},
+	hc_mifen = {name = "米粉當家", art = "🌬", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "hsinchu",
+		text = "【登場】起風了：把一個隨機的敵方手下吹回對手的手牌，然後抽一張牌。", battlecry = {op = "gust", n = 1}},
 	# 中壢夜市篇
 	zl_caibao = {name = "客家菜包", art = "🥟", rar = 1, cost = 2, type = "minion", atk = 2, hp = 3, kw = ["taunt"], series = "war", only = "zhongli",
 		text = "【登場】包得飽飽的：你的英雄回復 2 點生命。", battlecry = {op = "heal_hero", n = 2}},
@@ -189,6 +197,8 @@ static var CARDS: Dictionary = {
 	jm_grandpa = {name = "米粉湯阿公", art = "👴", rar = 4, cost = 5, type = "minion", atk = 4, hp = 5, series = "war", only = "jingmei",
 		text = "【收攤】兒子接手：召喚 3/3 的米粉湯阿爸。阿爸收攤後，換 2/2 的孫女接手。", deathrattle = {op = "summon", id = "jm_dad", count = 1}},
 	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
+	fd_glass = {name = "玻璃工坊", art = "🔥", cost = 2, type = "field", field = {k = "lid"},
+		text = "所有手下上場時獲得【鍋蓋】。"},
 	fd_sweetsoup = {name = "甜湯鍋", art = "🍲", cost = 2, type = "field", field = {k = "heal_up", n = 2},
 		text = "雙方每次回復生命時，多回復 2 點。"},
 	fd_bigpot = {name = "大鼎", art = "🥘", cost = 2, type = "field", field = {k = "lid"},

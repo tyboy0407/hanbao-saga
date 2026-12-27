@@ -692,6 +692,42 @@
 			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
 		},
 		{
+			"id": "hc_gongwan",
+			"name": "摔貢丸",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [],
+			"text": "【登場】用力摔：造成 1 點傷害。"
+		},
+		{
+			"id": "hc_persimmon",
+			"name": "風乾柿餅",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 4,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【打烊】越曬越甜：自己的攻擊力 +1。"
+		},
+		{
+			"id": "hc_mifen",
+			"name": "米粉當家",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】起風了：把一個隨機的敵方手下吹回對手的手牌，然後抽一張牌。"
+		},
+		{
 			"id": "zl_caibao",
 			"name": "客家菜包",
 			"type": "minion",
@@ -864,6 +900,18 @@
 			"rar": 4,
 			"kw": [],
 			"text": "【收攤】兒子接手：召喚 3/3 的米粉湯阿爸。阿爸收攤後，換 2/2 的孫女接手。"
+		},
+		{
+			"id": "fd_glass",
+			"name": "玻璃工坊",
+			"type": "field",
+			"cost": 2,
+			"atk": 0,
+			"hp": 0,
+			"cls": "neutral",
+			"rar": -1,
+			"kw": [],
+			"text": "所有手下上場時獲得【鍋蓋】。"
 		},
 		{
 			"id": "fd_sweetsoup",

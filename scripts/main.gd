@@ -7711,6 +7711,12 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"guest":
 				for i in n:
 					guest_card(pi)
+			"gust":   # 米粉當家：一個隨機的敵方手下吹回手牌，再抽牌
+				var blown: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
+				if not blown.is_empty():
+					bounce(blown.pick_random())
+				for i in n:
+					draw_card(pi)
 			"feed":   # 米干老班長：其他手下生命 +n，英雄回復 n 的兩倍
 				for m in my.board:
 					if me == null or m.uid != me.uid:
@@ -8025,6 +8031,36 @@ func story_heir() -> bool:
 	snd("summon", 0.9, 1.0, 0.08)
 	render()
 	return true
+
+
+## 戰役的「九降風」：一陣大風，雙方最右邊（最晚上場）的手下被吹回手牌。
+func story_wind() -> void:
+	var go: Array = []
+	for k in 2:
+		var live: Array = P(k).board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
+		if not live.is_empty():
+			go.append(live[-1])
+	if go.is_empty():
+		return
+	log_msg("起風了：雙方最右邊的手下被吹回手牌")
+	float_text(P(0).hero.uid, "起風了！", Color("e8f6ff"), "buff")
+	snd("attack_swing", 0.6, 1.0, 0.08)
+	for m in go:
+		bounce(m)
+	render()
+	await wait(0.4)
+
+
+## 戰役的「風乾」：輪到的人，他的手下攻擊力各加幾點。有手下就回傳 true。
+func story_dry(pi: int) -> bool:
+	var dried := false
+	for m in P(pi).board:
+		if m.hp > 0:
+			buff(m, srule("dry"), 0)
+			dried = true
+	if dried:
+		log_msg("風乾：%s的手下攻擊力 +%d" % [who(pi), srule("dry")])
+	return dried
 
 
 ## 戰役的「加湯不加價」：輪到的人，他受傷的手下各回復幾點生命。有人回復就回傳 true。
@@ -8385,6 +8421,11 @@ func start_turn(pi: int) -> void:
 	if srule("scooter") > 0 and pi == G.first and round_no() % srule("scooter") == 0:   # 戰役的「機車穿梭」
 		await story_scooter()
 	if srule("refill") > 0 and story_refill(pi):   # 戰役的「加湯不加價」
+		render()
+		await wait(0.2)
+	if srule("wind") > 0 and pi == G.first and round_no() % srule("wind") == 0:   # 戰役的「九降風」
+		await story_wind()
+	if srule("dry") > 0 and story_dry(pi):   # 戰役的「風乾」
 		render()
 		await wait(0.2)
 	if pi == 1:
@@ -13825,6 +13866,8 @@ func dev_mode() -> void:
 				await dev_uitest_war6()
 				await dev_uitest_war7()
 				await dev_uitest_war8()
+				await dev_uitest_war9()
+				await dev_uitest_war_route()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16248,6 +16291,8 @@ func dev_uitest() -> void:
 	await dev_uitest_war6()
 	await dev_uitest_war7()
 	await dev_uitest_war8()
+	await dev_uitest_war9()
+	await dev_uitest_war_route()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17836,7 +17881,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 8)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 9)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -18716,26 +18761,9 @@ func dev_uitest_war7() -> void:
 	var texts: Array = []
 	for nd in start_layer.find_children("*", "Label", true, false):
 		texts.append(str(nd.text))
-	var btns: Array = []
-	for nd in start_layer.find_children("*", "Button", true, false):
-		btns.append(str(nd.text))
-	var from_last := war_route_from()
-	dev_check("首頁寫著「第 7 站」「桃園」「難度 ★★」；路線從第 %d 站排起，看得到桃園夜市和「下一站準備中」，看不到寧夏夜市" % (from_last + 1),
-		texts.any(func(x: String) -> bool: return x.contains("第 7 站") and x.contains("桃園") and x.contains("難度 ★★"))
-		and from_last == wars.size() + 1 - WAR_SLOTS and texts.has("桃園夜市") and texts.has("下一站準備中") and not texts.has("寧夏夜市"))
-	dev_check("前面有排不下的站：有「前面的站」按鈕，沒有「後面的站」按鈕", btns.has("‹ 前面的站") and not btns.has("後面的站 ›"))
+	dev_check("首頁寫著「第 7 站」「桃園」「難度 ★★」，路線上看得到桃園夜市",
+		texts.any(func(x: String) -> bool: return x.contains("第 7 站") and x.contains("桃園") and x.contains("難度 ★★")) and texts.has("桃園夜市"))
 	await shot(dir + "/uitest_war7.png")
-	await dev_click(o + Vector2(314, 465))
-	await frames(2)
-	var back_ok: bool = war_view == wars[from_last - 1] and war_route_from() == 0
-	btns = []
-	for nd in start_layer.find_children("*", "Button", true, false):
-		btns.append(str(nd.text))
-	dev_check("按「前面的站」：換看前一站，路線回到從寧夏夜市排起，出現「後面的站」按鈕", back_ok and btns.has("後面的站 ›") and not btns.has("‹ 前面的站"))
-	await shot(dir + "/uitest_war7_route.png")
-	await dev_click(o + Vector2(426, 465))
-	await frames(2)
-	dev_check("按「後面的站」：換看排不下的那一站（桃園夜市）", war_view == wid)
 	await dev_click(o + war_stop_pos("jingmei"))
 	await frames(2)
 	dev_check("點路線上的景美夜市：回頭看第五章，路線跟著移動", war_view == "jingmei" and war_route_from() == 1)
@@ -18919,24 +18947,9 @@ func dev_uitest_war8() -> void:
 	var texts: Array = []
 	for nd in start_layer.find_children("*", "Label", true, false):
 		texts.append(str(nd.text))
-	var btns: Array = []
-	for nd in start_layer.find_children("*", "Button", true, false):
-		btns.append(str(nd.text))
-	var from_last := war_route_from()
-	dev_check("首頁寫著「第 8 站」「桃園」「難度 ★★」；路線從第 %d 站排起，看得到中壢夜市和「下一站準備中」，看不到寧夏和南機場" % (from_last + 1),
-		texts.any(func(x: String) -> bool: return x.contains("第 8 站") and x.contains("桃園") and x.contains("難度 ★★"))
-		and from_last == wars.size() + 1 - WAR_SLOTS and texts.has("中壢夜市") and texts.has("桃園夜市") and texts.has("下一站準備中")
-		and not texts.has("寧夏夜市") and not texts.has("南機場夜市"))
-	dev_check("前面有排不下的站：有「前面的站」按鈕，沒有「後面的站」按鈕", btns.has("‹ 前面的站") and not btns.has("後面的站 ›"))
+	dev_check("首頁寫著「第 8 站」「桃園」「難度 ★★」，路線上看得到中壢夜市和桃園夜市",
+		texts.any(func(x: String) -> bool: return x.contains("第 8 站") and x.contains("桃園") and x.contains("難度 ★★")) and texts.has("中壢夜市") and texts.has("桃園夜市"))
 	await shot(dir + "/uitest_war8.png")
-	await dev_click(o + Vector2(314, 465))
-	await frames(2)
-	dev_check("按「前面的站」：換看前一格的南機場夜市，路線回到從寧夏夜市排起", war_view == "airfield" and war_route_from() == 0)
-	await dev_click(o + Vector2(426, 465))
-	await frames(2)
-	dev_check("按「後面的站」：換看排不下的第一站（桃園夜市），中壢夜市也排進來了", war_view == "taoyuan" and war_route_from() == from_last)
-	await dev_click(o + war_stop_pos(wid))
-	await frames(2)
 	await dev_click(o + Vector2(600, 150))
 	dev_check("點中壢夜市、進第一關：上場的是劇情指定的豆花阿嬤", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "tofu")
 	await frames(2)
@@ -19056,6 +19069,252 @@ func dev_uitest_war8() -> void:
 	prof = keep
 	meta_on = keep_meta
 	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第九章（新竹城隍廟篇）：資料、開放順序、九站的巡迴路線、「九降風」和「風乾」兩條新規則、限定獎勵。
+func dev_uitest_war9() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "hsinchu"
+	var wars: Array = STORY.WARS.keys().map(func(k) -> String: return str(k))
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("新竹城隍廟篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("新竹篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["hc_gongwan", "hc_persimmon", "hc_mifen"]
+	dev_check("新竹篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("新竹篇造型、卡背、領域和七位角色的圖都在", art_tex(str(META.SKINS.hc_marble.img)) != null and art_tex(str(META.WAR_BACKS[8].img)) != null and art_tex("fd_glass") != null
+		and ["hc_vendor", "hc_meatball", "hc_runbing", "hc_dryer", "hc_engineer", "hc_glass", "hc_mifen"].all(func(id: String) -> bool:
+			return STORY.CAST.has(id) and art_tex(str(STORY.CAST[id].img)) != null))
+	dev_check("米粉當家有自己的登場動畫，難度是兩顆星", ACTS.key_of("hc_mifen") == "gale" and int(STORY.WARS[wid].get("stars", 1)) == 2)
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8, bangka = 8, airfield = 8, gongguan = 8, jingmei = 8, bitan = 8, taoyuan = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第九章要第八章全破才開放", not war_open(wid) and war_now() == "zhongli")
+	prof.story.done["zhongli"] = 8
+	dev_check("第八章全破：第九章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第九章", screen == "story" and war_view == wid)
+
+	# ---- 巡迴路線：九站加「準備中」一共十格，一次排六格
+	var texts: Array = []
+	for nd in start_layer.find_children("*", "Label", true, false):
+		texts.append(str(nd.text))
+	dev_check("首頁寫著「第 9 站」「新竹」「難度 ★★」，路線上看得到新竹城隍廟和中壢夜市",
+		texts.any(func(x: String) -> bool: return x.contains("第 9 站") and x.contains("新竹") and x.contains("難度 ★★")) and texts.has("新竹城隍廟") and texts.has("中壢夜市"))
+	await shot(dir + "/uitest_war9.png")
+	await dev_click(o + Vector2(600, 150))
+	dev_check("進第一關：上場的是劇情指定的剉冰小妹", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "ice")
+	await frames(2)
+	await shot(dir + "/uitest_war9_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	var a1: Dictionary = mk_minion("egg", 0)
+	var a2: Dictionary = mk_minion("mochi", 0)
+	var b1: Dictionary = mk_minion("mochi", 1)
+	var b2: Dictionary = mk_minion("egg", 1)
+	P(0).board = [a1, a2]
+	P(1).board = [b1, b2]
+	P(0).hand = []
+	P(1).hand = []
+	await story_wind()
+	var wind_ok: bool = P(0).board.size() == 1 and str(P(0).board[0].id) == "egg" and P(0).hand.size() == 1 and str(P(0).hand[0].id) == "mochi" \
+		and P(1).board.size() == 1 and str(P(1).board[0].id) == "mochi" and P(1).hand.size() == 1 and str(P(1).hand[0].id) == "egg"
+	P(0).board = []
+	P(1).board = []
+	await story_wind()
+	dev_check("第一關：對手是風車小販；九降風每 %d 個回合一次，雙方最右邊的手下被吹回手牌（場上沒人就沒事）；開場 3 枚銅板" % srule("wind"), hero_name(1) == "風車小販"
+		and srule("wind") == int(stages[0].sr.wind) and wind_ok and rule("rich") and str(stages[0].rule[1]).contains("每%s個回合" % ["零", "一", "兩", "三", "四", "五"][srule("wind")]))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	var ball: Dictionary = mk_minion("hc_gongwan", 0)
+	var dummy: Dictionary = mk_minion("mochi", 1)
+	P(0).board = [ball]
+	P(1).board = [dummy]
+	var dummy_hp := int(dummy.hp)
+	await run_effect(DB.CARDS.hc_gongwan.battlecry, 0, ball, dummy)
+	dev_check("第二關：手下上場生命 +2，回合開始多 1 枚銅板，對手不會白拿手下；摔貢丸登場造成 1 點傷害", rule("sturdy") and srule("bargain") == 1
+		and not G.sr.has("wave") and not stages[1].has("foe_board") and int(ball.hp) == int(DB.CARDS.hc_gongwan.hp) + 2 and int(dummy.hp) == dummy_hp - 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張摔貢丸", owned("hc_gongwan") == 2)
+	await dev_story_at(wid, 2)
+	dev_check("第三關：每回合從別家攤販的牌裡多拿 %d 張，回合結束攤販回復 %d 點生命" % [srule("guest"), srule("tea")], srule("guest") == 1 and srule("tea") == 2
+		and str(stages[2].rule[1]).contains("回復 %d 點生命" % srule("tea")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到造型，直接換上：彈珠汽水槍手換成玻璃彈珠", prof.extras.has("skin:hc_marble") and my_skins() == {ramune = "hc_marble"} and card_img("ramune") == "hc_marble")
+	await dev_story_at(wid, 3)
+	var d1: Dictionary = mk_minion("egg", 0)
+	var d2: Dictionary = mk_minion("mochi", 1)
+	P(0).board = [d1]
+	P(1).board = [d2]
+	var d1_atk := int(d1.atk)
+	var d1_hp := int(d1.hp)
+	var d2_atk := int(d2.atk)
+	var dried: bool = story_dry(0)
+	P(0).board = []
+	dev_check("第四關：回合開始時自己的手下攻擊力各 +1（生命不變、對手的不加，沒手下就沒事）；手下上場生命 +2", srule("dry") == 1 and rule("sturdy") and dried
+		and int(d1.atk) == d1_atk + 1 and int(d1.hp) == d1_hp and int(d2.atk) == d2_atk and not story_dry(0) and d1_hp == int(DB.CARDS.egg.hp) + 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到兩張風乾柿餅", owned("hc_persimmon") == 2)
+	await dev_story_at(wid, 4)
+	var cake: Dictionary = mk_minion("hc_persimmon", 0)
+	P(0).board = [cake]
+	var cake_atk := int(cake.atk)
+	await run_effect(DB.CARDS.hc_persimmon.end_turn, 0, cake, null)
+	dev_check("第五關：每回合多抽一張牌，攤販能力不用銅板；風乾柿餅打烊時自己攻擊力 +1", rule("crowd") and srule("free_power") > 0 and int(cake.atk) == cake_atk + 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 5)
+	var lidded: Dictionary = mk_minion("cat", 0)
+	dev_check("第六關：開場就有領域「玻璃工坊」（手下上場有鍋蓋），雙方生命 40", str(G.field.id) == "fd_glass" and fld("lid") > 0 and rule("feast")
+		and int(P(0).hero.max_hp) == 40 and bool(lidded.shield))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第六關過關拿到卡背「新竹風車」", prof.extras.has("back:%d" % (META.WAR_N + 8)) and str(META.look_extra("back", META.WAR_N + 8).name) == "新竹風車")
+	war_hero = "chicken"
+	await dev_story_at(wid, 6)
+	dev_check("第七關：挑的攤販跟對手一樣就換人；九降風每 %d 個回合一次，每回合多一個紅包" % srule("wind"), P(0).hero_id == "chicken" and P(1).hero_id == "boba"
+		and srule("wind") == int(stages[6].sr.wind) and rule("redpack") and str(stages[6].rule[1]).contains("每%s個回合" % ["零", "一", "兩", "三", "四", "五"][srule("wind")]))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var boss_card: Dictionary = mk_minion("hc_mifen", 0)
+	var foe_a: Dictionary = mk_minion("mochi", 1)
+	P(0).board = [boss_card]
+	P(1).board = [foe_a]
+	P(0).hand = []
+	P(1).hand = []
+	var deck_n: int = P(0).deck.size()
+	await run_effect(DB.CARDS.hc_mifen.battlecry, 0, boss_card, null)
+	dev_check("頭目是米粉當家：九降風每 %d 個回合一次，加上風乾" % srule("wind"), hero_name(1) == "米粉當家" and srule("wind") == int(stages[7].sr.wind) and srule("dry") == int(stages[7].sr.dry))
+	dev_check("米粉當家登場：把一個敵方手下吹回對手的手牌，自己抽一張牌", P(1).board.is_empty() and P(1).hand.size() == 1 and str(P(1).hand[0].id) == "mochi"
+		and P(0).hand.size() == mini(1, deck_n) and P(0).board.size() == 1)
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war9_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到米粉當家和稱號「新竹明星攤」", tale_done(wid) == 8 and owned("hc_mifen") == 1 and title_have(META.title("war_hsinchu")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war9_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第九章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {ramune = "hc_marble"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 巡迴路線：站比六格多的時候，路線跟著正在看的章節移動，可以按「前面的站／後面的站」換看排不下的章節。
+## 用最後一章來量，數字都從章節數算出來，之後加章節不用改這裡。
+func dev_uitest_war_route() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for nd in fx.get_children():
+		nd.queue_free()
+	show_start()
+	var wars: Array = STORY.WARS.keys().map(func(k) -> String: return str(k))
+	var n := wars.size()
+	var last: String = wars[n - 1]
+	var done := {}
+	for k in n - 1:
+		done[wars[k]] = 8
+	prof.story = {done = done, fails = {}}
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	var from_last := war_route_from()
+	var texts: Array = []
+	for nd in start_layer.find_children("*", "Label", true, false):
+		texts.append(str(nd.text))
+	var btns: Array = []
+	for nd in start_layer.find_children("*", "Button", true, false):
+		btns.append(str(nd.text))
+	dev_check("巡迴路線：看最後一站（%s）時從第 %d 站排起，看得到它和「下一站準備中」，看不到第一站" % [str(STORY.WARS[last].place), from_last + 1],
+		screen == "story" and war_view == last and n + 1 > WAR_SLOTS and from_last == n + 1 - WAR_SLOTS
+		and texts.has(str(STORY.WARS[last].place)) and texts.has("下一站準備中") and not texts.has(str(STORY.WARS[wars[0]].place)))
+	dev_check("前面有排不下的站：有「前面的站」按鈕，沒有「後面的站」按鈕", btns.has("‹ 前面的站") and not btns.has("後面的站 ›"))
+	await shot(dir + "/uitest_war_route.png")
+	await dev_click(o + Vector2(314, 465))
+	await frames(2)
+	var from_prev := war_route_from()
+	btns = []
+	for nd in start_layer.find_children("*", "Button", true, false):
+		btns.append(str(nd.text))
+	dev_check("按「前面的站」：換看前一格的那一站，路線往前移，出現「後面的站」按鈕", war_view == wars[from_last - 1] and from_prev < from_last and btns.has("後面的站 ›")
+		and btns.has("‹ 前面的站") == (from_prev > 0))
+	await shot(dir + "/uitest_war_route2.png")
+	var want: String = wars[mini(n - 1, from_prev + WAR_SLOTS)]
+	await dev_click(o + Vector2(426, 465))
+	await frames(2)
+	dev_check("按「後面的站」：換看排不下的第一站（%s）" % str(STORY.WARS[want].place), war_view == want and war_route_from() > from_prev)
+	_war_view(last)
+	await frames(2)
+	dev_check("點回最後一站，路線回到原來的位置", war_view == last and war_route_from() == from_last)
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
 	save_profile()
 	show_start()
 

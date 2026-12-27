@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade", zl_sergeant = "mess",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade", zl_sergeant = "mess", hc_mifen = "gale",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -70,6 +70,8 @@ const CUES := {
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
 		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
+	gale = [[0.1, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 0.9], [1.1, "snd", "attack_swing", 0.5], [1.1, "flash", "e8f6ff", 0.1],
+		[1.5, "snd", "attack_swing", 0.7], [1.9, "snd", "summon", 1.2], [2.3, "snd", "buff", 1.0]],
 	mess = [[0.3, "snd", "minion_land", 0.8], [0.9, "snd", "minion_land_big", 0.9], [1.1, "snd", "attack_swing", 1.6], [1.1, "flash", "ffe9a8", 0.1],
 		[1.5, "snd", "summon", 1.0], [1.7, "snd", "summon", 1.1], [1.9, "snd", "summon", 1.2], [2.3, "snd", "buff", 1.0]],
 	parade = [[0.1, "snd", "coin_gain", 0.8], [0.5, "snd", "minion_land", 0.8], [1.1, "snd", "minion_land_big", 0.9], [1.3, "snd", "attack_swing", 1.0], [1.48, "snd", "attack_swing", 1.1],
@@ -1890,4 +1892,48 @@ func _a_mess() -> void:
 				var ca := (1.0 - up) * ba
 				box(cp, 44.0, 7.0, Color(0.49, 1.0, 0.56, ca))
 				box(cp, 14.0, 22.0, Color(0.49, 1.0, 0.56, ca))
+
+
+## 米粉當家：桌面暗成傍晚的灰藍，上面三排掛著的米粉被風吹得斜斜的；當家從左邊走進來站定，手一舉，
+## 一陣大風橫掃過去（白色的風線變密、風車轉得飛快），幾片竹葉跟著飛。
+func _a_gale() -> void:
+	var g := Vector2(mid.x, mid.y + 40.0)
+	var a := fade(0.0, 0.4, 2.9, 3.3)
+	dim(0.44 * a, Color(0.04, 0.09, 0.13))
+	var gust := u(1.0, 1.4) * (1.0 - u(2.5, 3.0))
+	# 掛著曬的米粉
+	var lean := 0.12 + sin(t * 3.0) * 0.06 + gust * 0.5
+	for r in 3:
+		box(Vector2(mid.x, mid.y - 262.0 + r * 46.0), 1120.0, 2.5, Color(0.62, 0.45, 0.25, 0.7 * a))
+		for i in 40:
+			var x := mid.x - 546.0 + 28.0 * i
+			var rot := lean + sin(t * 4.0 + i * 0.7 + r) * 0.07
+			box(Vector2(x + sin(rot) * 17.0, mid.y - 262.0 + r * 46.0 + 17.0), 2.5, 17.0, Color(0.97, 0.95, 0.86, 0.6 * a), -rot)
+	# 風
+	for i in 18:
+		var q := fposmod(t * (0.6 + 0.6 * h(i, 5.0)) * (1.0 + gust) + h(i, 6.0), 1.0)
+		box(Vector2(mid.x - 760.0 + 1520.0 * q, mid.y - 300.0 + 600.0 * h(i, 7.0)), 80.0 + 160.0 * h(i, 8.0), 1.5, Color(1, 1, 1, a * (0.12 + 0.4 * gust)))
+	# 當家從左邊走進來
+	var walk := u(0.4, 1.0)
+	if walk > 0.0:
+		var still := u(1.0, 1.3)
+		var px := lerpf(-420.0, 0.0, eo(walk))
+		ell(g + Vector2(px, 118.0), 110.0, 14.0, Color(0, 0, 0, 0.35 * a * walk))
+		star(g + Vector2(px + gust * sin(t * 20.0) * 3.0, -20.0 + sin(t * 7.0) * 5.0 * (1.0 - still)), Z, sin(t * 7.0) * 0.03 * (1.0 - still) + gust * 0.04)
+	# 風車
+	var wp := g + Vector2(210.0, -120.0)
+	var spin := t * 2.0 + u(1.0, 3.0) * 22.0 * gust + u(1.0, 3.3) * 9.0
+	var blades: Array[Color] = [Color("ff5c5c"), Color("ffd23f"), Color("6fe08a"), Color("6fc3ff")]
+	box(wp + Vector2(0, 60.0), 5.0, 60.0, Color(0.62, 0.45, 0.25, a))
+	for i in 4:
+		var ang := spin + i * PI * 0.5
+		var c: Color = blades[i]
+		box(wp + Vector2(cos(ang), sin(ang)) * 26.0, 52.0, 9.0, Color(c.r, c.g, c.b, a), ang)
+	ell(wp, 8.0, 8.0, Color(1, 1, 1, a))
+	# 竹葉
+	for i in 12:
+		var q := u(1.1 + h(i, 11.0) * 0.6, 2.3 + h(i, 11.0) * 0.6)
+		if q > 0.0 and q < 1.0:
+			var lp := Vector2(mid.x - 700.0 + 1400.0 * q, mid.y - 200.0 + 420.0 * h(i, 12.0) + sin(q * 9.0 + i) * 40.0)
+			ell(lp, 14.0, 5.0, Color(0.55, 0.82, 0.45, a * (1.0 - q * 0.5)), q * 9.0 + i)
 
