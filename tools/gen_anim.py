@@ -1800,6 +1800,74 @@ def build():
       fx("glint", rect=(9, 7, 22, 12), at=4, span=5), fx("glint", rect=(0, 12, 31, 18), at=22, span=8),
       fx("sparkle", pts=[(20, 23, 6), (6, 25, 28)], small=True, c="W"))
 
+    # ---- 明星夜市戰役：中壢夜市篇 ----
+    DOWN8 = rep((0, 0), 4) + rep((0, 1), 4)                                           # 每 8 格：停 4 格、沉 4 格
+    a("zl_qq", breathe(21, ops=[0, 12, 13, 14, 15]), blink(hide=[21]),  # 地瓜球小哥：把撈網往上顛兩下瀝油、最上面那顆地瓜球跟著彈起來、油鍋裡的地瓜球浮浮沉沉、油泡往上冒、鍋子冒熱氣、紙袋裡的地瓜球跳一下
+      move([1, 2, 4, 5, 6, 7, 26], rep((0, 0), 12) + TWICE + rep((0, 0), 12)),
+      move([4], rep((0, 0), 12) + rep((0, -1), 6) + rep((0, 0), 14)),
+      move([31], UP8), move([34], UP8, phase=4), move([37], DOWN8, phase=2),
+      fx("bubble", rect=(1, 28, 14, 30), n=3, period=8, life=5, c="W"),
+      fx("steam", x=8, y=25, n=2, gap=8, rise=4),
+      move([41], rep((0, 0), 24) + [(0, -1), (0, -1), (0, -2), (0, -2), (0, -1), (0, -1)] + rep((0, 0), 2)),
+      fx("sparkle", pts=[(5, 3, 22), (29, 17, 2)], small=True, c="W"))
+    a("zl_leicha", breathe(21, ops=[5, 6, 7, 8, 9], period=32), blink([13], hide=[12], at=(20, 21)),  # 擂茶阿伯：慢慢地點頭、兩隻手握著擂棍一圈一圈地擂、茶面的紋路跟著轉、花生和芝麻浮浮沉沉、慢慢眨一下眼
+      wag([25, 26, 28, 29], (26, 5), deg=3, period=16),
+      move([22], RIPPLE), move([23], UP16), move([24], UP16, phase=8),
+      fx("sparkle", pts=[(16, 26, 6), (27, 27, 22)], small=True, c="W"))
+    a("zl_film", breathe(21, ops=[5, 6, 7, 8, 9]), blink([16, 20], at=(18, 19)),  # 放映師阿伯：兩個片盤一直轉、那道光一閃一閃、光裡飄著灰塵、八字鬍抖兩下、放映機的小紅燈一明一暗、眼鏡反光
+      show([31, 32], ev(lambda f: f % 4 < 2)), show([37, 38], ev(lambda f: (f + 1) % 4 < 2)),
+      pulse([47], 17, 26, rep((1, 1), 5) + rep((1, 0.8), 2) + rep((1, 1), 1)),
+      move([22], rep((0, 0), 24) + DIP),
+      show([43], ev(lambda f: f % 16 < 10)),
+      fx("sparkle", pts=[(4, 26, 2), (12, 27, 12), (8, 25, 22), (2, 29, 28)], small=True, c="W"),
+      fx("glint", rect=(6, 13, 16, 17), at=10, span=5))
+    a("zl_beef", breathe(21, ops=[12, 13, 14, 15], period=8),  # 牛肉麵老闆：笑得頭一點一點、嘴巴一開一合、把大湯杓往上舉兩下、杓邊滴下一滴紅燒湯、碗裡的牛肉晃、碗上那縷熱氣一直往上飄、湯杓反光
+      pulse([20], 15, 16, rep((1, 1), 5) + rep((1, 0.67), 3)),
+      move([0, 1, 2, 3, 25], rep((0, 0), 16) + TWICE + rep((0, 0), 8)),
+      move([35], UP16), move([36], UP16, phase=8),
+      fx("drop", x=1, y=11, c="sausage1", period=32, life=6, rise=-5, t0=26),
+      move([41], RISE), show([41], ev(lambda f: f % 8 < 6)),
+      fx("steam", x=23, y=17, n=1, rise=4, phase=4), fx("glint", rect=(0, 5, 7, 10), at=4, span=5),
+      fx("sparkle", pts=[(24, 22, 12)], small=True, c="W"))
+    a("zl_mama", breathe(21, ops=[0, 15, 22], period=8),  # 眷村媽媽：笑得頭一點一點、嘴巴一開一合、把大餅往上舉兩下給你看、餅上的芝麻閃、耳環閃一下、碎花圍裙掃過一道光
+      pulse([25], 9, 15, rep((1, 1), 5) + rep((1, 0.75), 3)),
+      move([28, 36], rep((0, 0), 10) + TWICE + rep((0, 0), 14)),
+      fx("sparkle", pts=[(19, 8, 4), (27, 15, 14), (23, 16, 24)], small=True, c="W"),
+      fx("sparkle", pts=[(1, 18, 20)], small=True), fx("glint", rect=(2, 24, 16, 31), at=26, span=6))
+    a("zl_sunday", breathe(21, ops=[32, 33, 34, 35, 38]), blink(),  # 雜貨店老闆娘：馬尾輕輕擺、把綁好的包裹往前遞兩下、蝴蝶結閃一下、貨架上的罐子和小包輪流反光、耳環閃一下
+      sway([29, 30], 17, k=0.15, period=16, down=True),
+      move([44, 46, 47], rep((0, 0), 18) + TWICE + rep((0, 0), 6)),
+      fx("glint", rect=(23, 3, 31, 9), at=4, span=5), fx("glint", rect=(24, 13, 31, 18), at=10, span=5),
+      fx("glint", rect=(0, 4, 5, 9), at=28, span=4),
+      fx("sparkle", pts=[(6, 17, 14), (22, 17, 30)], small=True),
+      fx("sparkle", pts=[(25, 22, 24)], small=True, c="W"))
+    a("zl_sergeant", breathe(19, ops=[11, 12, 13, 14]), blink(at=(22, 23)),  # 米干老班長：慢慢把大湯杓舉起來、眼睛跟著瞄過去、再放下來，白眉毛挑一下，鍋裡的米干慢慢漂、蔥花和肉末浮浮沉沉、整鍋冒著熱氣，鍋邊那縷熱氣一直往上飄，湯杓反光、哨子閃一下
+      move([0, 1, 2, 3, 31, 32], rep((0, 0), 6) + rep((0, -1), 2) + rep((0, -2), 6) + rep((0, -1), 2) + rep((0, 0), 16)),
+      move([21], rep((0, 0), 8) + rep((1, 0), 5) + rep((0, 0), 19)),
+      move([19, 20], rep((0, 0), 27) + rep((0, -1), 3) + rep((0, 0), 2)),
+      move([38], RIPPLE), move([40], UP16), move([41], UP16, phase=8),
+      move([42], RISE), show([42], ev(lambda f: f % 8 < 6)),
+      fx("steam", x=15, y=25, n=2, gap=10, rise=5),
+      fx("glint", rect=(23, 3, 31, 10), at=18, span=5),
+      fx("sparkle", pts=[(14, 23, 28)], small=True))
+    a("zl_caibao", breathe(24, ops=[4, 5, 6, 7, 8, 9, 10, 11], wide=True), blink(hide=[14]),  # 客家菜包：軟軟地呼吸、眨眼、頂上那縷熱氣一直往上飄、另外再冒一縷、白白的皮閃一下
+      move([0], RISE), show([0], ev(lambda f: f % 8 < 6)),
+      fx("steam", x=9, y=7, n=1, rise=5, phase=6),
+      fx("sparkle", pts=[(8, 14, 10), (24, 17, 26)], small=True, c="W"))
+    a("zl_beefnoodle", breathe(27, still=[3]), blink(hide=[21]),  # 加湯牛肉麵：整碗一起呼吸、眨眼，兩縷熱氣輪流往上飄、兩塊牛肉浮浮沉沉、麵條晃、筷子敲兩下、碗邊那滴湯滴下去、湯面的油花閃
+      move([0], RISE), show([0], ev(lambda f: f % 8 < 6)), move([1], RISE, phase=4), show([1], ev(lambda f: (f + 4) % 8 < 6)),
+      move([11], UP16), move([12], UP16, phase=8), move([10], RIPPLE),
+      move([17, 18, 19], rep((0, 0), 20) + TWICE + rep((0, 0), 4)),
+      fx("drop", x=4, y=22, c="sausage1", period=32, life=6, rise=-6, t0=12),
+      fx("sparkle", pts=[(8, 14, 6), (23, 13, 22)], small=True, c="W"))
+    a("zl_wallcat", breathe(22, ops=[7, 8, 9, 10, 11]), blink(), wag([7], (22, 25), deg=14, period=16),  # 眷村牆頭的貓：跟夜市野貓一樣呼吸、眨眼、搖尾巴、抖一下耳朵，旁邊的月亮一閃一閃
+      wag([10], (21, 8), poses=rep(0, 26) + [-14, -14, 0, 0, 0, 0]),
+      fx("sparkle", pts=[(2, 5, 6), (4, 2, 20)], small=True), fx("glint", rect=(0, 2, 4, 6), at=13, span=4))
+    a("zl_gate", show([13], ev(lambda f: f not in (9, 10, 25))),  # 眷村的紅門：門楣上的小燈一明一暗、亮起來的時候閃一下，一對門環晃兩下，灰瓦和紅門各掃過一道光
+      fx("sparkle", pts=[(15, 14, 2), (16, 14, 18)]),
+      move([9, 11], rep((0, 0), 20) + DIP + rep((0, 0), 4)),
+      fx("glint", rect=(3, 6, 28, 12), at=10, span=8), fx("glint", rect=(9, 16, 22, 27), at=26, span=6))
+
 
 if __name__ == "__main__":
     main()

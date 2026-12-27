@@ -6350,6 +6350,8 @@ func card_cost(pi: int, id: String) -> int:
 		cost = maxi(0, cost - fld("cheap"))
 	if srule("toll") > 0 and id != "coin" and int(P(pi).get("cplay", 0)) == 0:   # 戰役的「過橋費」：每回合的第一張牌多花幾枚
 		cost += srule("toll")
+	if srule("discount") > 0 and id != "coin" and int(P(pi).get("cplay", 0)) == 0:   # 戰役的「銅板價」：每回合的第一張牌少花幾枚
+		cost = maxi(0, cost - srule("discount"))
 	if d.type == "secret":   # 場上有【暗招便宜】的手下、招牌加持「熟門熟路」
 		cost -= boon(pi, "sec_cheap")
 		for m in P(pi).board:
@@ -7709,6 +7711,11 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"guest":
 				for i in n:
 					guest_card(pi)
+			"feed":   # 米干老班長：其他手下生命 +n，英雄回復 n 的兩倍
+				for m in my.board:
+					if me == null or m.uid != me.uid:
+						buff(m, 0, n)
+				heal(my.hero, n * 2)
 			"damage_target":
 				damage(target, n, me)
 			"damage_enemy_minions":
@@ -8018,6 +8025,17 @@ func story_heir() -> bool:
 	snd("summon", 0.9, 1.0, 0.08)
 	render()
 	return true
+
+
+## 戰役的「加湯不加價」：輪到的人，他受傷的手下各回復幾點生命。有人回復就回傳 true。
+func story_refill(pi: int) -> bool:
+	var fed := false
+	for m in P(pi).board:
+		if m.hp > 0 and m.hp < m.max_hp and heal(m, srule("refill")) > 0:
+			fed = true
+	if fed:
+		log_msg("加湯不加價：%s的手下回復了生命" % who(pi))
+	return fed
 
 
 ## 戰役的「機車穿梭」：一台機車騎過去，雙方各有一個隨機的手下受到 2 點傷害。
@@ -8366,6 +8384,9 @@ func start_turn(pi: int) -> void:
 		await story_ferry()
 	if srule("scooter") > 0 and pi == G.first and round_no() % srule("scooter") == 0:   # 戰役的「機車穿梭」
 		await story_scooter()
+	if srule("refill") > 0 and story_refill(pi):   # 戰役的「加湯不加價」
+		render()
+		await wait(0.2)
 	if pi == 1:
 		await story_foe_turn()
 	render()
@@ -13803,6 +13824,7 @@ func dev_mode() -> void:
 				await dev_uitest_war5()
 				await dev_uitest_war6()
 				await dev_uitest_war7()
+				await dev_uitest_war8()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16225,6 +16247,7 @@ func dev_uitest() -> void:
 	await dev_uitest_war5()
 	await dev_uitest_war6()
 	await dev_uitest_war7()
+	await dev_uitest_war8()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
 	await dev_uitest_field()
@@ -17813,7 +17836,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 7)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 8)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -18231,7 +18254,7 @@ func dev_uitest_war4() -> void:
 	await dev_story_at(wid, 7)
 	var every := int(stages[7].sr.every)
 	var boss_ok: bool = hero_name(1) == "萬年社長" and int(P(1).hero.max_hp) == 30 + int(stages[7].hp) and str(stages[7].rule[1]).contains("多 %d 點生命" % int(stages[7].hp))
-	var seat_ok: bool = P(1).board.size() == 2 and P(1).board.all(func(m) -> bool: return str(m.id) == "gg_member")
+	var seat_ok: bool = P(1).board.filter(func(m) -> bool: return str(m.id) == "gg_member").size() == 2   # 對手先手時可能已經多放了手下
 	P(1).board = []
 	G.turn = every * 2
 	await story_foe_turn()
@@ -18831,6 +18854,203 @@ func dev_uitest_war7() -> void:
 	prof.skins = {}
 	load_extras(bag)
 	dev_check("讀存檔：第七章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {dumpling = "ty_lace"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第八章（中壢夜市篇）：資料、開放順序、八站的巡迴路線、「銅板價」和「加湯不加價」兩條新規則、限定獎勵。
+func dev_uitest_war8() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "zhongli"
+	var wars: Array = STORY.WARS.keys().map(func(k) -> String: return str(k))
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("中壢夜市篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("中壢篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["zl_caibao", "zl_beefnoodle", "zl_sergeant"]
+	dev_check("中壢篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("中壢篇造型、卡背和七位角色的圖都在", art_tex(str(META.SKINS.zl_wallcat.img)) != null and art_tex(str(META.WAR_BACKS[7].img)) != null
+		and ["zl_qq", "zl_leicha", "zl_film", "zl_beef", "zl_mama", "zl_sunday", "zl_sergeant"].all(func(id: String) -> bool:
+			return STORY.CAST.has(id) and art_tex(str(STORY.CAST[id].img)) != null))
+	dev_check("米干老班長有自己的登場動畫，難度是兩顆星", ACTS.key_of("zl_sergeant") == "mess" and int(STORY.WARS[wid].get("stars", 1)) == 2)
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8, bangka = 8, airfield = 8, gongguan = 8, jingmei = 8, bitan = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第八章要第七章全破才開放", not war_open(wid) and war_now() == "taoyuan")
+	prof.story.done["taoyuan"] = 8
+	dev_check("第七章全破：第八章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第八章", screen == "story" and war_view == wid)
+
+	# ---- 巡迴路線：八站加「準備中」一共九格，一次排六格
+	var texts: Array = []
+	for nd in start_layer.find_children("*", "Label", true, false):
+		texts.append(str(nd.text))
+	var btns: Array = []
+	for nd in start_layer.find_children("*", "Button", true, false):
+		btns.append(str(nd.text))
+	var from_last := war_route_from()
+	dev_check("首頁寫著「第 8 站」「桃園」「難度 ★★」；路線從第 %d 站排起，看得到中壢夜市和「下一站準備中」，看不到寧夏和南機場" % (from_last + 1),
+		texts.any(func(x: String) -> bool: return x.contains("第 8 站") and x.contains("桃園") and x.contains("難度 ★★"))
+		and from_last == wars.size() + 1 - WAR_SLOTS and texts.has("中壢夜市") and texts.has("桃園夜市") and texts.has("下一站準備中")
+		and not texts.has("寧夏夜市") and not texts.has("南機場夜市"))
+	dev_check("前面有排不下的站：有「前面的站」按鈕，沒有「後面的站」按鈕", btns.has("‹ 前面的站") and not btns.has("後面的站 ›"))
+	await shot(dir + "/uitest_war8.png")
+	await dev_click(o + Vector2(314, 465))
+	await frames(2)
+	dev_check("按「前面的站」：換看前一格的南機場夜市，路線回到從寧夏夜市排起", war_view == "airfield" and war_route_from() == 0)
+	await dev_click(o + Vector2(426, 465))
+	await frames(2)
+	dev_check("按「後面的站」：換看排不下的第一站（桃園夜市），中壢夜市也排進來了", war_view == "taoyuan" and war_route_from() == from_last)
+	await dev_click(o + war_stop_pos(wid))
+	await frames(2)
+	await dev_click(o + Vector2(600, 150))
+	dev_check("點中壢夜市、進第一關：上場的是劇情指定的豆花阿嬤", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "tofu")
+	await frames(2)
+	await shot(dir + "/uitest_war8_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	P(0)["cplay"] = 0
+	var c_first := card_cost(0, "egg")
+	var c_free := card_cost(0, "pearl")
+	P(0)["cplay"] = 1
+	var c_next := card_cost(0, "egg")
+	dev_check("第一關：對手是地瓜球小哥；每回合第一張牌少花 1 枚（不會變成負的），第二張恢復原價；每回合多抽一張牌", hero_name(1) == "地瓜球小哥" and srule("discount") == 1
+		and c_first == int(DB.CARDS.egg.cost) - 1 and c_free == 0 and c_next == int(DB.CARDS.egg.cost) and rule("crowd"))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	var bun: Dictionary = mk_minion("zl_caibao", 0)
+	P(0).board = [bun]
+	P(0).hero.hp = 10
+	await run_effect(DB.CARDS.zl_caibao.battlecry, 0, bun, null)
+	dev_check("第二關：回合結束回復 2 點生命、雙方生命只有 20；客家菜包有【擋路】，登場讓英雄回復 2 點", srule("tea") == 2 and rule("rush") and int(P(0).hero.max_hp) == 20
+		and DB.CARDS.zl_caibao.kw.has("taunt") and int(P(0).hero.hp) == 12)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張客家菜包", owned("zl_caibao") == 2)
+	await dev_story_at(wid, 2)
+	var bench: Dictionary = mk_minion("egg", 0)
+	dev_check("第三關：第 %d 回合起不能用攤販能力，手下上場生命 +2" % srule("quiet"), srule("quiet") == int(stages[2].sr.quiet) and rule("sturdy")
+		and int(bench.hp) == int(DB.CARDS.egg.hp) + 2 and str(stages[2].rule[1]).contains("第 %d 回合" % srule("quiet")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到造型，直接換上：夜市野貓變成眷村牆頭的貓", prof.extras.has("skin:zl_wallcat") and my_skins() == {cat = "zl_wallcat"} and card_img("cat") == "zl_wallcat")
+	await dev_story_at(wid, 3)
+	var hurt: Dictionary = mk_minion("mochi", 0)
+	var fine: Dictionary = mk_minion("egg", 0)
+	var other: Dictionary = mk_minion("mochi", 1)
+	hurt.hp -= 3
+	other.hp -= 3
+	P(0).board = [hurt, fine]
+	P(1).board = [other]
+	var fed: bool = story_refill(0)
+	var fed_ok: bool = fed and int(hurt.hp) == int(hurt.max_hp) - 2 and int(fine.hp) == int(fine.max_hp) and int(other.hp) == int(other.max_hp) - 3
+	var again: bool = story_refill(0) and story_refill(0)
+	var full_ok: bool = int(hurt.hp) == int(hurt.max_hp) and not story_refill(0)
+	dev_check("第四關：回合開始時自己受傷的手下各回復 1 點（對手的不會），回滿就不再加；雙方生命 40", srule("refill") == 1 and rule("feast")
+		and int(P(0).hero.max_hp) == 40 and fed_ok and again and full_ok)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到兩張加湯牛肉麵", owned("zl_beefnoodle") == 2)
+	await dev_story_at(wid, 4)
+	var bowl: Dictionary = mk_minion("zl_beefnoodle", 0)
+	P(0).board = [bowl]
+	P(0).hero.hp = 10
+	await run_effect(DB.CARDS.zl_beefnoodle.end_turn, 0, bowl, null)
+	var bowl_ok: bool = int(P(0).hero.hp) == 12
+	P(1).board = []
+	P(1).hero.hp = int(P(1).hero.max_hp) / 2
+	G["raged"] = false
+	await story_foe_turn()
+	dev_check("第五關：每回合多一個紅包；眷村媽媽生命剩一半時叫套圈圈老闆和滷蛋衛兵來幫忙（只叫一次）；加湯牛肉麵打烊時英雄回復 2 點", rule("redpack") and bowl_ok and bool(G.get("raged", false))
+		and P(1).board.filter(func(m: Dictionary) -> bool: return str(m.id) == "ring").size() == 1
+		and P(1).board.filter(func(m: Dictionary) -> bool: return str(m.id) == "egg").size() == 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 5)
+	dev_check("第六關：第 %d 回合結束前沒打贏就輸，開場 3 枚銅板" % srule("deadline"), srule("deadline") == int(stages[5].sr.deadline) and rule("rich")
+		and str(stages[5].rule[1]).contains("第 %d 回合" % srule("deadline")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第六關過關拿到卡背「眷村紅門」", prof.extras.has("back:%d" % (META.WAR_N + 7)) and str(META.look_extra("back", META.WAR_N + 7).name) == "眷村紅門")
+	war_hero = "ice"
+	await dev_story_at(wid, 6)
+	P(0)["cplay"] = 0
+	dev_check("第七關：挑的攤販跟對手一樣就換人；回合結束攤販受到 1 點傷害，每回合第一張牌少花 1 枚", P(0).hero_id == "ice" and P(1).hero_id == "tofu"
+		and srule("heat") == 1 and srule("discount") == 1 and card_cost(0, "egg") == int(DB.CARDS.egg.cost) - 1)
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var pal: Dictionary = mk_minion("egg", 0)
+	var boss_card: Dictionary = mk_minion("zl_sergeant", 0)
+	P(1).board = []
+	P(0).board = [pal, boss_card]
+	P(0).hero.hp = 10
+	var pal_hp := int(pal.hp)
+	var boss_hp := int(boss_card.hp)
+	await run_effect(DB.CARDS.zl_sergeant.battlecry, 0, boss_card, null)
+	dev_check("頭目是米干老班長：手下每回合回復 %d 點，生命剩一半會叫麻糬力士和滷蛋衛兵" % srule("refill"), hero_name(1) == "米干老班長" and srule("refill") == int(stages[7].sr.refill)
+		and G.sr.rage == ["mochi", "egg"])
+	dev_check("米干老班長登場：其他手下生命 +2（自己不加），英雄回復 4 點", int(pal.hp) == pal_hp + 2 and int(pal.max_hp) == pal_hp + 2 and int(boss_card.hp) == boss_hp and int(P(0).hero.hp) == 14)
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war8_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到米干老班長和稱號「中壢明星攤」", tale_done(wid) == 8 and owned("zl_sergeant") == 1 and title_have(META.title("war_zhongli")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war8_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第八章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {cat = "zl_wallcat"})
 	war_pick = {}
 	war_view = ""
 	prof = keep

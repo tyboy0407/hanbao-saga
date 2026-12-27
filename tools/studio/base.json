@@ -692,6 +692,44 @@
 			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
 		},
 		{
+			"id": "zl_caibao",
+			"name": "客家菜包",
+			"type": "minion",
+			"cost": 2,
+			"atk": 2,
+			"hp": 3,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [
+				"taunt"
+			],
+			"text": "【登場】包得飽飽的：你的英雄回復 2 點生命。"
+		},
+		{
+			"id": "zl_beefnoodle",
+			"name": "加湯牛肉麵",
+			"type": "minion",
+			"cost": 3,
+			"atk": 3,
+			"hp": 4,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [],
+			"text": "【打烊】加湯不加價：你的英雄回復 2 點生命。"
+		},
+		{
+			"id": "zl_sergeant",
+			"name": "米干老班長",
+			"type": "minion",
+			"cost": 5,
+			"atk": 4,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】吃飽了沒：你的其他手下生命 +2，你的英雄回復 4 點生命。"
+		},
+		{
 			"id": "ty_shrimpcake",
 			"name": "煎蝦餅",
 			"type": "minion",

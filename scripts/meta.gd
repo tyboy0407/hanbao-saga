@@ -351,6 +351,7 @@ const WAR_BACKS := [
 	{name = "景美老水梘", a = "4a2f1a", b = "9fe0ff", img = "jm_flume"},
 	{name = "碧潭吊橋", a = "0e3f4f", b = "ffe9a8", img = "bt_bridge"},
 	{name = "桃園大廟", a = "7a1a14", b = "ffd23f", img = "ty_roof"},
+	{name = "眷村紅門", a = "2f4a3a", b = "ffe9a8", img = "zl_gate"},
 ]
 ## 卡片造型：把一張卡的圖換成另一張（名字和效果不變）。card 是哪張卡、img 換成哪張圖；拿到之後記在 prof.extras 的「skin:代號」，
 ## 正在用的記在 prof.skins（卡片代號 → 造型代號）。對戰時跟著外觀一起帶進去，對手也看得到。
@@ -362,6 +363,7 @@ const SKINS := {
 	jm_hiker = {card = "corn", name = "景美登山玉米", img = "jm_hiker"},
 	bt_rower = {card = "squid", name = "碧潭划船魷魚", img = "bt_rower"},
 	ty_lace = {card = "dumpling", name = "桃園冰花鍋貼", img = "ty_lace"},
+	zl_wallcat = {card = "cat", name = "中壢眷村貓", img = "zl_wallcat"},
 }
 const MASTER_FRAME := {name = "圖鑑大師框", a = "e0335e", b = "ffe9a8", gem = "5ae0ff"}
 
@@ -452,6 +454,8 @@ const TITLES := [
 		show = {move = "rise", img = "bt_ferryman", cols = ["9fe0ff", "ffffff", "ffe14d"]}},
 	{id = "war_taoyuan", name = "桃園明星攤", how = "打完明星夜市戰役「桃園夜市篇」", extra = true, say = "外地來的，這裡也算你的夜市。",
 		show = {move = "rise", img = "ty_chief", cols = ["ffd23f", "ffffff", "ff8a5c"]}},
+	{id = "war_zhongli", name = "中壢明星攤", how = "打完明星夜市戰役「中壢夜市篇」", extra = true, say = "吃飽了沒？吃飽了，就不是外人。",
+		show = {move = "rise", img = "zl_sergeant", cols = ["ffe9a8", "ffffff", "8fd18a"]}},
 	{id = "master", name = "行走的圖鑑", how = "把每一個系列都收集齊全", extra = true, say = "你的每一張牌，我都有兩張。",
 		show = {move = "swirl", img = "c_al_menu", cols = ["ff7ab8", "5ae0ff", "ffe14d"]}},
 ]

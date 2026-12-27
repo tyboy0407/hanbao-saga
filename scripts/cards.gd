@@ -155,6 +155,13 @@ static var CARDS: Dictionary = {
 		text = "【登場】翻別人的書：複製對手牌庫裡的一張牌。", battlecry = {op = "copy_deck", n = 1}},
 	gg_prez = {name = "萬年社長", art = "🎓", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "gongguan",
 		text = "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。", battlecry = [{op = "summon", id = "gg_member", count = 2}, {op = "draw", n = 2}]},
+	# 中壢夜市篇
+	zl_caibao = {name = "客家菜包", art = "🥟", rar = 1, cost = 2, type = "minion", atk = 2, hp = 3, kw = ["taunt"], series = "war", only = "zhongli",
+		text = "【登場】包得飽飽的：你的英雄回復 2 點生命。", battlecry = {op = "heal_hero", n = 2}},
+	zl_beefnoodle = {name = "加湯牛肉麵", art = "🍜", rar = 2, cost = 3, type = "minion", atk = 3, hp = 4, series = "war", only = "zhongli",
+		text = "【打烊】加湯不加價：你的英雄回復 2 點生命。", end_turn = {op = "heal_hero", n = 2}},
+	zl_sergeant = {name = "米干老班長", art = "🍲", rar = 4, cost = 5, type = "minion", atk = 4, hp = 5, series = "war", only = "zhongli",
+		text = "【登場】吃飽了沒：你的其他手下生命 +2，你的英雄回復 4 點生命。", battlecry = {op = "feed", n = 2}},
 	# 桃園夜市篇
 	ty_shrimpcake = {name = "煎蝦餅", art = "🍤", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "taoyuan",
 		text = "【登場】又酸又辣：讓一個友方手下攻擊力 +2。", target = "friendly_minion", ai = {kind = "buff"},

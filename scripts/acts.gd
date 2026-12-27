@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade", zl_sergeant = "mess",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -70,6 +70,8 @@ const CUES := {
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
 		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
+	mess = [[0.3, "snd", "minion_land", 0.8], [0.9, "snd", "minion_land_big", 0.9], [1.1, "snd", "attack_swing", 1.6], [1.1, "flash", "ffe9a8", 0.1],
+		[1.5, "snd", "summon", 1.0], [1.7, "snd", "summon", 1.1], [1.9, "snd", "summon", 1.2], [2.3, "snd", "buff", 1.0]],
 	parade = [[0.1, "snd", "coin_gain", 0.8], [0.5, "snd", "minion_land", 0.8], [1.1, "snd", "minion_land_big", 0.9], [1.3, "snd", "attack_swing", 1.0], [1.48, "snd", "attack_swing", 1.1],
 		[1.66, "snd", "attack_swing", 1.2], [1.84, "snd", "attack_swing", 1.3], [2.1, "snd", "buff", 1.0], [2.1, "flash", "ffd23f", 0.12], [2.3, "snd", "coins_many", 1.0]],
 	ferry = [[0.2, "snd", "attack_swing", 0.5], [0.7, "snd", "attack_swing", 0.6], [1.25, "snd", "minion_land_big", 0.8], [1.3, "snd", "spell_cast", 0.9], [1.3, "flash", "9fe0ff", 0.12], [1.65, "snd", "buff", 0.9]],
@@ -1848,4 +1850,44 @@ func _a_parade() -> void:
 			cardlet(cp, 46.0, lerpf(-0.6, 0.0, q) * (1.0 if i % 2 == 0 else -1.0), cc)
 	if u(2.0, 2.9) > 0.0:
 		confetti(a * (1.0 - u(2.5, 3.2)), 30)
+
+
+## 米干老班長：桌面暗成清晨的灰藍，一大鍋湯的熱氣往上冒；老班長從右邊走進來站定，吹一聲哨子（三圈光環散開），
+## 四碗熱湯從他手上送到左右兩邊，綠色的加號往上飄：大家都吃飽了。
+func _a_mess() -> void:
+	var g := Vector2(mid.x, mid.y + 40.0)
+	var a := fade(0.0, 0.4, 2.9, 3.3)
+	dim(0.46 * a, Color(0.05, 0.08, 0.12))
+	glow(g + Vector2(0, 60.0), 300.0, Color(1.0, 0.85, 0.5, 0.22 * a))
+	# 鍋子的熱氣
+	for i in 9:
+		var q := fposmod(t * 0.45 + h(i, 3.0), 1.0)
+		puff(g + Vector2(-200.0 + 50.0 * i + sin(t * 1.3 + i) * 14.0, 130.0 - 300.0 * q), 20.0 + 26.0 * q, 0.2 * a * (1.0 - q))
+	# 老班長從右邊走進來
+	var walk := u(0.3, 0.9)
+	if walk > 0.0:
+		var still := u(0.9, 1.2)
+		var px := lerpf(420.0, 0.0, eo(walk))
+		ell(g + Vector2(px, 118.0), 110.0, 14.0, Color(0, 0, 0, 0.35 * a * walk))
+		star(g + Vector2(px, -20.0 + sin(t * 7.0) * 5.0 * (1.0 - still)), Z, sin(t * 7.0) * 0.03 * (1.0 - still))
+	# 哨音
+	for i in 3:
+		var q := u(1.1 + i * 0.16, 1.8 + i * 0.16)
+		if q > 0.0 and q < 1.0:
+			rng(g + Vector2(0, -50.0), 70.0 + 330.0 * eo(q), Color(1.0, 0.93, 0.66, (1.0 - q) * a), 7.0 - 4.0 * q)
+	# 四碗熱湯送出去
+	var seats: Array[Vector2] = [Vector2(-380.0, 70.0), Vector2(-200.0, 100.0), Vector2(200.0, 100.0), Vector2(380.0, 70.0)]
+	for i in 4:
+		var q := u(1.5 + i * 0.14, 2.1 + i * 0.14)
+		if q > 0.0:
+			var bp := arc_at(g + Vector2(0, -10.0), g + seats[i], eo(q), 110.0)
+			var ba := a * (1.0 - u(2.8, 3.2))
+			ell(bp, 42.0, 18.0, Color(0.95, 0.95, 0.9, ba))
+			ell(bp + Vector2(0, -4.0), 34.0, 11.0, Color(0.93, 0.8, 0.52, ba))
+			if q >= 1.0:
+				var up := fposmod(t * 0.8 + i * 0.27, 1.0)
+				var cp := bp + Vector2(0, -30.0 - 70.0 * up)
+				var ca := (1.0 - up) * ba
+				box(cp, 44.0, 7.0, Color(0.49, 1.0, 0.56, ca))
+				box(cp, 14.0, 22.0, Color(0.49, 1.0, 0.56, ca))
 
