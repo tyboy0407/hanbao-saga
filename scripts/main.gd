@@ -92,6 +92,7 @@ const STAKE_MAX := 500
 const MONEY := Color("ffd23f")
 const TOUR_C := Color("c9a7ff")                        # 夜市巡迴的代表色
 const CUT_C := Color("ff9f7a")                         # 夜市黑白切的代表色
+const WHEEL_C := Color("ff8fb0")                       # 無盡夜市車輪戰的代表色
 const STORY_C := Color("8fd8c8")                       # 明星夜市戰役的代表色
 const MAX_BOOK := 6                                    # 每位攤販最多幾副牌組
 const NAME_MAX := 12                                   # 牌組名稱最多幾個字
@@ -169,7 +170,7 @@ var quit_armed_ms := 0
 var hitstop_until := 0        # 打中的那一下畫面頓住到什麼時候（毫秒；0＝沒有在頓）
 var ui_snd_frame := -1        # 哪一格響過介面自己的聲音（見 ui_snd）
 ## 特殊模式各有一首配樂：那個模式的頁面和對戰都放它（黑白切的頭目、引趴斯波還是放頭目的曲子）。
-const MODE_MUSIC := {cut = "music_cut", tour = "music_tour", story = "music_story", sides = "music_story", tale = "music_story", talk = "music_story"}
+const MODE_MUSIC := {cut = "music_cut", wheel = "music_cut", tour = "music_tour", story = "music_story", sides = "music_story", tale = "music_story", talk = "music_story"}
 const BACK_WORDS := ["返回", "關閉", "取消", "完成", "跳過", "不用了", "放棄挑戰"]
 var bg_glows: Array = []      # 夜市背景裡會閃的光暈（燈籠、燈泡、攤位的燈）：[節點, 相位]
 var menu_tint: ColorRect      # 主選單背景上面那層暗色：選單頁淡一點看得到街景，卡片多的頁面濃一點
@@ -358,6 +359,12 @@ var cut_quit_b: Button
 var cut_quit_ms := 0
 var cut_sim := false             # --simcut 正在跑：黑白切不存檔、不畫畫面、走到打架攤也不自己開打
 var cut_view := ""               # 黑白切畫面上暫時打開的東西（"deck"＝看牌組）
+var wheel_note := ""             # 上一次車輪戰怎麼結束的
+var wheel_hero := ""             # 車輪戰說明畫面上挑的攤販
+var wheel_view := ""             # 車輪戰畫面上暫時打開的東西（"deck"＝看牌組）
+var wheel_quit_b: Button
+var wheel_quit_ms := 0
+var wheel_sim := false           # --simwheel 正在跑：車輪戰不存檔、不畫畫面
 var mode_lbl: Label               # 對戰畫面左上：這一局的特別規則／巡迴加持
 var coach_lbl: Label              # 對戰畫面左下：新手提示（每一種動作做過一次就不再出現）
 var deck_tip: Control             # 滑鼠移到自己的牌庫上：列出牌庫裡還剩哪些牌
@@ -1020,9 +1027,11 @@ func new_profile() -> Dictionary:
 		special_day = "", tips = {}, tutor = false,   # 今天的特別場贏過了沒；看過的新手提示；新手教學看過了沒
 		tour = {on = false, hero = "", stage = 0, ask = false, boons = {}, foes = [], pick = []},   # 夜市巡迴的進度
 		cut = {on = false},   # 夜市黑白切的進度（開始時用 cut_blank() 填滿）
+		wheel = {on = false},   # 無盡夜市車輪戰的進度（開始時用 wheel_blank() 填滿）
 		stats = {games = 0, wins = 0, losses = 0, hard_wins = 0, boss_wins = 0, online_games = 0, packs = 0, legends = 0,
 			quests_done = 0, best_streak = 0, logins = 0, special_wins = 0, tour_best = 0, tour_clears = 0,
 			cut_best = 0, cut_runs = 0, cut_clears = 0, cut_spice = 0,
+			wheel_best = 0, wheel_runs = 0, wheel_bosses = 0,   # 車輪戰：最遠過了幾關、挑戰幾次、打倒幾次大魔王
 			quest_cards = 0, secret_flips = 0, picks = 0, season_best = 0},   # cut_spice：黑白切全破過的最高辣度＋1
 		hero_xp = {}, hero_wins = {}, hero_games = {}, ach = {},
 		title = "", season = {id = "", pts = 0, lv = 0},   # 掛著的稱號；這個月的夜市季：積分、領到第幾級
@@ -1111,6 +1120,7 @@ func load_extras(data: Dictionary) -> void:
 	prof.tutor = data.get("tutor") == true
 	load_tour(data.get("tour"))
 	load_cut(data.get("cut"))
+	load_wheel(data.get("wheel"))
 	var fancy = data.get("fancy")
 	if fancy is Dictionary:
 		for hid in _keys(fancy.get("heroes")):
@@ -1544,6 +1554,8 @@ func settle_game() -> void:
 		gain = tour_settle(first_lines)
 	elif net_mode == "" and str(G.get("mode", "")) == "cut":
 		gain = cut_settle(first_lines)
+	elif net_mode == "" and str(G.get("mode", "")) == "wheel":
+		gain = wheel_settle(first_lines)
 	elif net_mode == "" and str(G.get("mode", "")) == "story":
 		gain = story_settle(first_lines)
 	elif net_mode == "":
@@ -1718,6 +1730,8 @@ func refresh_screen() -> void:
 			render_special()
 		"cut":
 			render_cut()
+		"wheel":
+			render_wheel()
 		"decks":
 			render_decks()
 		"code":
@@ -1755,7 +1769,7 @@ func screen_begin(id: String, title: String, back: Callable = Callable(), back_t
 		t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
 	if id != "crumbs":   # 兌換所的分頁排到最右邊，金幣放不下
 		coin_chip(start_layer, Vector2(1064, 18))
-	if id in ["menu", "shop", "solo", "online", "prep", "tour", "normal", "special", "cut", "looks", "story", "sides", "tale"]:
+	if id in ["menu", "shop", "solo", "online", "prep", "tour", "normal", "special", "cut", "wheel", "looks", "story", "sides", "tale"]:
 		crumb_chip(start_layer, Vector2(908, 18))
 	if back.is_valid():
 		style_button(mk_button(start_layer, Rect2(20, 16, 120, 46), back_text, 19, back), Color("c9c2dd"))
@@ -2227,6 +2241,9 @@ func mode_note() -> String:
 			parts.append("特別規則【%s】%s" % [META.RULES[rid].name, META.RULES[rid].text])
 	if str(G.get("mode", "")) == "cut" and cut_spice() > 0:
 		parts.append("【%s】%s" % [META.CUT_SPICE[cut_spice()].name, spice_rules(cut_spice())])
+	var wheel_rule: Array = G.get("wheel", {}).get("rule", [])
+	if wheel_rule.size() == 2:
+		parts.append("【%s】%s" % wheel_rule)
 	if not G.get("story", {}).is_empty():
 		var rule_is: Array = STORY.stages(str(G.story.hero))[int(G.story.i)].rule   # story.hero 是哪一篇的代號
 		parts.append("【%s】%s" % rule_is)
@@ -2247,14 +2264,17 @@ func mode_tile(rect: Rect2, title: String, img: String, desc: String, foot: Stri
 	style_button(b, col)
 	b.disabled = not cb.is_valid()
 	var ink := INK if cb.is_valid() else Color("8a8296")
-	label(b, Rect2(0, 18, rect.size.x, 48), title, 34, ink, true)
+	var narrow: bool = rect.size.x < 330.0   # 一排擠四個的時候：字小一點
+	label(b, Rect2(0, 18, rect.size.x, 48), title, 28 if narrow else 34, ink, true)
 	if img != "":
 		panel(b, Rect2(rect.size.x / 2 - 64, 78, 128, 128), sb(Color(PAPER, 0.85), INK, 4, 20))
 		art_node(b, Rect2(rect.size.x / 2 - 48, 94, 96, 96), img, "", 40, "plain")
-	wrap_label(b, Rect2(26, 220, rect.size.x - 52, 120), desc, 16, ink)
+	var pad := 16.0 if narrow else 26.0
+	wrap_label(b, Rect2(pad, 214 if narrow else 220, rect.size.x - pad * 2, 140 if narrow else 120), desc, 14 if narrow else 16, ink)
 	if foot != "":
-		panel(b, Rect2(24, rect.size.y - 64, rect.size.x - 48, 44), sb(Color(INK, 0.88), NO_COLOR, 0, 12))
-		label(b, Rect2(24, rect.size.y - 64, rect.size.x - 48, 44), foot, 16, MONEY, true)
+		var fp := 12.0 if narrow else 24.0
+		panel(b, Rect2(fp, rect.size.y - 64, rect.size.x - fp * 2, 44), sb(Color(INK, 0.88), NO_COLOR, 0, 12))
+		label(b, Rect2(fp, rect.size.y - 64, rect.size.x - fp * 2, 44), foot, 13 if narrow else 16, MONEY, true)
 	return b
 
 
@@ -3077,25 +3097,672 @@ func talk_skip() -> void:
 
 func render_special() -> void:
 	screen_begin("special", "特殊模式對戰", render_menu)
-	label(start_layer, Rect2(0, 84, W, 28), "規則跟平常不一樣的玩法。明星夜市戰役不用錢，其他兩種要付入場費。", 18, CREAM)
+	label(start_layer, Rect2(0, 84, W, 28), "規則跟平常不一樣的玩法。明星夜市戰役不用錢，其他三種要付入場費。", 18, CREAM)
 	var t: Dictionary = prof.tour
 	var tour_foot := "入場費 %d 金幣" % META.TOUR_FEE
 	if t.on and t.ask:
 		tour_foot = "累積 %s 金幣：帶走還是繼續？" % money(tour_pot())
 	elif t.on:
 		tour_foot = "巡迴中：累積 %s 金幣" % money(tour_pot())
-	mode_tile(Rect2(60, 132, 370, 430), "夜市巡迴", "ring",
+	mode_tile(Rect2(40, 132, 285, 430), "夜市巡迴", "ring",
 		"用你排好的牌組連闖八攤，獎金越疊越高。每過一攤可以帶著獎金收攤，也可以繼續賭下一攤。", tour_foot, TOUR_C, render_tour)
 	var c: Dictionary = prof.cut
 	var cut_foot := "入場費 %d 金幣" % META.CUT_FEE
 	if c.on:
 		cut_foot = "挑戰中：第 %d 段，生命 %d／%d" % [int(c.act) + 1, int(c.hp), int(c.max_hp)]
-	mode_tile(Rect2(455, 132, 370, 430), "夜市黑白切", "sausage",
+	mode_tile(Rect2(345, 132, 285, 430), "夜市黑白切", "sausage",
 		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。三個頭目各給 %d／%d／%d 金幣。" % META.CUT_PRIZES, cut_foot, CUT_C, render_cut)
+	var wh: Dictionary = prof.wheel
+	var wheel_foot := "入場費 %s 金幣" % money(META.WHEEL_FEE)
+	if wh.on:
+		wheel_foot = "挑戰中：過了 %d 關，生命 %d／%d" % [int(wh.stage), int(wh.hp), int(wh.max_hp)]
+	mode_tile(Rect2(650, 132, 285, 430), "無盡夜市車輪戰", "champion",
+		"自己挑一位攤販，兩張卡挑一張湊 %d 張，一關一關打到倒下為止。每 %d 關是強力攤販，每 %d 關是夜市大魔王；每過 %d 關補給一次。過關的金幣當場入袋。" % [META.WHEEL_DECK,
+			META.WHEEL_STRONG, META.WHEEL_BOSS, META.WHEEL_SUPPLY], wheel_foot, WHEEL_C, render_wheel)
 	var war1 := war_now()
-	mode_tile(Rect2(850, 132, 370, 430), "明星夜市戰役", str(STORY.WARS[war1].boss),
-		"六位攤販一路往南，挑戰全台的明星夜市。一座夜市一章、每章八關，每關劇情指定一位攤販，牌組自己挑。還有只在這裡拿得到的限定卡。",
-		"第 %d 站 %s篇 %d／%d 關　不用入場費" % [int(STORY.WARS[war1].stop), STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, _open_war)
+	mode_tile(Rect2(955, 132, 285, 430), "明星夜市戰役", str(STORY.WARS[war1].boss),
+		"六位攤販一路往南，挑戰全台的明星夜市。一座夜市一章、每章八關，每關劇情指定一位攤販，牌組自己挑。還有只在這裡拿得到的限定卡。不用入場費。",
+		"第 %d 站 %s篇 %d／%d 關" % [int(STORY.WARS[war1].stop), STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, _open_war)
+
+
+# ---- 無盡夜市車輪戰（規則和數值在 meta.gd 的 WHEEL_*）
+
+## 車輪戰的進度變了：存檔、重畫畫面（--simwheel 模擬的時候都不用）。
+func wheel_refresh() -> void:
+	if wheel_sim:
+		return
+	save_profile()
+	render_wheel()
+
+
+func wheel_blank(hid: String) -> Dictionary:
+	return {on = true, hero = hid, phase = "draft", deck = [], offer = [], boons = {}, pick = [], why = "start", cards = [], take = "",
+		hp = META.WHEEL_HP, max_hp = META.WHEEL_HP, stage = 0, foe = "", last = "", earned = 0}
+
+
+## 現在要打第幾關（1 起算）。
+func wheel_n() -> int:
+	return int(prof.wheel.get("stage", 0)) + 1
+
+
+## 第 n 關的大魔王：戰役哪一章的頭目、那一關的資料、規則的名稱和說明。
+func wheel_boss(n: int) -> Dictionary:
+	var b: Dictionary = META.WHEEL_BOSSES[(maxi(n, META.WHEEL_BOSS) / META.WHEEL_BOSS - 1) % META.WHEEL_BOSSES.size()]
+	var st: Dictionary = STORY.stages(str(b.war)).back()
+	return {war = str(b.war), st = st, npc = str(st.npc), rule = [str(st.rule[0]), str(b.get("text", st.rule[1]))]}
+
+
+## 下一關的對手是哪位攤販：大魔王照戰役頭目用的牌組（跟玩家同一位就換人）；其他隨機挑，不會連續兩關遇到同一位。
+func wheel_next_foe() -> String:
+	var w: Dictionary = prof.wheel
+	var n := wheel_n()
+	if META.wheel_kind(n) == "boss":
+		var f := STORY.foe_hero(wheel_boss(n).st, str(w.hero))
+		if DB.HEROES.has(f) and f != str(w.hero):
+			return f
+	var pool: Array = other_heroes(str(w.hero)).filter(func(h: String) -> bool: return h != str(w.get("last", "")))
+	if pool.is_empty():
+		pool = other_heroes(str(w.hero))
+	return str(pool.pick_random())
+
+
+## 下一關的對手叫什麼、長什麼樣子：{name, img, hero, kind, rule, place}
+func wheel_foe_info() -> Dictionary:
+	var w: Dictionary = prof.wheel
+	var n := wheel_n()
+	var kind := META.wheel_kind(n)
+	var foe := str(w.foe)
+	if kind == "boss":
+		var b := wheel_boss(n)
+		var cast: Dictionary = STORY.CAST[b.npc]
+		return {name = str(cast.name), img = str(cast.img), hero = foe, kind = kind, rule = b.rule, place = str(STORY.WARS[b.war].place)}
+	return {name = str(DB.HEROES[foe].name), img = "hero_" + foe, hero = foe, kind = kind, rule = [], place = ""}
+
+
+func wheel_roll_boons() -> Array:
+	var w: Dictionary = prof.wheel
+	return META.roll_boons(w.boons, str(w.hero), 3, w.deck, META.WHEEL_NOCAP)
+
+
+## 進度缺了什麼就補上：該選牌卻沒有兩張可選、該挑加持卻沒有選項、該加卡卻沒有三張、下一關還沒有對手。
+func wheel_fix() -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on:
+		return
+	if w.deck.size() < META.WHEEL_DECK:
+		w.phase = "draft"
+	if str(w.phase) == "draft":
+		if w.deck.size() < META.WHEEL_DECK:
+			if w.offer.size() < 2:
+				w.offer = cut_roll_cards(str(w.hero), w.deck, 2)
+			if w.offer.size() >= 2:
+				return
+		w.offer = []
+		w.pick = []
+		w.why = "start"
+		w.phase = "boon"
+	if not DB.HEROES.has(str(w.foe)) or str(w.foe) == str(w.hero):
+		w.foe = wheel_next_foe()
+	if str(w.phase) == "boon":
+		if w.pick.is_empty():
+			w.pick = wheel_roll_boons()
+		if not w.pick.is_empty():
+			return
+		w.phase = "road"
+	if str(w.phase) == "swap" and (not DB.CARDS.has(str(w.take)) or w.deck.size() < META.WHEEL_DECK_MAX):
+		w.take = ""
+		w.phase = "card"
+	if str(w.phase) == "card":
+		if w.cards.is_empty():
+			w.cards = cut_roll_cards(str(w.hero), w.deck, 3)
+		if w.cards.is_empty():
+			w.phase = "road"
+	if not str(w.phase) in ["supply", "card", "swap"]:
+		w.phase = "road"
+
+
+## 讀回車輪戰的進度：攤販、卡片、加持都要對得上，不然就當作沒在玩。
+func load_wheel(d) -> void:
+	if not (d is Dictionary) or d.get("on", false) != true or not DB.HEROES.has(str(d.get("hero", ""))):
+		return
+	var hid := str(d.hero)
+	var w := wheel_blank(hid)
+	if d.get("deck") is Array:
+		for id in d.deck:
+			if DB.CARDS.has(str(id)) and DB.usable(str(id), hid) and w.deck.size() < META.WHEEL_DECK_MAX:
+				w.deck.append(str(id))
+	if d.get("boons") is Dictionary:
+		for b in d.boons:
+			if META.boon_for(str(b), hid) and _num(d.boons[b]) > 0:
+				w.boons[str(b)] = mini(_num(d.boons[b]), META.wheel_boon_max(str(b)))
+	for k in ["offer", "cards"]:
+		if d.get(k) is Array:
+			for id in d[k]:
+				if DB.CARDS.has(str(id)) and DB.usable(str(id), hid) and w[k].size() < (2 if k == "offer" else 3):
+					w[k].append(str(id))
+	if d.get("pick") is Array:
+		for b in d.pick:
+			if META.boon_for(str(b), hid) and w.pick.size() < 3:
+				w.pick.append(str(b))
+	w.take = str(d.get("take", ""))
+	w.why = str(d.get("why", "start"))
+	w.stage = _num(d.get("stage", 0))
+	w.earned = _num(d.get("earned", 0))
+	w.max_hp = clampi(_num(d.get("max_hp", META.WHEEL_HP)), 1, 999)
+	w.hp = clampi(_num(d.get("hp", w.max_hp)), 1, int(w.max_hp))
+	w.foe = str(d.get("foe", ""))
+	w.last = str(d.get("last", ""))
+	var ph := str(d.get("phase", ""))
+	w.phase = ph if ph in ["draft", "boon", "road", "supply", "card", "swap"] else "road"
+	prof.wheel = w
+	wheel_fix()
+
+
+func render_wheel() -> void:
+	var w: Dictionary = prof.wheel
+	screen_begin("wheel", "無盡夜市車輪戰", render_special)
+	if not w.on:
+		draw_wheel_intro()
+	elif wheel_view == "deck":
+		draw_cut_grid("你的牌組（%d 張）" % w.deck.size(), "最多 %d 張。" % META.WHEEL_DECK_MAX, Callable(), Callable(), w.deck)
+		style_button(mk_button(start_layer, Rect2(W / 2 - 120, 640, 240, 56), "回去", 20, wheel_show_deck.bind(false)), Color("c9c2dd"))
+	else:
+		match str(w.phase):
+			"draft":
+				draw_wheel_draft()
+			"boon":
+				draw_wheel_boons()
+			"supply":
+				draw_wheel_supply()
+			"card":
+				draw_wheel_cards()
+			"swap":
+				draw_wheel_swap()
+			_:
+				draw_wheel_road()
+
+
+func draw_wheel_intro() -> void:
+	label(start_layer, Rect2(0, 76, W, 28), wheel_note if wheel_note != "" else "付 %s 金幣入場，挑一位攤販、現場組一副牌，一關一關打到倒下為止。" % money(META.WHEEL_FEE), 19,
+		MONEY if wheel_note != "" else CREAM, true)
+	var steps := [
+		["挑一位攤販", "hero_" + (wheel_hero if DB.HEROES.has(wheel_hero) else my_hero), "六位攤販自己挑一位，不用自己有收藏。"],
+		["兩張挑一張", "takeout", "每次出現兩張卡挑一張，挑滿 %d 張就上路。再從三個招牌加持裡挑一個。" % META.WHEEL_DECK],
+		["一關一關打", "map_fight", "對手隨機出現，越後面越強。每 %d 關是強力攤販，每 %d 關是帶著特殊規則的夜市大魔王。生命一路帶著走，打贏只回 %d 點。" % [META.WHEEL_STRONG, META.WHEEL_BOSS, META.WHEEL_WIN_HEAL]],
+		["每 %d 關補給" % META.WHEEL_SUPPLY, "bigger", "三樣挑一樣：生命回滿、加一張卡（三選一，牌組最多 %d 張）、招牌加持（三選一，有些沒有上限）。" % META.WHEEL_DECK_MAX],
+	]
+	for i in steps.size():
+		var tile := plain(start_layer, Rect2(64.0 + i * 292.0, 110, 276, 204))
+		panel(tile, Rect2(0, 0, 276, 204), sb(PAPER, INK, 4, 16, Color(0, 0, 0, 0.5), 6))
+		badge(tile, Vector2(30, 28), 18, str(i + 1), WHEEL_C, INK, 20)
+		label(tile, Rect2(0, 10, 276, 32), steps[i][0], 22, INK, true)
+		panel(tile, Rect2(106, 46, 64, 64), sb(WHEEL_C, INK, 3, 12))
+		art_node(tile, Rect2(112, 52, 52, 52), steps[i][1], "", 30, "plain")
+		wrap_label(tile, Rect2(14, 112, 248, 88), steps[i][2], 14, INK)
+	# 挑攤販
+	if not DB.HEROES.has(wheel_hero):
+		wheel_hero = my_hero
+	var ids: Array = DB.HEROES.keys()
+	for i in ids.size():
+		var hid := str(ids[i])
+		var h: Dictionary = DB.HEROES[hid]
+		var hb := mk_button(start_layer, Rect2(64.0 + i * 194.0, 324, 182, 108), "", 16, _wheel_hero.bind(hid))
+		style_button(hb, Color(DB.CLS_COLOR[hid]))
+		if hid == wheel_hero:
+			var ring := sb(NO_COLOR, Color.WHITE, 4, 14, Color(1, 1, 1, 0.6), 10)
+			ring.draw_center = false
+			panel(hb, Rect2(-4, -4, 190, 116), ring)
+		art_node(hb, Rect2(10, 10, 60, 60), "hero_" + hid, h.art, 34)
+		wrap_label(hb, Rect2(72, 8, 106, 44), h.name, 17, INK)
+		label(hb, Rect2(72, 52, 106, 20), "「%s」" % h.power.name, 13, INK, true)
+		label(hb, Rect2(0, 80, 182, 22), "就用這位　✓" if hid == wheel_hero else "點一下換這位", 13, INK, hid == wheel_hero)
+	label(start_layer, Rect2(0, 442, W, 24), "過一關 +%d 金幣　強力攤販 +%d　夜市大魔王 +%s 金幣和 %d 屑屑　　過關的金幣當場入袋，輸了也不會收回" % [int(META.WHEEL_PAY.small),
+		int(META.WHEEL_PAY.strong), money(int(META.WHEEL_PAY.boss)), META.WHEEL_BOSS_CRUMBS], 16, MONEY, true)
+	label(start_layer, Rect2(0, 472, W, 22), "最遠過了 %d 關　　挑戰過 %d 次　　打倒大魔王 %d 次" % [int(prof.stats.wheel_best), int(prof.stats.wheel_runs), int(prof.stats.wheel_bosses)],
+		15, Color("d8cfee"))
+	var enough: bool = prof.coins >= META.WHEEL_FEE
+	var b := mk_button(start_layer, Rect2(W / 2 - 290, 552, 580, 70),
+		("付 %s 金幣，用%s開始挑戰" % [money(META.WHEEL_FEE), DB.HEROES[wheel_hero].name]) if enough else "金幣不夠：入場費要 %s 金幣" % money(META.WHEEL_FEE), 25, wheel_begin)
+	style_button(b, WHEEL_C)
+	b.disabled = not enough
+
+
+func _wheel_hero(hid: String) -> void:
+	wheel_hero = hid
+	ui_snd("ui_tab")
+	refresh_screen.call_deferred()
+
+
+## 左邊的攤販資訊：生命、過了幾關、招牌加持。
+func draw_wheel_hero(rect: Rect2) -> void:
+	var w: Dictionary = prof.wheel
+	var hid: String = w.hero
+	var h: Dictionary = DB.HEROES[hid]
+	var box := plain(start_layer, rect)
+	panel(box, Rect2(Vector2.ZERO, rect.size), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
+	panel(box, Rect2(rect.size.x / 2 - 50, 14, 100, 100), sb(Color(DB.CLS_COLOR[hid]), INK, 4, 16))
+	art_node(box, Rect2(rect.size.x / 2 - 44, 20, 88, 88), "hero_" + hid, h.art, 50)
+	label(box, Rect2(0, 118, rect.size.x, 32), h.name, 24, Color.WHITE, true)
+	wrap_label(box, Rect2(14, 150, rect.size.x - 28, 40), "攤販能力「%s」：%s" % [h.power.name, h.power.text], 13, PICK)
+	var f := clampf(float(w.hp) / maxf(1.0, float(w.max_hp)), 0.0, 1.0)
+	panel(box, Rect2(20, 196, rect.size.x - 40, 28), sb(Color("3a2030"), INK, 2, 8))
+	if f > 0.0:
+		panel(box, Rect2(23, 199, (rect.size.x - 46) * f, 22), sb(HP_C if f > 0.35 else Color("ff5a5a"), NO_COLOR, 0, 6))
+	var hl := label(box, Rect2(20, 196, rect.size.x - 40, 28), "生命 %d／%d" % [int(w.hp), int(w.max_hp)], 16, Color.WHITE, true)
+	hl.add_theme_constant_override("outline_size", 4)
+	hl.add_theme_color_override("font_outline_color", INK)
+	label(box, Rect2(0, 228, rect.size.x, 22), "過了 %d 關　已經拿到 %s 金幣" % [int(w.stage), money(int(w.earned))], 14, MONEY, true)
+	var y := 256.0
+	if not w.boons.is_empty():
+		label(box, Rect2(0, y - 2, rect.size.x, 22), "招牌加持", 14, CREAM, true)
+		y += 22.0
+		var step := minf(40.0, (rect.size.y - y - 6) / maxf(1.0, w.boons.size()))
+		for id in w.boons:
+			var bd: Dictionary = META.BOONS[id]
+			var cell := plain(box, Rect2(14, y, rect.size.x - 28, minf(36.0, step)), Control.MOUSE_FILTER_STOP)
+			cell.tooltip_text = bd.text
+			art_node(cell, Rect2(0, 1, minf(34.0, step - 2), minf(34.0, step - 2)), bd.img, "", 16)
+			label(cell, Rect2(42, 0, rect.size.x - 70, minf(36.0, step)), bd.name + ("　x%d" % int(w.boons[id]) if int(w.boons[id]) > 1 else ""), 15 if step >= 30.0 else 13, Color.WHITE, true, HORIZONTAL_ALIGNMENT_LEFT)
+			y += step
+
+
+func draw_wheel_draft() -> void:
+	var w: Dictionary = prof.wheel
+	label(start_layer, Rect2(0, 78, W, 32), "第 %d／%d 張：兩張挑一張，放進牌組" % [w.deck.size() + 1, META.WHEEL_DECK], 24, GOLD, true)
+	draw_wheel_hero(Rect2(30, 122, 270, 470))
+	for i in w.offer.size():
+		var id: String = w.offer[i]
+		var b := mk_button(start_layer, Rect2(330.0 + i * 300.0, 120, 268, 400), "", 20, wheel_take.bind(id))
+		style_button(b, Color(DB.RARITY[DB.rar_of(id)].color))
+		var card := make_card(id, 2.0, NO_COLOR, card_fancy(id))
+		card.position = Vector2(10, 10)
+		b.add_child(card)
+		label(b, Rect2(0, 366, 268, 26), DB.RARITY[DB.rar_of(id)].name + ("　專用卡" if DB.CARDS[id].get("cls", "neutral") != "neutral" else ""), 16, INK, true)
+		var have: int = w.deck.count(id)
+		if have > 0:
+			label(b, Rect2(0, 340, 268, 22), "牌組裡已經有 %d 張" % have, 13, INK, true)
+	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK)
+	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
+	label(start_layer, Rect2(220, 618, 700, 30), "所有卡都可能出現，越稀有越少見；同一張卡照牌組上限（傳說和頂級 1 張，其他 2 張）。", 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+## 中間三格的位置（挑加持、補給、挑卡都用這個）。
+func wheel_slot(i: int) -> Rect2:
+	return Rect2(316.0 + i * 206.0, 124, 198, 396)
+
+
+func draw_wheel_boons() -> void:
+	var w: Dictionary = prof.wheel
+	var hd := label(start_layer, Rect2(0, 78, W, 36), "牌組完成！挑一個招牌加持，整趟都有效" if str(w.why) == "start" else "補給：三個招牌加持挑一個", 23, GOLD, true)
+	hd.add_theme_constant_override("outline_size", 6)
+	hd.add_theme_color_override("font_outline_color", INK)
+	draw_wheel_hero(Rect2(30, 122, 270, 470))
+	for i in w.pick.size():
+		var id: String = w.pick[i]
+		var bd: Dictionary = META.BOONS[id]
+		var btn := mk_button(start_layer, wheel_slot(i), "", 20, wheel_boon.bind(id))
+		style_button(btn, PAPER)
+		panel(btn, Rect2(49, 22, 100, 100), sb(Color(DB.CLS_COLOR[bd.hero]) if bd.has("hero") else WHEEL_C, INK, 4, 18))
+		art_node(btn, Rect2(61, 34, 76, 76), bd.img, "", 34, "plain")
+		label(btn, Rect2(0, 132, 198, 34), bd.name, 24, INK, true)
+		wrap_label(btn, Rect2(14, 170, 170, 130), bd.text, 15, INK)
+		if bd.has("hero"):
+			label(btn, Rect2(0, 306, 198, 22), "%s專屬" % DB.HEROES[bd.hero].name, 14, Color("b3261e"), true)
+		var have := int(w.boons.get(id, 0))
+		if META.WHEEL_NOCAP.has(id):
+			label(btn, Rect2(0, 334, 198, 22), ("已經有 %d 個，" % have if have > 0 else "") + "沒有上限", 13, Color("b3261e"), true)
+		elif have > 0:
+			label(btn, Rect2(0, 334, 198, 22), "已經有 %d 個（最多 %d 個）" % [have, int(bd.max)], 13, Color(INK, 0.7))
+	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
+	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
+
+
+func draw_wheel_supply() -> void:
+	var w: Dictionary = prof.wheel
+	var hd := label(start_layer, Rect2(0, 78, W, 36), "過了第 %d 關！補給站：三樣挑一樣" % int(w.stage), 23, GOLD, true)
+	hd.add_theme_constant_override("outline_size", 6)
+	hd.add_theme_color_override("font_outline_color", INK)
+	draw_wheel_hero(Rect2(30, 122, 270, 470))
+	var full: bool = int(w.hp) >= int(w.max_hp)
+	var opts := [
+		["heal", "生命回滿", "power_bowl", "攤販的生命回到滿。現在 %d／%d。" % [int(w.hp), int(w.max_hp)], "生命已經是滿的" if full else "回復 %d 點" % (int(w.max_hp) - int(w.hp)), not full],
+		["card", "加一張卡", "takeout", "隨機三張卡挑一張放進牌組。牌組最多 %d 張，滿了要換掉一張。" % META.WHEEL_DECK_MAX, "現在 %d 張" % w.deck.size(), true],
+		["boon", "招牌加持", "bigger", "三個招牌加持挑一個，整趟都有效。有些加持在這裡沒有上限。", "現在 %d 個" % cut_boon_n_of(w.boons), true],
+	]
+	for i in opts.size():
+		var btn := mk_button(start_layer, wheel_slot(i), "", 20, wheel_supply.bind(str(opts[i][0])))
+		style_button(btn, PAPER if opts[i][5] else Color("8a8296"))
+		btn.disabled = not opts[i][5]
+		panel(btn, Rect2(49, 22, 100, 100), sb(WHEEL_C, INK, 4, 18))
+		art_node(btn, Rect2(61, 34, 76, 76), str(opts[i][2]), "", 34, "plain")
+		label(btn, Rect2(0, 132, 198, 34), str(opts[i][1]), 24, INK, true)
+		wrap_label(btn, Rect2(14, 170, 170, 130), str(opts[i][3]), 15, INK)
+		label(btn, Rect2(0, 334, 198, 22), str(opts[i][4]), 14, Color("b3261e"), true)
+	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
+	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
+	label(start_layer, Rect2(220, 618, 700, 30), "選了就不能反悔。下一關：第 %d 關 %s" % [wheel_n(), META.WHEEL_KINDS[META.wheel_kind(wheel_n())].name], 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func draw_wheel_cards() -> void:
+	var w: Dictionary = prof.wheel
+	var full: bool = w.deck.size() >= META.WHEEL_DECK_MAX
+	label(start_layer, Rect2(0, 78, W, 32), "補給：三張卡挑一張" + ("（牌組滿了，挑完要換掉一張）" if full else "，放進牌組"), 24, GOLD, true)
+	draw_wheel_hero(Rect2(30, 122, 270, 470))
+	for i in w.cards.size():
+		var id: String = w.cards[i]
+		var b := mk_button(start_layer, wheel_slot(i), "", 20, wheel_card.bind(id))
+		style_button(b, Color(DB.RARITY[DB.rar_of(id)].color))
+		var card := make_card(id, 1.5, NO_COLOR, card_fancy(id))
+		card.position = Vector2(6, 8)
+		b.add_child(card)
+		label(b, Rect2(0, 282, 198, 24), DB.RARITY[DB.rar_of(id)].name + ("　專用卡" if DB.CARDS[id].get("cls", "neutral") != "neutral" else ""), 15, INK, true)
+		var have: int = w.deck.count(id)
+		if have > 0:
+			label(b, Rect2(0, 308, 198, 22), "牌組裡已經有 %d 張" % have, 13, INK, true)
+	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
+	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
+
+
+func draw_wheel_swap() -> void:
+	var w: Dictionary = prof.wheel
+	draw_cut_grid("牌組滿 %d 張了：點一張，換成【%s】" % [META.WHEEL_DECK_MAX, DB.CARDS[str(w.take)].name], "被換掉的那張會離開牌組。", wheel_swap, Callable(), w.deck)
+	style_button(mk_button(start_layer, Rect2(W / 2 - 120, 640, 240, 56), "重新挑卡", 20, wheel_swap_cancel), Color("c9c2dd"))
+
+
+## 上面那一排：這一輪十關，過了的打勾，現在這一關框起來。
+func draw_wheel_strip(n: int) -> void:
+	var base := (n - 1) / 10 * 10
+	for i in 10:
+		var k := base + i + 1
+		var kd: Dictionary = META.WHEEL_KINDS[META.wheel_kind(k)]
+		var done: bool = k < n
+		var chip := label(start_layer, Rect2(316.0 + i * 61.0, 78, 58, 34), ("✓" if done else str(kd.short) + str(k)), 15, INK, true)
+		chip.add_theme_stylebox_override("normal", sb(Color(Color(kd.col), 0.45 if done else 1.0), Color.WHITE if k == n else INK, 4 if k == n else 2, 10))
+		chip.mouse_filter = Control.MOUSE_FILTER_STOP
+		chip.tooltip_text = "第 %d 關：%s，打贏 +%s 金幣" % [k, kd.name, money(META.wheel_pay(k))]
+
+
+## 兩關之間：下一關的對手是誰、強在哪裡、打贏拿多少。
+func draw_wheel_road() -> void:
+	var w: Dictionary = prof.wheel
+	var n := wheel_n()
+	var stg: Dictionary = META.wheel_stage(n)
+	var info := wheel_foe_info()
+	var kd: Dictionary = META.WHEEL_KINDS[str(stg.kind)]
+	draw_wheel_strip(n)
+	draw_wheel_hero(Rect2(30, 122, 270, 470))
+	var box := plain(start_layer, Rect2(316, 122, 608, 400))
+	panel(box, Rect2(0, 0, 608, 400), sb(PAPER, INK, 4, 18, Color(0, 0, 0, 0.5), 6))
+	var tag := label(box, Rect2(184, 14, 240, 34), "第 %d 關　%s" % [n, kd.name], 19, INK, true)
+	tag.add_theme_stylebox_override("normal", sb(Color(kd.col), INK, 3, 12))
+	panel(box, Rect2(240, 58, 128, 128), sb(Color(DB.CLS_COLOR[str(info.hero)]), INK, 4, 20))
+	art_node(box, Rect2(248, 66, 112, 112), str(info.img), DB.HEROES[str(info.hero)].art, 60)
+	label(box, Rect2(0, 190, 608, 36), str(info.name), 28, INK, true)
+	var hname: String = DB.HEROES[str(info.hero)].name
+	var sub := "隨機遇到的攤販"
+	if str(stg.kind) == "boss":
+		sub = "%s的頭目，用的是%s的完整牌組" % [info.place, hname]
+	elif str(stg.kind) == "strong":
+		sub = "牌組裡的強卡比一般攤販多" if int(stg.get("pow", 99)) < 15 else "用的是整副完整牌組"
+	label(box, Rect2(0, 226, 608, 22), sub, 15, Color(INK, 0.75))
+	var edge: Array = wheel_edge_text(stg)
+	label(box, Rect2(0, 252, 608, 24), "電腦：%s%s" % [LEVELS[clampi(int(stg.level), 0, LEVELS.size() - 1)].name, ("　　對手 " + "、".join(edge)) if not edge.is_empty() else ""], 16, INK, true)
+	if not info.rule.is_empty():
+		wrap_label(box, Rect2(30, 280, 548, 72), "【%s】%s" % info.rule, 14, Color("b3261e"))
+	var pay := "打贏 +%s 金幣" % money(META.wheel_pay(n))
+	if str(stg.kind) == "boss":
+		pay += "，再加 %d 屑屑" % META.WHEEL_BOSS_CRUMBS
+	if n % META.WHEEL_SUPPLY == 0:
+		pay += "　　打贏之後有補給"
+	label(box, Rect2(0, 358, 608, 30), pay, 19, Color("a85a00"), true)
+	var go := mk_button(start_layer, Rect2(420, 532, 400, 60), "第 %d 關，開打！" % n, 24, wheel_fight)
+	style_button(go, WHEEL_C)
+	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
+	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
+	style_button(mk_button(start_layer, Rect2(220, 610, 170, 46), "看牌組", 16, wheel_show_deck.bind(true)), Color("ffd36b"))
+	var left := META.WHEEL_SUPPLY - int(w.stage) % META.WHEEL_SUPPLY
+	label(start_layer, Rect2(410, 618, 520, 30), "再過 %d 關有補給　　收攤不會收回已經拿到的金幣" % left, 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func wheel_show_deck(on: bool) -> void:
+	wheel_view = "deck" if on else ""
+	render_wheel()
+
+
+func wheel_quit_btn(parent: Node, rect: Rect2) -> void:
+	wheel_quit_b = mk_button(parent, rect, "收攤不打了", 16, wheel_quit)
+	style_button(wheel_quit_b, Color("c9c2dd"))
+	wheel_quit_ms = 0
+
+
+func wheel_quit() -> void:
+	var now := Time.get_ticks_msec()
+	if wheel_quit_ms == 0 or now - wheel_quit_ms > 3000:
+		wheel_quit_ms = now
+		if wheel_quit_b != null and is_instance_valid(wheel_quit_b):
+			wheel_quit_b.text = "真的收攤？"
+		return
+	wheel_end("上次車輪戰自己收攤：過了 %d 關，拿到 %s 金幣。" % [int(prof.wheel.stage), money(int(prof.wheel.earned))])
+	render_wheel()
+
+
+## 這一趟結束（輸了或自己收攤）：記錄最遠過了幾關。
+func wheel_end(note: String) -> void:
+	prof.stats.wheel_best = maxi(int(prof.stats.wheel_best), int(prof.wheel.stage))
+	prof.wheel.on = false
+	prof.wheel.offer = []
+	prof.wheel.pick = []
+	prof.wheel.cards = []
+	wheel_note = note
+	wheel_view = ""
+	if not wheel_sim:
+		save_profile()
+
+
+func wheel_begin() -> void:
+	if prof.wheel.on or prof.coins < META.WHEEL_FEE or not DB.HEROES.has(wheel_hero):
+		render_wheel()
+		return
+	prof.coins -= META.WHEEL_FEE   # 入場費：不管打到哪裡都不退
+	wheel_note = ""
+	wheel_view = ""
+	prof.wheel = wheel_blank(wheel_hero)
+	prof.stats.wheel_runs = int(prof.stats.wheel_runs) + 1
+	wheel_fix()
+	snd("buy")
+	wheel_refresh()
+
+
+func wheel_take(id: String) -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "draft" or not w.offer.has(id) or w.deck.size() >= META.WHEEL_DECK:
+		return
+	w.deck.append(id)
+	w.offer = []
+	wheel_fix()
+	if not wheel_sim:
+		snd("card_pick")
+	wheel_refresh()
+
+
+func wheel_boon(id: String) -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "boon" or not w.pick.has(id):
+		return
+	w.boons[id] = int(w.boons.get(id, 0)) + 1
+	if id == "hp":   # 多一碗：生命上限和現在的生命都 +6
+		w.max_hp = int(w.max_hp) + 6
+		w.hp = int(w.hp) + 6
+	w.pick = []
+	w.phase = "road"
+	wheel_fix()
+	if not wheel_sim:
+		snd("buff")
+	wheel_refresh()
+
+
+## 補給站三樣挑一樣：heal 生命回滿、card 加一張卡、boon 招牌加持。
+func wheel_supply(what: String) -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "supply":
+		return
+	match what:
+		"heal":
+			if int(w.hp) >= int(w.max_hp):
+				return
+			w.hp = int(w.max_hp)
+			w.phase = "road"
+			if not wheel_sim:
+				snd("heal")
+		"card":
+			w.cards = []
+			w.take = ""
+			w.phase = "card"
+		"boon":
+			w.pick = []
+			w.why = "supply"
+			w.phase = "boon"
+		_:
+			return
+	wheel_fix()
+	if not wheel_sim and what != "heal":
+		snd("ui_click")
+	wheel_refresh()
+
+
+func wheel_card(id: String) -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "card" or not w.cards.has(id):
+		return
+	if w.deck.size() >= META.WHEEL_DECK_MAX:   # 滿了：先挑要換掉哪一張
+		w.take = id
+		w.phase = "swap"
+	else:
+		w.deck.append(id)
+		w.cards = []
+		w.phase = "road"
+	wheel_fix()
+	if not wheel_sim:
+		snd("card_pick")
+	wheel_refresh()
+
+
+func wheel_swap(out: String) -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "swap" or not w.deck.has(out) or not DB.CARDS.has(str(w.take)):
+		return
+	w.deck.erase(out)
+	w.deck.append(str(w.take))
+	w.take = ""
+	w.cards = []
+	w.phase = "road"
+	wheel_fix()
+	if not wheel_sim:
+		snd("card_pick")
+	wheel_refresh()
+
+
+func wheel_swap_cancel() -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "swap":
+		return
+	w.take = ""
+	w.phase = "card"
+	wheel_refresh()
+
+
+## 這一關的對手比平常多了（或少了）什麼，寫成一串字。
+func wheel_edge_text(stg: Dictionary) -> Array:
+	var out: Array = tour_edge_text(stg)
+	var e := tour_edge(stg)
+	if int(e[0]) < 0:
+		out.push_front("生命 −%d" % absi(int(e[0])))
+	return out
+
+
+## 這一關的設定（玩家帶著走的生命、對手的優勢、大魔王的規則）。
+func wheel_fight_opts() -> Dictionary:
+	var w: Dictionary = prof.wheel
+	var n := wheel_n()
+	var stg: Dictionary = META.wheel_stage(n)
+	var o := {mode = "wheel", boons = w.boons, level = int(stg.level), foe_hp = int(stg.hp), foe_cards = int(stg.cards), foe_coin = int(stg.coin),
+		hero_hp = int(w.hp), hero_max = int(w.max_hp), big = str(stg.kind) == "boss", wheel = {n = n, kind = str(stg.kind), rule = []}}
+	if str(stg.kind) == "boss":
+		var b := wheel_boss(n)
+		o["sr"] = b.st.get("sr", {})
+		o["foe_board"] = b.st.get("foe_board", [])
+		o["alias"] = STORY.CAST[b.npc]
+		o.wheel.rule = b.rule
+	return o
+
+
+## 對手的牌組：一般攤販照玩家牌組的強度配；強力攤販和大魔王是基本牌組換上 pow 張強卡（沒寫就是整副完整牌組）。
+func wheel_foe_deck(kind: String, level: int) -> Array:
+	var w: Dictionary = prof.wheel
+	var foe := str(w.foe)
+	if kind == "small":
+		return ai_deck(foe, w.deck, level)
+	return ai_tricks(foe, ai_field(foe, deck_mix(foe, int(META.wheel_stage(wheel_n()).get("pow", 99)))))
+
+
+func wheel_fight() -> void:
+	var w: Dictionary = prof.wheel
+	if not w.on or str(w.phase) != "road":
+		render_wheel()
+		return
+	wheel_fix()
+	var o := wheel_fight_opts()
+	leave_room()
+	new_game(str(w.hero), str(w.foe), w.deck, wheel_foe_deck(str(o.wheel.kind), int(o.level)), 0, 0, int(o.level), o)
+
+
+## 車輪戰的一關打完了。贏了：生命帶著走、金幣當場發，每 WHEEL_SUPPLY 關進補給站。輸了：這一趟結束。平手：這一關再打一次。
+## 回傳這一場發的金幣。
+func wheel_after_fight(result: String, hp: int, lines: Array) -> int:
+	var w: Dictionary = prof.wheel
+	if not w.on:
+		return 0
+	if result == "draw":
+		result_note = "平手：這一關再打一次（生命照打之前）"
+		return 0
+	if result != "win":
+		result_note = "車輪戰結束：過了 %d 關，這一趟一共拿到 %s 金幣" % [int(w.stage), money(int(w.earned))]
+		wheel_end("上次車輪戰倒在第 %d 關：過了 %d 關，拿到 %s 金幣。" % [int(w.stage) + 1, int(w.stage), money(int(w.earned))])
+		return 0
+	var n := wheel_n()
+	var kind := META.wheel_kind(n)
+	var pay := META.wheel_pay(n)
+	w.stage = n
+	w.earned = int(w.earned) + pay
+	w.hp = clampi(hp + META.WHEEL_WIN_HEAL, 1, int(w.max_hp))
+	w.last = str(w.foe)
+	w.foe = ""
+	prof.stats.wheel_best = maxi(int(prof.stats.wheel_best), n)
+	result_note = "第 %d 關過關！+%s 金幣" % [n, money(pay)]
+	if kind == "boss":
+		prof.crumbs = int(prof.crumbs) + META.WHEEL_BOSS_CRUMBS
+		prof.stats.wheel_bosses = int(prof.stats.wheel_bosses) + 1
+		result_note = "打倒夜市大魔王！+%s 金幣" % money(pay)
+		lines.append(["第 %d 關的大魔王倒了！　再加 %d 食物屑屑" % [n, META.WHEEL_BOSS_CRUMBS], PICK])
+	lines.append(["生命 %d／%d%s　這一趟已經拿到 %s 金幣" % [int(w.hp), int(w.max_hp), ("（打贏回 %d 點）" % META.WHEEL_WIN_HEAL) if META.WHEEL_WIN_HEAL > 0 else "",
+		money(int(w.earned))], GREEN])
+	if n % META.WHEEL_SUPPLY == 0:
+		w.phase = "supply"
+		lines.append(["補給站到了：生命回滿、加一張卡、招牌加持，三樣挑一樣", Color("ff8a4a")])
+	else:
+		w.phase = "road"
+	wheel_fix()
+	return pay
+
+
+func wheel_settle(lines: Array) -> int:
+	return wheel_after_fight(str(G.over), int(P(0).hero.hp), lines)
+
+
+func back_to_wheel() -> void:
+	show_start()
+	clear(fx)   # 上一場的喊話泡泡、飄字別留在畫面上
+	render_wheel()
 
 
 # ---- 夜市黑白切
@@ -3220,11 +3887,13 @@ func draw_cut_hero(rect: Rect2) -> void:
 
 
 ## 右邊：已經挑進牌組的卡（費用曲線＋清單）。
-func draw_cut_deck(rect: Rect2) -> void:
-	var deck: Array = prof.cut.deck
+func draw_cut_deck(rect: Rect2, deck: Array = [], cap: int = 0) -> void:
+	if cap <= 0:   # 沒指定：黑白切的牌組。車輪戰會把自己的牌組和張數上限傳進來。
+		deck = prof.cut.deck
+		cap = DB.DECK_SIZE
 	var box := plain(start_layer, rect)
 	panel(box, Rect2(Vector2.ZERO, rect.size), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
-	label(box, Rect2(0, 8, rect.size.x, 24), "牌組 %d／%d 張" % [deck.size(), DB.DECK_SIZE], 17, GREEN if deck.size() == DB.DECK_SIZE else CREAM, true)
+	label(box, Rect2(0, 8, rect.size.x, 24), "牌組 %d／%d 張" % [deck.size(), cap], 17, GREEN if deck.size() == cap else CREAM, true)
 	var curve: Array = [0, 0, 0, 0, 0, 0, 0, 0]
 	for id in deck:
 		curve[mini(int(DB.CARDS[id].cost), 7)] += 1
@@ -3453,12 +4122,11 @@ func cut_next_nodes() -> Array:
 
 
 ## 牌組的格子（小吃攤換卡、刪卡、備料市集、看牌組都用這個）。cb 給了就是可以點的；can 決定哪幾張能點。
-func draw_cut_grid(title: String, sub: String, cb: Callable, can: Callable) -> void:
-	var c: Dictionary = prof.cut
+func draw_cut_grid(title: String, sub: String, cb: Callable, can: Callable, deck: Array = []) -> void:
 	label(start_layer, Rect2(0, 72, W, 32), title, 23, GOLD, true)
 	if sub != "":
 		label(start_layer, Rect2(0, 102, W, 24), sub, 15, CREAM)
-	var ids: Array = c.deck.duplicate()
+	var ids: Array = (prof.cut.deck if deck.is_empty() else deck).duplicate()
 	ids.sort_custom(cut_card_order)
 	var k := 0.6
 	var cw := CARD_SIZE.x * k + 6
@@ -5579,7 +6247,7 @@ func _on_quit_pressed() -> void:
 	quit_armed_ms = now
 	# 再按一次才真的離開，避免誤觸
 	var costly: bool = not G.is_empty() and G.over == "" and ((net_mode != "" and stake_paid > 0)
-		or (net_mode == "" and str(G.get("mode", "")) in ["tour", "cut"] and G.phase == "play"))
+		or (net_mode == "" and str(G.get("mode", "")) in ["tour", "cut", "wheel"] and G.phase == "play"))
 	quit_btn.text = "離開算輸？" if costly else "確定離開？"
 
 
@@ -6269,6 +6937,10 @@ func show_start() -> void:
 		# 黑白切打到一半離開：算輸，挑戰結束（已經拿到的獎金不會收回）
 		menu_note = "黑白切中途離開算輸，這次挑戰結束。"
 		cut_end("上次黑白切中途離開，走過 %d 個路口。" % int(prof.cut.floor))
+	if not G.is_empty() and G.over == "" and net_mode == "" and str(G.get("mode", "")) == "wheel" and G.phase == "play" and prof.wheel.on:
+		# 車輪戰打到一半離開：算輸，這一趟結束（已經拿到的金幣不會收回）
+		menu_note = "車輪戰中途離開算輸，這一趟結束。"
+		wheel_end("上次車輪戰中途離開：過了 %d 關，拿到 %s 金幣。" % [int(prof.wheel.stage), money(int(prof.wheel.earned))])
 	leave_room()
 	game_id += 1
 	G = {}
@@ -9154,6 +9826,7 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 		G["story"] = opts.get("story", {}).duplicate()    # {hero, i}：哪一篇的第幾關
 		G["foe_board"] = opts.get("foe_board", []).duplicate()
 		G["foe_secrets"] = int(opts.get("foe_secrets", 0))   # 黑白切的頭目：開場先蓋著幾個暗招
+		G["wheel"] = opts.get("wheel", {}).duplicate(true)   # 車輪戰：{n 第幾關, kind, rule 大魔王的規則}
 		if DB.CARDS.has(str(opts.get("field", ""))):
 			G.field = {id = str(opts.field), by = 1, stage = true}
 	G.players = [
@@ -9171,7 +9844,7 @@ func new_game(hero_id: String, ai_hero: String = "", deck0: Array = [], deck1: A
 		P(1)["cos"] = {all = true, look = {frame = 3, back = 2, table = 2}}   # 引趴斯波的電腦全身都是動態卡面（讓人眼饞）
 	elif net_mode == "" and level == LV_HARD:
 		P(1)["cos"] = {look = {frame = 2, back = 1, table = 1}}   # 困難的電腦也有一套外觀
-	if net_mode == "" and level >= LV_HARD and not opts.has("alias") and not str(G.mode) in ["cut", "story"]:
+	if net_mode == "" and level >= LV_HARD and not opts.has("alias") and not str(G.mode) in ["cut", "story", "wheel"]:
 		P(1).cos["title"] = "ai_boss" if boss else "ai_hard"
 	music(battle_track(boss, opts))
 	if boss:   # 引趴斯波：電腦生命比較多、銅板永遠多一枚、起手多拿幾張
@@ -9254,6 +9927,14 @@ func show_mulligan() -> void:
 				note += "　（對手 %s）" % "、".join(cedge)
 			if cnt != "":
 				note += "　" + cnt
+		if str(G.get("mode", "")) == "wheel" and not G.get("wheel", {}).is_empty():
+			var wn := int(G.wheel.n)
+			var wstg: Dictionary = META.wheel_stage(wn)
+			note = "無盡夜市車輪戰 第 %d 關（%s）　電腦：%s　你的生命 %d／%d　打贏 +%s 金幣" % [wn, META.WHEEL_KINDS[str(wstg.kind)].name, LEVELS[li].name,
+				P(0).hero.hp, P(0).hero.max_hp, money(META.wheel_pay(wn))]
+			var wedge: Array = wheel_edge_text(wstg)
+			if not wedge.is_empty():
+				note += "　（對手 %s）" % "、".join(wedge)
 		if str(G.get("mode", "")) == "story":
 			var th := str(G.story.hero)
 			var ti := int(G.story.i)
@@ -13004,7 +13685,7 @@ func meta_settle(base: int) -> int:
 			var k := mini(int(prof.streak), META.STREAK_MAX)
 			prof.streak = int(prof.streak) + 1
 			st.best_streak = maxi(int(st.best_streak), int(prof.streak))
-			if k > 0 and not str(G.get("mode", "")) in ["tour", "cut"]:   # 巡迴和黑白切的獎金另外算，不吃連勝加成
+			if k > 0 and not str(G.get("mode", "")) in ["tour", "cut", "wheel"]:   # 巡迴、黑白切、車輪戰的獎金另外算，不吃連勝加成
 				var bonus := roundi(base * META.STREAK_STEP * k)
 				extra += bonus
 				result_lines.append(["連勝 %d 場，獎金加 %d 成　+%d 金幣" % [int(prof.streak), k, bonus], MONEY])
@@ -13162,6 +13843,12 @@ func show_game_over() -> void:
 		style_button(mk_button(over_layer, Rect2(W / 2 + 10, by, 240, 64), "回主選單", 24, show_start), Color("c9c2dd"))
 	elif net_mode == "" and str(G.get("mode", "")) == "cut":
 		mk_button(over_layer, Rect2(W / 2 - 250, by, 240, 64), "回到地圖" if prof.cut.on else "看黑白切成績", 24, back_to_cut)
+		style_button(mk_button(over_layer, Rect2(W / 2 + 10, by, 240, 64), "回主選單", 24, show_start), Color("c9c2dd"))
+	elif net_mode == "" and str(G.get("mode", "")) == "wheel":
+		var wnext := "看車輪戰成績"
+		if prof.wheel.on:
+			wnext = "去補給站" if str(prof.wheel.phase) == "supply" else ("再打一次" if G.over == "draw" else "下一關")
+		mk_button(over_layer, Rect2(W / 2 - 250, by, 240, 64), wnext, 24, back_to_wheel)
 		style_button(mk_button(over_layer, Rect2(W / 2 + 10, by, 240, 64), "回主選單", 24, show_start), Color("c9c2dd"))
 	elif net_mode == "" and str(G.get("mode", "")) == "story":
 		var passed: bool = G.over == "win"
@@ -13837,6 +14524,11 @@ func dev_mode() -> void:
 			await dev_simcut(int(cp[0]), int(cp[1]) if cp.size() > 1 else 2, int(cp[2]) if cp.size() > 2 else 0)
 			get_tree().quit()
 			return
+		if a.begins_with("--simwheel="):   # 趟數[:玩家那邊的腦袋[:最多打到第幾關]]
+			var wp: PackedStringArray = a.get_slice("=", 1).split(":")
+			await dev_simwheel(int(wp[0]), int(wp[1]) if wp.size() > 1 else 2, int(wp[2]) if wp.size() > 2 else 30)
+			get_tree().quit()
+			return
 		if a.begins_with("--simhero="):
 			var hp: PackedStringArray = a.get_slice("=", 1).split(":")   # 每組對戰幾場[:腦袋[:牌組種類]]
 			await dev_simhero(int(hp[0]), int(hp[1]) if hp.size() > 1 else 1, int(hp[2]) if hp.size() > 2 else -1,
@@ -13899,6 +14591,10 @@ func dev_mode() -> void:
 				await dev_uitest_war9()
 				await dev_uitest_war10()
 				await dev_uitest_war_route()
+			elif OS.get_cmdline_user_args().has("--only=wheel"):   # 只跑無盡夜市車輪戰那一段
+				sim = true
+				await frames(3)
+				await dev_uitest_wheel()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
 				await frames(3)
@@ -16302,6 +16998,7 @@ func dev_uitest() -> void:
 	await dev_uitest_animal_kw()
 	await dev_uitest_cut()
 	dev_uitest_cut_save()
+	await dev_uitest_wheel()
 	var tf_bad: Array = []
 	for tf_id in DB.CARDS:
 		var tf_text := card_text(DB.CARDS[tf_id])
@@ -16385,7 +17082,7 @@ func dev_uitest_cut() -> void:
 	dev_check("攤販踢館按返回回到特殊模式", screen == "special")
 	prof.cut.on = false
 	prof.coins = 300
-	await dev_click(o + Vector2(640, 347))
+	await dev_click(o + Vector2(487, 347))
 	dev_check("特殊模式對戰裡的「夜市黑白切」打得開", screen == "cut" and not prof.cut.on)
 	await shot(OS.get_user_data_dir() + "/uitest_cut_intro.png")
 	await dev_click(o + Vector2(640, 586))
@@ -17100,6 +17797,402 @@ func dev_uitest_dice() -> void:
 	speed = slow
 	dev_dice = []
 	G.active = -1
+
+
+## 模擬無盡夜市車輪戰：電腦自己選牌（跟 --simcut 一樣的挑法）、挑加持；補給時生命少就回滿，不然挑加持或加卡，一路打到輸（或過了 cap 關）。
+## 印出平均過幾關、平均拿多少金幣、每一關的過關率和進場時的生命。例：--simwheel=300:2
+func dev_simwheel(count: int, lv: int = 2, cap: int = 30) -> void:
+	sim = true
+	fast_sim = true
+	speed = 0.0
+	dev_brain = lv
+	wheel_sim = true
+	var keep: Dictionary = prof.duplicate(true)
+	var tries: Array = []
+	var wins: Array = []
+	var hp_in: Array = []
+	var reach: Array = []
+	for i in cap + 2:
+		tries.append(0)
+		wins.append(0)
+		hp_in.append(0)
+		reach.append(0)
+	var total := 0
+	var coins := 0
+	var ids: Array = DB.HEROES.keys()
+	var by_hero := {}
+	for run in count:
+		var hid := str(ids[run % ids.size()])
+		prof.wheel = wheel_blank(hid)
+		wheel_fix()
+		var guard := 0
+		while prof.wheel.on and guard < 3000 and int(prof.wheel.stage) < cap:
+			guard += 1
+			var w: Dictionary = prof.wheel
+			match str(w.phase):
+				"draft":
+					var cheap: int = w.deck.filter(func(id: String) -> bool: return int(DB.CARDS[id].cost) <= 3).size()
+					var best: String = w.offer[0]
+					var best_s := -99.0
+					for id in w.offer:
+						var sc: float = DB.rar_of(id) + randf() * 1.2 + (0.8 if int(DB.CARDS[id].cost) <= 3 and cheap < 10 else 0.0)
+						if sc > best_s:
+							best_s = sc
+							best = id
+					wheel_take(best)
+				"boon":
+					wheel_boon(str(w.pick.pick_random()))
+				"supply":
+					if float(w.hp) <= float(w.max_hp) * 0.55:
+						wheel_supply("heal")
+					elif w.deck.size() < 30 and randf() < 0.4:
+						wheel_supply("card")
+					else:
+						wheel_supply("boon")
+				"card":
+					var top: String = w.cards[0]
+					for id in w.cards:
+						if DB.rar_of(id) > DB.rar_of(top):
+							top = id
+					wheel_card(top)
+				"swap":
+					var low: String = w.deck[0]
+					for id in w.deck:
+						if DB.rar_of(id) < DB.rar_of(low):
+							low = id
+					wheel_swap(low)
+				_:
+					var n := wheel_n()
+					var hp0 := int(w.hp)
+					var o := wheel_fight_opts()
+					new_game(str(w.hero), str(w.foe), w.deck, wheel_foe_deck(str(o.wheel.kind), int(o.level)), 0, 0, int(o.level), o)
+					for cc in P(0).hand:
+						if DB.CARDS[cc.id].cost >= 5:
+							mull_set[cc.uid] = true
+					await begin_play()
+					var g := 0
+					while G.over == "" and g < 200:
+						g += 1
+						await dev_auto_round()
+						if g % 5 == 0:
+							await get_tree().process_frame
+					await get_tree().process_frame
+					if G.over == "" or G.over == "draw":   # 打太久或平手：重打
+						continue
+					tries[n] += 1
+					hp_in[n] += hp0
+					if G.over == "win":
+						wins[n] += 1
+		var st := int(prof.wheel.stage)
+		total += st
+		coins += int(prof.wheel.earned)
+		for k in mini(st, cap) + 1:
+			reach[k] += 1
+		by_hero[hid] = by_hero.get(hid, [0, 0])
+		by_hero[hid][0] += st
+		by_hero[hid][1] += 1
+	prof = keep
+	wheel_sim = false
+	print("SIMWHEEL OK：%d 趟，腦袋 %d　平均過 %.2f 關　平均拿到 %.0f 金幣（入場費 %d）　過第 6 關 %.0f%%　過第 10 關 %.0f%%　過第 20 關 %.0f%%" % [count, lv,
+		float(total) / count, float(coins) / count, META.WHEEL_FEE, 100.0 * reach[mini(6, cap)] / count, 100.0 * reach[mini(10, cap)] / count, 100.0 * reach[mini(20, cap)] / count])
+	for n in range(1, cap + 1):
+		if tries[n] > 0:
+			print("　第 %d 關（%s）：過關率 %.0f%%（%d 次），進場平均生命 %.1f，走到這一關 %.0f%%" % [n, META.WHEEL_KINDS[META.wheel_kind(n)].name, 100.0 * wins[n] / tries[n], tries[n],
+				float(hp_in[n]) / tries[n], 100.0 * reach[n - 1] / count])
+	var hs: Array = []
+	for hid in by_hero:
+		hs.append("%s %.1f" % [DB.HEROES[hid].name, float(by_hero[hid][0]) / by_hero[hid][1]])
+	print("　各攤販平均過幾關：" + "　".join(hs))
+
+
+## 無盡夜市車輪戰（--uitest --only=wheel）：規則資料、挑攤販、選牌、招牌加持、對手和大魔王、補給三選一、牌組上限、存檔重開、收攤。
+func dev_uitest_wheel() -> void:
+	var o: Vector2 = stage.global_position
+	for n in fx.get_children():   # 上一個測試留下來的飄字，別擋到截圖
+		n.queue_free()
+	var keep: Dictionary = prof.duplicate(true)
+	var dir := OS.get_user_data_dir()
+	# 規則資料
+	dev_check("車輪戰：每 3 關強力攤販、每 10 關大魔王（30 的倍數也是大魔王）", META.wheel_kind(1) == "small" and META.wheel_kind(3) == "strong" and META.wheel_kind(9) == "strong"
+		and META.wheel_kind(10) == "boss" and META.wheel_kind(30) == "boss" and META.wheel_kind(12) == "strong" and META.wheel_kind(11) == "small")
+	var sum10 := 0
+	var sum6 := 0
+	for k in range(1, 11):
+		sum10 += META.wheel_pay(k)
+		if k <= 6:
+			sum6 += META.wheel_pay(k)
+	dev_check("車輪戰：過關獎金 100／300／1000，過 6 關剛好回本，前十關共 2500", META.wheel_pay(1) == 100 and META.wheel_pay(3) == 300 and META.wheel_pay(10) == 1000
+		and sum6 == META.WHEEL_FEE and sum10 == 2500 and META.WHEEL_FEE == 1000)
+	var s5: Dictionary = META.wheel_stage(5)
+	var s15: Dictionary = META.wheel_stage(15)
+	var s25: Dictionary = META.wheel_stage(25)
+	dev_check("車輪戰：越後面的對手越強（第二輪至少困難，第三輪引趴斯波，生命越來越多）", int(s15.level) >= 2 and int(s25.level) == 3 and int(s15.hp) > int(s5.hp)
+		and int(s25.hp) > int(s15.hp) and str(META.wheel_stage(20).kind) == "boss" and int(META.wheel_stage(1).level) == 0)
+	var bad: Array = []
+	for b in META.WHEEL_BOSSES:
+		if not STORY.WARS.has(str(b.war)):
+			bad.append(str(b.war))
+			continue
+		var bst: Dictionary = STORY.stages(str(b.war)).back()
+		if not bst.has("npc") or not STORY.CAST.has(str(bst.npc)) or not bst.has("rule") or bst.get("sr", {}).is_empty() or str(b.get("text", bst.rule[1])).length() > 90:
+			bad.append(str(b.war))
+	dev_check("車輪戰：十位大魔王都是戰役的頭目，都有規則，說明放得下 %s" % str(bad), bad.is_empty() and META.WHEEL_BOSSES.size() == STORY.WARS.size())
+	dev_check("第 10 關是寧夏的頭目，第 20 關艋舺，第 100 關苗栗，第 110 關又輪回寧夏", wheel_boss(10).war == "ningxia" and wheel_boss(20).war == "bangka"
+		and wheel_boss(100).war == "miaoli" and wheel_boss(110).war == "ningxia" and str(wheel_boss(100).npc) == "ml_granny")
+	dev_check("車輪戰的稱號：第 10、20、30 關", META.title("wheel10").get("goal", 0) == 10 and META.title("wheel30").get("stat", "") == "wheel_best")
+	# 入口
+	prof.wheel = {on = false}
+	prof.coins = 500
+	wheel_note = ""
+	wheel_hero = ""
+	show_start()
+	render_special()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_special.png")
+	await dev_click(o + Vector2(792, 347))
+	dev_check("特殊模式對戰裡的「無盡夜市車輪戰」打得開", screen == "wheel" and not prof.wheel.on)
+	await dev_click(o + Vector2(640, 586))
+	dev_check("金幣不夠就不能開始車輪戰", not prof.wheel.on and prof.coins == 500)
+	prof.coins = 1500
+	render_wheel()
+	await frames(2)
+	var hid := str(DB.HEROES.keys()[3])
+	await dev_click(o + Vector2(64 + 3 * 194 + 91, 378))
+	await frames(3)
+	dev_check("說明畫面可以自己挑攤販", wheel_hero == hid)
+	await shot(dir + "/uitest_wheel_intro.png")
+	var runs0 := int(prof.stats.wheel_runs)
+	await dev_click(o + Vector2(640, 586))
+	var w: Dictionary = prof.wheel
+	dev_check("付 1000 金幣開始：用挑的那位攤販，先兩張挑一張", w.on and prof.coins == 500 and str(w.hero) == hid and str(w.phase) == "draft" and w.offer.size() == 2
+		and int(prof.stats.wheel_runs) == runs0 + 1)
+	await frames(2)
+	await shot(dir + "/uitest_wheel_draft.png")
+	await dev_click(o + Vector2(464, 320))
+	w = prof.wheel
+	dev_check("點一張卡就放進牌組，再出兩張", w.deck.size() == 1 and w.offer.size() == 2)
+	var guard := 0
+	while str(prof.wheel.phase) == "draft" and guard < 60:
+		guard += 1
+		wheel_take(str(prof.wheel.offer[0]))
+	w = prof.wheel
+	var legal := true
+	for id in w.deck:
+		if cut_count(w.deck, id) > DB.limit_of(id) or not DB.usable(id, hid) or DB.CARDS[id].type == "quest":
+			legal = false
+	dev_check("挑滿 20 張：牌組合法，接著三個招牌加持挑一個", w.deck.size() == META.WHEEL_DECK and legal and str(w.phase) == "boon" and w.pick.size() == 3)
+	await frames(2)
+	await shot(dir + "/uitest_wheel_boon.png")
+	await dev_click(o + Vector2(415, 320))
+	w = prof.wheel
+	dev_check("挑了加持就上路：第 1 關是一般攤販，對手不是自己", cut_boon_n_of(w.boons) == 1 and str(w.phase) == "road" and DB.HEROES.has(str(w.foe)) and str(w.foe) != hid
+		and wheel_n() == 1 and str(wheel_foe_info().kind) == "small")
+	await frames(2)
+	await shot(dir + "/uitest_wheel_road.png")
+	# 存檔重開：進度原封不動
+	var saved: String = JSON.stringify(prof.wheel)
+	prof.wheel = {on = false}
+	load_wheel(JSON.parse_string(saved))
+	dev_check("關掉重開：車輪戰的進度原封不動", JSON.stringify(prof.wheel) == saved)
+	w = prof.wheel
+	# 開打
+	w.hp = 22
+	render_wheel()
+	await frames(2)
+	await dev_click(o + Vector2(620, 562))
+	dev_check("開打：攤販的生命是帶進來的，牌組是挑的那 20 張", not G.is_empty() and str(G.mode) == "wheel" and P(0).hero.hp == 22 and P(0).hero.max_hp == int(w.max_hp)
+		and P(0).deck.size() + P(0).hand.size() == META.WHEEL_DECK and str(P(1).hero_id) == str(w.foe) and P(0).boons == w.boons)
+	G.first = 0
+	confirm_mulligan()
+	await dev_wait_idle()
+	var coins0 := int(prof.coins)
+	var foe1 := str(w.foe)
+	P(0).hero.hp = 12
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打贏第 1 關：生命帶著走、當場拿 100 金幣，還沒到補給", int(w.stage) == 1 and int(w.hp) == 12 + META.WHEEL_WIN_HEAL and int(w.earned) == 100
+		and int(prof.coins) - coins0 >= 100 and int(prof.coins) - coins0 < 300 and str(w.phase) == "road" and str(w.foe) != foe1 and str(w.foe) != hid)
+	await frames(2)
+	await shot(dir + "/uitest_wheel_win.png")
+	back_to_wheel()
+	await frames(2)
+	dev_check("打完回到車輪戰，下一關是第 2 關", screen == "wheel" and wheel_n() == 2)
+	# 平手：重打
+	wheel_fight()
+	G.first = 0
+	confirm_mulligan()
+	await dev_wait_idle()
+	P(0).hero.hp = 0
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("平手：這一關再打一次，生命照打之前", w.on and int(w.stage) == 1 and int(w.hp) == 12 + META.WHEEL_WIN_HEAL and str(w.phase) == "road")
+	back_to_wheel()
+	# 第 2 關打贏：補給三樣挑一樣
+	var lines: Array = []
+	var gain := wheel_after_fight("win", 9, lines)
+	dev_check("過了第 2 關：進補給站（打贏回 3 點生命）", gain == 100 and int(w.stage) == 2 and str(w.phase) == "supply" and int(w.hp) == 9 + META.WHEEL_WIN_HEAL and META.WHEEL_WIN_HEAL == 3)
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_supply.png")
+	await dev_click(o + Vector2(415, 320))
+	dev_check("補給挑「生命回滿」", int(w.hp) == int(w.max_hp) and str(w.phase) == "road")
+	gain = wheel_after_fight("win", int(w.max_hp), lines)
+	dev_check("第 3 關是強力攤販：+300 金幣，單數關沒有補給", gain == 300 and int(w.stage) == 3 and str(w.phase) == "road")
+	wheel_after_fight("win", int(w.max_hp), lines)
+	dev_check("生命是滿的時候不能挑「生命回滿」", str(w.phase) == "supply")
+	wheel_supply("heal")
+	dev_check("滿血挑回滿沒有反應", str(w.phase) == "supply")
+	wheel_supply("card")
+	dev_check("補給挑「加一張卡」：三張挑一張", str(w.phase) == "card" and w.cards.size() == 3)
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_card.png")
+	var add: String = str(w.cards[1])
+	await dev_click(o + Vector2(316 + 206 + 99, 320))
+	dev_check("挑的那張放進牌組，變成 21 張", w.deck.size() == 21 and w.deck.has(add) and str(w.phase) == "road" and w.cards.is_empty())
+	# 牌組上限 40 張：滿了要換掉一張
+	var fill: Array = cut_roll_cards(hid, w.deck, 30)
+	for id in fill:
+		if w.deck.size() < META.WHEEL_DECK_MAX and not cut_full(w.deck, id):
+			w.deck.append(id)
+	guard = 0
+	while w.deck.size() < META.WHEEL_DECK_MAX and guard < 20:
+		guard += 1
+		for id in cut_roll_cards(hid, w.deck, 5):
+			if w.deck.size() < META.WHEEL_DECK_MAX and not cut_full(w.deck, id):
+				w.deck.append(id)
+	w.phase = "supply"
+	wheel_supply("card")
+	var take: String = str(w.cards[0])
+	wheel_card(take)
+	dev_check("牌組滿 40 張再加卡：先挑要換掉哪一張", w.deck.size() == META.WHEEL_DECK_MAX and str(w.phase) == "swap" and str(w.take) == take)
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_swap.png")
+	wheel_swap_cancel()
+	dev_check("可以回去重新挑卡（三張還是原來那三張）", str(w.phase) == "card" and w.cards.has(take) and w.cards.size() == 3)
+	wheel_card(take)
+	var out: String = str(w.deck[0])
+	var out_n: int = w.deck.count(out)
+	wheel_swap(out)
+	dev_check("換掉一張：牌組還是 40 張，新卡進來、舊卡少一張", w.deck.size() == META.WHEEL_DECK_MAX and w.deck.has(take) and w.deck.count(out) == out_n - 1 + (1 if take == out else 0)
+		and str(w.phase) == "road")
+	wheel_view = "deck"
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_deck.png")
+	wheel_show_deck(false)
+	# 沒有上限的招牌加持
+	w.boons = {hp = 3, heal = 2, atk = 1}
+	var seen_hp := false
+	var seen_atk := false
+	for i in 40:
+		var r: Array = META.roll_boons(w.boons, hid, 3, w.deck, META.WHEEL_NOCAP)
+		seen_hp = seen_hp or r.has("hp") or r.has("heal")
+		seen_atk = seen_atk or r.has("atk")
+	dev_check("車輪戰：多一碗、養生湯疊滿了還會出現，重口味（上限 1）不會", seen_hp and not seen_atk and META.wheel_boon_max("hp") > 3 and META.wheel_boon_max("atk") == 1)
+	var mh := int(w.max_hp)
+	w.phase = "supply"
+	wheel_supply("boon")
+	w.pick = ["hp", "heal", "sturdy"]
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_boon2.png")
+	wheel_boon("hp")
+	dev_check("第四個多一碗：生命上限再 +6", int(w.boons.hp) == 4 and int(w.max_hp) == mh + 6 and str(w.phase) == "road")
+	saved = JSON.stringify(prof.wheel)
+	prof.wheel = {on = false}
+	load_wheel(JSON.parse_string(saved))
+	w = prof.wheel
+	dev_check("存檔重開：超過一般上限的加持、40 張的牌組都還在", int(w.boons.get("hp", 0)) == 4 and w.deck.size() == META.WHEEL_DECK_MAX and JSON.stringify(w) == saved)
+	new_game(hid, str(w.foe), w.deck, [], 0, 0, 1, wheel_fight_opts())
+	dev_check("對戰裡四個多一碗不會重複加生命（生命照帶進來的算）", P(0).hero.max_hp == int(w.max_hp) and boon(0, "hp") == 4)
+	show_start()
+	# 大魔王
+	w.stage = 9
+	w.foe = ""
+	w.last = ""
+	wheel_fix()
+	var info := wheel_foe_info()
+	var bo := wheel_fight_opts()
+	dev_check("第 10 關：寧夏的總舖師帶著千歲宴的規則", str(info.kind) == "boss" and str(info.name) == str(STORY.CAST.nx_chef.name) and not info.rule.is_empty()
+		and str(w.foe) == STORY.foe_hero(wheel_boss(10).st, hid) and bo.get("big", false) == true and bo.has("alias") and str(bo.sr.get("wave", "")) == "egg")
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_boss.png")
+	wheel_fight()
+	dev_check("大魔王開打：名字是頭目的，規則帶進對戰，說明列在上面", str(G.mode) == "wheel" and hero_name(1) == str(STORY.CAST.nx_chef.name) and str(G.sr.get("wave", "")) == "egg"
+		and mode_note().contains("千歲宴") and P(1).deck.size() + P(1).hand.size() >= DB.DECK_SIZE - 1)
+	await frames(2)
+	await shot(dir + "/uitest_wheel_boss_mull.png")
+	G.first = 0
+	confirm_mulligan()
+	await dev_wait_idle()
+	var crumbs0 := int(prof.crumbs)
+	var bosses0 := int(prof.stats.wheel_bosses)
+	coins0 = int(prof.coins)
+	P(0).hero.hp = 20
+	P(1).hero.hp = 0
+	check_over()
+	dev_check("打倒大魔王：+1000 金幣、+40 屑屑，記一次，雙數關有補給，拿到稱號「車輪戰好手」", int(w.stage) == 10 and int(prof.coins) - coins0 >= 1000
+		and int(prof.crumbs) - crumbs0 >= META.WHEEL_BOSS_CRUMBS and int(prof.stats.wheel_bosses) == bosses0 + 1 and str(w.phase) == "supply"
+		and int(prof.stats.wheel_best) >= 10 and title_have(META.title("wheel10")))
+	await frames(2)
+	await shot(dir + "/uitest_wheel_boss_win.png")
+	back_to_wheel()
+	wheel_supply("heal")
+	# 第 11 關：第二輪
+	dev_check("第 11 關進第二輪：對手至少是困難，生命比第 1 關多 8 點，強力攤販改用完整牌組", wheel_n() == 11 and int(wheel_fight_opts().level) >= 2
+		and int(wheel_fight_opts().foe_hp) == int(META.WHEEL_STAGES[0].hp) + META.WHEEL_LAP_HP and not META.wheel_stage(13).has("pow") and int(META.wheel_stage(3).pow) < 15
+		and wheel_edge_text({level = 0, hp = -6, cards = 0, coin = 0}) == ["生命 −6"])
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_lap2.png")
+	# 打到一半離開算輸
+	wheel_fight()
+	G.first = 0
+	confirm_mulligan()
+	await dev_wait_idle()
+	coins0 = int(prof.coins)
+	show_start()
+	dev_check("打到一半離開：算輸，這一趟結束，拿到的金幣不會收回", not prof.wheel.on and int(prof.coins) == coins0 and wheel_note != "" and int(prof.stats.wheel_best) >= 10)
+	render_wheel()
+	await frames(2)
+	await shot(dir + "/uitest_wheel_over.png")
+	dev_check("結束後回到說明畫面，顯示上次的成績", screen == "wheel" and wheel_note.contains("10"))
+	# 輸了
+	prof.coins = 1000
+	wheel_hero = "chicken"
+	wheel_begin()
+	while str(prof.wheel.phase) == "draft":
+		wheel_take(str(prof.wheel.offer[1]))
+	wheel_boon(str(prof.wheel.pick[2]))
+	wheel_fight()
+	G.first = 0
+	confirm_mulligan()
+	await dev_wait_idle()
+	P(0).hero.hp = 0
+	check_over()
+	dev_check("第 1 關就輸：這一趟結束，沒有金幣", not prof.wheel.on and int(prof.wheel.earned) == 0 and result_note.contains("車輪戰結束"))
+	back_to_wheel()
+	# 自己收攤
+	prof.coins = 1000
+	wheel_begin()
+	wheel_quit()
+	dev_check("收攤要按兩下：第一下只是問", prof.wheel.on)
+	wheel_quit()
+	dev_check("第二下才真的收攤", not prof.wheel.on and wheel_note.contains("收攤"))
+	# 壞掉的存檔
+	prof.wheel = {on = false}
+	load_wheel({on = true, hero = "nobody"})
+	load_wheel({on = true, hero = "chicken", phase = "road", deck = ["no_such_card"], stage = 4.0, hp = 500.0, boons = {hp = 500.0, no_such = 2.0}})
+	w = prof.wheel
+	dev_check("存檔怪怪的：沒有的攤販不讀；牌不夠就回去選牌，數字拉回範圍內", w.on and str(w.phase) == "draft" and w.deck.is_empty() and w.offer.size() == 2
+		and int(w.hp) <= int(w.max_hp) and int(w.boons.hp) == META.WHEEL_NOCAP_MAX and not w.boons.has("no_such") and int(w.stage) == 4)
+	show_start()
+	prof = keep
+	wheel_note = ""
+	wheel_view = ""
 
 
 ## 介面測試：攤販表情、黑白切加辣、多副牌組、牌組代碼（--uitest --only=books）。

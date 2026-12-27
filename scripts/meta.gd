@@ -153,6 +153,95 @@ const CUT_ACTS := [
 		boss = {level = 3, hp = 22, cards = 1, coin = 2, secrets = 3}, change = 30, boss_change = 0},
 ]
 
+# ---- 無盡夜市車輪戰：付 WHEEL_FEE 入場，自己挑一位攤販；兩張卡挑一張，挑滿 WHEEL_DECK 張，再從三個招牌加持裡挑一個。
+#      接著一關一關打隨機的對手，打到輸為止，攤販的生命一路帶著走。每 WHEEL_STRONG 關是強力攤販，每 WHEEL_BOSS 關是夜市大魔王
+#      （明星夜市戰役的頭目，帶著自己那一章的規則）。每過 WHEEL_SUPPLY 關補給一次，三樣挑一樣：生命回滿、加一張卡、招牌加持。
+#      過關的金幣當場發：WHEEL_PAY。
+const WHEEL_FEE := 1000
+const WHEEL_DECK := 20            # 一開始挑幾張牌
+const WHEEL_DECK_MAX := 40        # 牌組最多幾張（滿了再加卡，要換掉一張）
+const WHEEL_HP := 30              # 攤販一開始的生命上限
+const WHEEL_WIN_HEAL := 3         # 每打贏一場回幾點生命
+const WHEEL_SUPPLY := 2           # 每過幾關補給一次
+const WHEEL_STRONG := 3           # 每幾關是強力攤販
+const WHEEL_BOSS := 10            # 每幾關是夜市大魔王
+const WHEEL_PAY := {small = 100, strong = 300, boss = 1000}
+const WHEEL_BOSS_CRUMBS := 40     # 打倒大魔王另外給的屑屑
+const WHEEL_NOCAP := ["hp", "heal", "sturdy", "redpack"]   # 在車輪戰裡沒有數量上限的招牌加持
+const WHEEL_NOCAP_MAX := 99
+const WHEEL_KINDS := {
+	small = {name = "一般攤販", short = "", col = "d8cfee"},
+	strong = {name = "強力攤販", short = "強", col = "ffb84a"},
+	boss = {name = "夜市大魔王", short = "王", col = "ff6a5a"},
+}
+## 第 1～10 關的對手。level 電腦難度；hp／cards／coin 對手多幾點生命（負的是比較少）、起手多幾張牌、多幾枚銅板。
+## 一般攤販的牌組照玩家牌組的強度配（跟電腦對戰一樣）；強力攤販和大魔王是基本牌組換上 pow 張強卡，99 是整副完整牌組。
+## 數值是用 --simwheel 量出來的（2026-12-27，各 600 趟）：困難腦袋平均過 6.7 關、64% 過第 6 關（回本）、13% 打倒第 10 關的大魔王；
+## 普通腦袋平均過 4.8 關。每一關的過關率（困難腦袋）大約 97／94／90／95／96／86／78／79／82／41%。
+## 「普通」的電腦比「簡單」強很多（同樣條件過關率差 15 點以上），所以前六關都用簡單的腦袋，靠生命、起手牌和牌組強度往上加。
+const WHEEL_STAGES := [
+	{level = 0, hp = -6, cards = 0, coin = 0},
+	{level = 0, hp = -3, cards = 0, coin = 0},
+	{level = 0, hp = 6, cards = 1, coin = 0, pow = 4},     # 3 強
+	{level = 0, hp = 4, cards = 0, coin = 0},
+	{level = 0, hp = 6, cards = 1, coin = 0},
+	{level = 0, hp = 8, cards = 1, coin = 0, pow = 8},     # 6 強
+	{level = 1, hp = -4, cards = 0, coin = 0},
+	{level = 1, hp = 0, cards = 0, coin = 0},
+	{level = 1, hp = 4, cards = 0, coin = 0, pow = 10},    # 9 強
+	{level = 2, hp = 8, cards = 0, coin = 0, pow = 99},    # 10 大魔王
+]
+## 第 11 關以後：每多一輪（十關）對手再多 WHEEL_LAP_HP 點生命；第二輪起至少是「困難」，第三輪起是「引趴斯波」。
+## 起手牌每兩輪多一張（第二輪先加一張），銅板每兩輪多一枚。
+const WHEEL_LAP_HP := 8
+## 大魔王照這個順序輪流登場，十位都出過了就從頭再來。war：戰役哪一章的頭目；text：規則的說明（沒寫就用戰役那一關的）。
+const WHEEL_BOSSES := [
+	{war = "ningxia", text = "每四個回合端出一個滷蛋衛兵；生命剩一半以下時，再端出一個蚵仔煎盾衛和一個蚵仔小兵。"},
+	{war = "bangka", text = "每五個回合爬出一條有毒的小青蛇；生命剩一半以下時，再爬出兩條。"},
+	{war = "airfield", text = "每兩個回合飛來一架紙飛機（1/1，上場就能攻擊）；生命剩一半以下時，再飛來三架。"},
+	{war = "gongguan", text = "場上先坐著兩位社員（1/2【擋路】），每三個回合再來一位；生命剩一半以下時，再來三位。"},
+	{war = "jingmei", text = "這一攤傳了三代：阿公倒下後阿爸接手（24 點生命），阿爸倒下後孫女接手（20 點生命），接手時各帶兩個滷蛋衛兵。"},
+	{war = "bitan"},
+	{war = "taoyuan"},
+	{war = "zhongli"},
+	{war = "hsinchu"},
+	{war = "miaoli"},
+]
+
+
+## 第 n 關（1 起算）是哪一種對手：small 一般攤販、strong 強力攤販、boss 夜市大魔王。
+static func wheel_kind(n: int) -> String:
+	if n % WHEEL_BOSS == 0:
+		return "boss"
+	return "strong" if n % WHEEL_STRONG == 0 else "small"
+
+
+static func wheel_pay(n: int) -> int:
+	return int(WHEEL_PAY[wheel_kind(n)])
+
+
+## 第 n 關（1 起算）的對手：{kind, level, hp, cards, coin}。
+static func wheel_stage(n: int) -> Dictionary:
+	n = maxi(1, n)
+	var lap := (n - 1) / WHEEL_STAGES.size()
+	var s: Dictionary = WHEEL_STAGES[(n - 1) % WHEEL_STAGES.size()].duplicate()
+	s["kind"] = wheel_kind(n)
+	if lap > 0:
+		s.level = 3 if lap >= 2 else maxi(int(s.level), 2)
+		s.erase("pow")   # 第二輪起，強力攤販和大魔王都是整副完整牌組
+		s.hp = int(s.hp) + WHEEL_LAP_HP * lap
+		s.cards = int(s.cards) + (lap + 1) / 2
+		s.coin = int(s.coin) + lap / 2
+	return s
+
+
+## 這個招牌加持在車輪戰裡最多疊幾個。
+static func wheel_boon_max(id: String) -> int:
+	if not BOONS.has(id):
+		return 0
+	return WHEEL_NOCAP_MAX if WHEEL_NOCAP.has(id) else int(BOONS[id].max)
+
+
 ## 第 act 段（0 起算）第 col 個路口的打架攤對手；col == CUT_COLS 是頭目。
 static func cut_foe_stage(act: int, col: int) -> Dictionary:
 	var a: Dictionary = CUT_ACTS[clampi(act, 0, CUT_ACTS.size() - 1)]
@@ -438,6 +527,11 @@ const TITLES := [
 	{id = "spice3", name = "中辣老饕", how = "夜市黑白切全破「中辣」", stat = "spice", goal = 3},
 	{id = "spice4", name = "大辣傳說", how = "夜市黑白切全破「大辣」", stat = "spice", goal = 4, say = "不辣，不叫夜市。",
 		show = {move = "rise", img = "chili", cols = ["ff4a2a", "ff9a3a", "ffe14d"]}},
+	{id = "wheel10", name = "車輪戰好手", how = "無盡夜市車輪戰打倒第 10 關的大魔王", stat = "wheel_best", goal = 10},
+	{id = "wheel20", name = "夜市不倒翁", how = "無盡夜市車輪戰打倒第 20 關的大魔王", stat = "wheel_best", goal = 20, say = "下一位。",
+		show = {move = "dash", img = "champion", cols = ["ff8fb0", "ffd23f", "ffffff"]}},
+	{id = "wheel30", name = "無盡夜市之王", how = "無盡夜市車輪戰打倒第 30 關的大魔王", stat = "wheel_best", goal = 30, say = "這條夜市沒有盡頭，我也沒有。",
+		show = {move = "burst", img = "champion", cols = ["ff5a8a", "ffd23f", "7bd0ff"]}},
 	{id = "h_chicken", name = "油鍋宗師", hero = "chicken", say = "油溫到了，客官小心。", show = {move = "rise", img = "cutlet", cols = ["ffb03a", "ff6a2a", "ffe08a"]}},
 	{id = "h_boba", name = "珍珠女皇", hero = "boba", say = "珍珠聽令，全軍出動！", show = {move = "rain", img = "pearl", cols = ["d9a878", "b08aff", "ffffff"]}},
 	{id = "h_tofu", name = "手路菜國寶", hero = "tofu", say = "六十年的手藝，慢慢來。", show = {move = "swirl", img = "douhua", cols = ["ffd0e0", "fff5e0", "9be38a"]}},
@@ -575,13 +669,13 @@ static func daily_rule(day: String = "") -> String:
 
 
 ## 給玩家挑的 n 個加持（已經疊滿的、別位攤販專屬的不會出現）。hero：這次用的攤販。
-## deck：給了的話，要求牌組裡有某種卡的加持（need）只在有那種卡時才會出現。
-static func roll_boons(have: Dictionary, hero: String = "", n: int = 3, deck = null) -> Array:
+## deck：給了的話，要求牌組裡有某種卡的加持（need）只在有那種卡時才會出現。nocap：這幾個不管疊了幾個都還會出現（車輪戰）。
+static func roll_boons(have: Dictionary, hero: String = "", n: int = 3, deck = null, nocap: Array = []) -> Array:
 	var ids: Array = []
 	for id in BOONS:
 		if deck is Array and BOONS[id].has("need") and not deck.any(func(c) -> bool: return DB.CARDS.has(str(c)) and DB.CARDS[str(c)].type == str(BOONS[id].need)):
 			continue
-		if int(have.get(str(id), 0)) < int(BOONS[id].max) and boon_for(str(id), hero):
+		if (int(have.get(str(id), 0)) < int(BOONS[id].max) or (nocap.has(str(id)) and int(have.get(str(id), 0)) < WHEEL_NOCAP_MAX)) and boon_for(str(id), hero):
 			ids.append(str(id))   # 存成一般字串：之後要跟存檔讀回來的比
 	ids.shuffle()
 	return ids.slice(0, n)
