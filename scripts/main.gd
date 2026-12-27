@@ -6625,7 +6625,8 @@ func mk_minion(id: String, pi: int) -> Dictionary:
 		atk = d.atk + more_atk, hp = d.hp + more_hp, max_hp = d.hp + more_hp,
 		taunt = kw.has("taunt"), shield = kw.has("shield") or fld("lid") > 0,
 		sick = sick, attacks_left = 1, hit_at = -9999, frozen = cold,
-		stealth = kw.has("stealth"), poison = kw.has("poison"), lifesteal = kw.has("lifesteal"), reborn = kw.has("reborn"),
+		stealth = kw.has("stealth") or srule("fog") > 0, poison = kw.has("poison"), lifesteal = kw.has("lifesteal"), reborn = kw.has("reborn"),
+		born = int(G.get("turn", 0)),
 	}
 
 
@@ -7711,6 +7712,10 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"guest":
 				for i in n:
 					guest_card(pi)
+			"age":   # 守甕阿婆：之前的回合就在場上的其他友方手下各 +a/+h（這回合才上場的不算）
+				for m in my.board:
+					if (me == null or m.uid != me.uid) and m.hp > 0 and int(m.get("born", -1)) < int(G.turn):
+						buff(m, e.a, e.h)
 			"gust":   # 米粉當家：一個隨機的敵方手下吹回手牌，再抽牌
 				var blown: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
 				if not blown.is_empty():
@@ -8031,6 +8036,29 @@ func story_heir() -> bool:
 	snd("summon", 0.9, 1.0, 0.08)
 	render()
 	return true
+
+
+## 戰役的「存進甕裡」：回合結束時沒花完的銅板，最多留幾枚到下個回合。回傳存了幾枚。
+func story_jar_save(pi: int) -> int:
+	if srule("jar") <= 0:
+		return 0
+	var p := P(pi)
+	var n := mini(srule("jar"), int(p.coins))
+	p["jar"] = n
+	if n > 0:
+		log_msg("%s把 %d 枚銅板存進甕裡" % [who(pi), n])
+		float_text(p.hero.uid, "存 %d 枚" % n, Color("ffd23f"), "buff")
+	return n
+
+
+## 回合開始時把甕裡的銅板拿出來用。回傳拿出幾枚。
+func story_jar_open(pi: int) -> int:
+	var p := P(pi)
+	var n := int(p.get("jar", 0))
+	p["jar"] = 0
+	if n > 0:
+		log_msg("%s從甕裡拿出 %d 枚銅板" % [who(pi), n])
+	return n
 
 
 ## 戰役的「九降風」：一陣大風，雙方最右邊（最晚上場）的手下被吹回手牌。
@@ -8383,7 +8411,7 @@ func start_turn(pi: int) -> void:
 		float_text(P(0).hero.uid, "十點了，不能叫賣！", Color("9fd8ff"), "buff")
 	var p := P(pi)
 	p.max_coins = mini(MAX_COINS, p.max_coins + 1)
-	p.coins = mini(MAX_COINS, p.max_coins + srule("bargain"))
+	p.coins = mini(MAX_COINS, p.max_coins + srule("bargain") + story_jar_open(pi))
 	p.power_used = false
 	p["mplay"] = 0
 	p["tplay"] = 0
@@ -8410,8 +8438,9 @@ func start_turn(pi: int) -> void:
 	if boon(pi, "heal") > 0:
 		heal(p.hero, 2 * boon(pi, "heal"))
 	if srule("splash") > 0 and pi == G.first and round_no() % srule("splash") == 0 and not all_minions().is_empty():   # 戰役的「定時放水」
-		log_msg("放水了：場上所有手下受到 1 點傷害")
-		float_text(P(pi).hero.uid, "放水！", Color("9fd8ff"), "buff")
+		var splash_say: Array = G.sr.get("splash_say", ["放水了", "放水！"])   # 苗栗篇的「炸龍」用同一條規則，換個說法
+		log_msg("%s：場上所有手下受到 1 點傷害" % str(splash_say[0]))
+		float_text(P(pi).hero.uid, str(splash_say[1]), Color("9fd8ff"), "buff")
 		for m in all_minions():
 			damage(m, 1)
 		render()
@@ -8462,6 +8491,7 @@ func end_turn(pi: int) -> void:
 		heal(P(pi).hero, srule("tea"))
 		render()
 		await wait(0.25)
+	story_jar_save(pi)
 	thaw(pi)
 	await resolve_deaths()
 
@@ -8670,8 +8700,8 @@ func minion_value(m: Dictionary) -> float:
 		v += 1.5
 	if m.shield:
 		v += maxf(1.0, m.atk * 0.5)
-	if m.get("stealth", false):
-		v += 1.0 + m.atk * 0.3
+	if m.get("stealth", false) and srule("fog") == 0:   # 戰役的「起霧」：大家都躲著，躲著不算優勢，不然電腦會捨不得出手
+		v += 0.4 + m.atk * 0.1
 	if m.get("poison", false):
 		v += 2.5 if m.atk > 0 else 0.5
 	if m.get("lifesteal", false):
@@ -13867,6 +13897,7 @@ func dev_mode() -> void:
 				await dev_uitest_war7()
 				await dev_uitest_war8()
 				await dev_uitest_war9()
+				await dev_uitest_war10()
 				await dev_uitest_war_route()
 			elif OS.get_cmdline_user_args().has("--only=cut"):   # 只跑夜市黑白切那一段
 				sim = true
@@ -16292,6 +16323,7 @@ func dev_uitest() -> void:
 	await dev_uitest_war7()
 	await dev_uitest_war8()
 	await dev_uitest_war9()
+	await dev_uitest_war10()
 	await dev_uitest_war_route()
 	await dev_uitest_books()
 	await dev_uitest_dice()   # 要放最後：這一段會把工作室的卡載進來
@@ -17881,7 +17913,7 @@ func dev_uitest_war2() -> void:
 	var order_ok := true
 	for k in wars.size():
 		order_ok = order_ok and int(STORY.WARS[wars[k]].stop) == k + 1 and not DB.HEROES.has(str(wars[k]))
-	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 9)
+	dev_check("章節照順序排：第幾站跟順序對得上，代號不跟攤販重複", order_ok and wars.size() == 10)
 
 	# ---- 章節要照順序開放
 	prof.story = {done = {}, fails = {}}
@@ -19315,6 +19347,189 @@ func dev_uitest_war_route() -> void:
 	war_view = ""
 	prof = keep
 	meta_on = keep_meta
+	save_profile()
+	show_start()
+
+
+## 明星夜市戰役第十章（苗栗英才夜市篇）：資料、開放順序、「起霧」和「存進甕裡」兩條新規則、限定獎勵。
+func dev_uitest_war10() -> void:
+	var o: Vector2 = stage.global_position
+	var dir := OS.get_user_data_dir()
+	var keep: Dictionary = prof.duplicate(true)
+	var keep_hero := my_hero
+	var keep_meta := meta_on
+	meta_on = true
+	prof.login = {day = META.today(), n = 1}   # 不要跳出每日簽到
+	prof.tutor = true
+	for n in fx.get_children():
+		n.queue_free()
+	show_start()
+	var wid := "miaoli"
+	var stages: Array = STORY.stages(wid)
+	var fixed: Array = []
+	var bad: Array = dev_war_bad(wid, fixed)
+	fixed.sort()
+	var all_heroes: Array = DB.HEROES.keys().map(func(h) -> String: return str(h))
+	all_heroes.sort()
+	if not bad.is_empty():
+		print("戰役資料有問題：", bad)
+	dev_check("苗栗英才夜市篇八關：卡片、規則、角色、牌組、獎勵都對，字也放得下", stages.size() == 8 and bad.is_empty())
+	dev_check("苗栗篇前六關六位攤販各上場一次，最後兩關自己挑", fixed == all_heroes and str(stages[6].hero) == "" and str(stages[7].hero) == "")
+	var gifts: Array = ["ml_berry", "ml_woodlion", "ml_granny"]
+	dev_check("苗栗篇的限定卡不在卡池裡，圖鑑和編牌組看得到", gifts.all(func(id: String) -> bool:
+		return not DB.pool().has(id) and not DB.pack_pool("base").has(id) and DB.pool("neutral", "", true).has(id) and art_tex(id) != null))
+	dev_check("苗栗篇造型、卡背和七位角色的圖都在", art_tex(str(META.SKINS.ml_firedragon.img)) != null and art_tex(str(META.WAR_BACKS[9].img)) != null
+		and ["ml_station", "ml_picker", "ml_bomber", "ml_carver", "ml_milk", "ml_bantiao", "ml_granny"].all(func(id: String) -> bool:
+			return STORY.CAST.has(id) and art_tex(str(STORY.CAST[id].img)) != null))
+	dev_check("守甕阿婆有自己的登場動畫，難度是兩顆星", ACTS.key_of("ml_granny") == "jars" and int(STORY.WARS[wid].get("stars", 1)) == 2)
+
+	# ---- 開放順序
+	prof.story = {done = {ningxia = 8, bangka = 8, airfield = 8, gongguan = 8, jingmei = 8, bitan = 8, taoyuan = 8, zhongli = 8}, fails = {}}
+	prof.extras = {}
+	prof.skins = {}
+	prof.title = ""
+	for id in gifts:
+		prof.cards.erase(id)
+	war_pick = {}
+	war_view = ""
+	tale_hero = ""
+	dev_check("第十章要第九章全破才開放", not war_open(wid) and war_now() == "hsinchu")
+	prof.story.done["hsinchu"] = 8
+	dev_check("第九章全破：第十章開放", war_open(wid) and war_now() == wid)
+	render_special()
+	await frames(2)
+	await dev_click(o + Vector2(1035, 347))
+	await frames(2)
+	dev_check("進戰役直接停在第十章", screen == "story" and war_view == wid)
+	var texts: Array = []
+	for nd in start_layer.find_children("*", "Label", true, false):
+		texts.append(str(nd.text))
+	dev_check("首頁寫著「第 10 站」「苗栗」「難度 ★★」，路線上看得到英才夜市和新竹城隍廟",
+		texts.any(func(x: String) -> bool: return x.contains("第 10 站") and x.contains("苗栗") and x.contains("難度 ★★")) and texts.has("英才夜市") and texts.has("新竹城隍廟"))
+	await shot(dir + "/uitest_war10.png")
+	await dev_click(o + Vector2(600, 150))
+	dev_check("進第一關：上場的是劇情指定的豆花阿嬤", screen == "tale" and tale_hero == wid and tale_at == 0 and tale_me() == "tofu")
+	await frames(2)
+	await shot(dir + "/uitest_war10_tale.png")
+
+	# ---- 八關的規則和獎勵
+	await dev_story_at(wid, 0)
+	var mine: Dictionary = mk_minion("egg", 0)
+	var theirs: Dictionary = mk_minion("egg", 1)
+	P(0).board = [mine]
+	P(1).board = [theirs]
+	dev_check("第一關：對手是老站長；起霧，手下上場時都有【躲攤下】（敵人指定不到），每回合多抽一張牌", hero_name(1) == "老站長" and srule("fog") == 1
+		and bool(mine.stealth) and bool(theirs.stealth) and hidden(theirs) and rule("crowd"))
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war10_fog.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 1)
+	P(0)["cplay"] = 0
+	var cheap := card_cost(0, "mochi")
+	P(0)["cplay"] = 1
+	var berry: Dictionary = mk_minion("ml_berry", 0)
+	dev_check("第二關：每回合第一張牌少花 1 枚，手下上場生命 +2（這關沒有霧）；大湖草莓有【躲攤下】", srule("discount") == 1 and cheap == int(DB.CARDS.mochi.cost) - 1
+		and card_cost(0, "mochi") == int(DB.CARDS.mochi.cost) and rule("sturdy") and srule("fog") == 0 and not bool(mk_minion("egg", 0).stealth)
+		and bool(berry.stealth) and int(berry.hp) == int(DB.CARDS.ml_berry.hp) + 2)
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第二關過關拿到兩張大湖草莓", owned("ml_berry") == 2)
+	await dev_story_at(wid, 2)
+	var say: Array = G.sr.get("splash_say", [])
+	dev_check("第三關：每 %d 個回合場上所有手下受到 1 點傷害（畫面上寫的是炸龍），手下上場攻擊力 +1" % srule("splash"), srule("splash") == int(stages[2].sr.splash) and rule("spicy")
+		and say.size() == 2 and str(say[1]) == "炸龍！" and str(stages[2].rule[1]).contains("每%s個回合" % ["零", "一", "兩", "三", "四", "五"][srule("splash")]))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第三關過關拿到造型，直接換上：舞龍舞獅換成苗栗炸龍", prof.extras.has("skin:ml_firedragon") and my_skins() == {dragon = "ml_firedragon"} and card_img("dragon") == "ml_firedragon")
+	await dev_story_at(wid, 3)
+	var lion: Dictionary = mk_minion("ml_woodlion", 0)
+	var hurt: Dictionary = mk_minion("mochi", 0)
+	hurt.hp = int(hurt.max_hp) - 2
+	P(0).board = [hurt]
+	var mended: bool = story_refill(0)
+	dev_check("第四關：回合開始時受傷的手下回復 %d 點，雙方生命只有 20；木雕小獅有【擋路】和【鍋蓋】" % srule("refill"), srule("refill") == 1 and rule("rush")
+		and int(P(0).hero.max_hp) == 20 and mended and int(hurt.hp) == int(hurt.max_hp) - 1 and bool(lion.taunt) and bool(lion.shield))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第四關過關拿到兩張木雕小獅", owned("ml_woodlion") == 2)
+	await dev_story_at(wid, 4)
+	dev_check("第五關：回合開始多 1 枚銅板，回合結束攤販回復 %d 點生命" % srule("tea"), srule("bargain") == 1 and int(P(0).coins) == mini(MAX_COINS, int(P(0).max_coins) + 1)
+		and srule("tea") == 2 and str(stages[4].rule[1]).contains("回復 %d 點生命" % srule("tea")))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 5)
+	var cap := srule("jar")
+	P(0).coins = 5
+	var saved_many := story_jar_save(0)
+	var kept_many := int(P(0).get("jar", 0))
+	P(0).coins = 1
+	var saved_one := story_jar_save(0)
+	var opened := story_jar_open(0)
+	var opened_again := story_jar_open(0)
+	P(0).coins = 0
+	var saved_none := story_jar_save(0)
+	dev_check("第六關：回合結束時沒花完的銅板最多留 %d 枚到下個回合（剩 5 枚留 %d 枚、剩 1 枚留 1 枚、沒剩就沒有，拿出來以後甕就空了）；開場 3 枚銅板" % [cap, cap],
+		cap == int(stages[5].sr.jar) and saved_many == cap and kept_many == cap and saved_one == 1 and opened == 1 and opened_again == 0 and saved_none == 0
+		and rule("rich") and str(stages[5].rule[1]).contains("最多 %d 枚" % cap))
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("第六關過關拿到卡背「苗栗桐花」", prof.extras.has("back:%d" % (META.WAR_N + 9)) and str(META.look_extra("back", META.WAR_N + 9).name) == "苗栗桐花")
+	war_hero = "chicken"
+	await dev_story_at(wid, 6)
+	dev_check("第七關：挑的攤販跟對手一樣就換人；起霧，回合結束自己受到 1 點傷害", P(0).hero_id == "chicken" and P(1).hero_id == "wok" and srule("fog") == 1 and srule("heat") == 1
+		and bool(mk_minion("egg", 1).stealth))
+	G.over = "win"
+	settle_game()
+	show_start()
+	await dev_story_at(wid, 7)
+	var granny: Dictionary = mk_minion("ml_granny", 0)
+	var old: Dictionary = mk_minion("egg", 0)
+	old.born = int(G.turn) - 1
+	var fresh: Dictionary = mk_minion("egg", 0)
+	var foe_old: Dictionary = mk_minion("egg", 1)
+	foe_old.born = int(G.turn) - 1
+	P(0).board = [old, fresh, granny]
+	P(1).board = [foe_old]
+	var old_atk := int(old.atk)
+	var old_hp := int(old.hp)
+	var fresh_atk := int(fresh.atk)
+	var granny_atk := int(granny.atk)
+	var foe_atk := int(foe_old.atk)
+	await run_effect(DB.CARDS.ml_granny.battlecry, 0, granny, null)
+	dev_check("頭目是守甕阿婆：存進甕裡加上起霧", hero_name(1) == "守甕阿婆" and srule("jar") == int(stages[7].sr.jar) and srule("fog") == 1)
+	dev_check("守甕阿婆登場：之前的回合就在場上的友方手下 +2/+2，這回合才上場的、她自己和對手的都不加", int(old.atk) == old_atk + 2 and int(old.hp) == old_hp + 2
+		and int(fresh.atk) == fresh_atk and int(granny.atk) == granny_atk and int(foe_old.atk) == foe_atk)
+	render()
+	start_layer.visible = false
+	await frames(3)
+	await shot(dir + "/uitest_war10_boss.png")
+	G.over = "win"
+	settle_game()
+	show_start()
+	dev_check("全破：拿到守甕阿婆和稱號「苗栗明星攤」", tale_done(wid) == 8 and owned("ml_granny") == 1 and title_have(META.title("war_miaoli")))
+	render_story()
+	await frames(2)
+	await shot(dir + "/uitest_war10_done.png")
+	var bag: Dictionary = JSON.parse_string(JSON.stringify(prof))
+	bag.story.done[wid] = 99
+	prof.story.done = {}
+	prof.skins = {}
+	load_extras(bag)
+	dev_check("讀存檔：第十章的進度和造型都留著", int(prof.story.done.get(wid, 0)) == 8 and prof.skins == {dragon = "ml_firedragon"})
+	war_pick = {}
+	war_view = ""
+	prof = keep
+	meta_on = keep_meta
+	my_hero = keep_hero
 	save_profile()
 	show_start()
 

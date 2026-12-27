@@ -155,6 +155,12 @@ static var CARDS: Dictionary = {
 		text = "【登場】翻別人的書：複製對手牌庫裡的一張牌。", battlecry = {op = "copy_deck", n = 1}},
 	gg_prez = {name = "萬年社長", art = "🎓", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "gongguan",
 		text = "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。", battlecry = [{op = "summon", id = "gg_member", count = 2}, {op = "draw", n = 2}]},
+	# 苗栗英才夜市篇
+	ml_berry = {name = "大湖草莓", art = "🍓", rar = 1, cost = 2, type = "minion", atk = 3, hp = 2, kw = ["stealth"], series = "war", only = "miaoli",
+		text = "【收攤】甜在心裡：你的英雄回復 2 點生命。", deathrattle = {op = "heal_hero", n = 2}},
+	ml_woodlion = {name = "木雕小獅", art = "🦁", rar = 2, cost = 3, type = "minion", atk = 2, hp = 2, kw = ["taunt", "shield"], series = "war", only = "miaoli"},
+	ml_granny = {name = "守甕阿婆", art = "🏺", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "miaoli",
+		text = "【登場】開甕：之前的回合就在場上的其他友方手下，各 +2/+2。", battlecry = {op = "age", a = 2, h = 2}},
 	# 新竹城隍廟篇
 	hc_gongwan = {name = "摔貢丸", art = "🍡", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "hsinchu",
 		text = "【登場】用力摔：造成 1 點傷害。", target = "any", ai = {kind = "damage", n = 1},

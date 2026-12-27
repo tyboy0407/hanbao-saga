@@ -692,6 +692,47 @@
 			"text": "【登場】開社員大會：召喚兩位 1/2【擋路】的社員，抽 2 張牌。"
 		},
 		{
+			"id": "ml_berry",
+			"name": "大湖草莓",
+			"type": "minion",
+			"cost": 2,
+			"atk": 3,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 1,
+			"kw": [
+				"stealth"
+			],
+			"text": "【收攤】甜在心裡：你的英雄回復 2 點生命。"
+		},
+		{
+			"id": "ml_woodlion",
+			"name": "木雕小獅",
+			"type": "minion",
+			"cost": 3,
+			"atk": 2,
+			"hp": 2,
+			"cls": "neutral",
+			"rar": 2,
+			"kw": [
+				"taunt",
+				"shield"
+			],
+			"text": ""
+		},
+		{
+			"id": "ml_granny",
+			"name": "守甕阿婆",
+			"type": "minion",
+			"cost": 6,
+			"atk": 4,
+			"hp": 5,
+			"cls": "neutral",
+			"rar": 4,
+			"kw": [],
+			"text": "【登場】開甕：之前的回合就在場上的其他友方手下，各 +2/+2。"
+		},
+		{
 			"id": "hc_gongwan",
 			"name": "摔貢丸",
 			"type": "minion",

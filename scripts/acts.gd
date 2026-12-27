@@ -21,7 +21,7 @@ const KEYS := {
 	c_mxh8lxo306 = "scoop", c_mxh8rfsgh5 = "steam", c_mxlj8o1dmb = "luckycat", c_mxoo5c3rr4 = "notroach",
 	c_game_jackpot = "jackpot", c_game_crane = "crane", c_game_wheel = "wheel", c_game_leopard = "leopard", c_fd_gamble = "gamble",
 	c_mxxbd9o8fu = "wanted", c_mxxbp3g0za = "goldnet", c_th_thief = "phantom", c_hero_liao = "liao", c_th_rigger = "rigger",
-	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade", zl_sergeant = "mess", hc_mifen = "gale",
+	c_my05a42ri1 = "cutlet", c_my06odqh10 = "bean", nx_chef = "banquet", bk_snake = "snake", nj_captain = "airshow", gg_prez = "exam", jm_grandpa = "heirloom", bt_ferryman = "ferry", ty_chief = "parade", zl_sergeant = "mess", hc_mifen = "gale", ml_granny = "jars",
 }
 ## 每一段演幾秒（沒寫的是 4 秒）
 const DUR := {sage = 4.3, fortune = 4.2, generic = 3.2}
@@ -70,6 +70,8 @@ const CUES := {
 		[2.6, "snd", "buff", 1.2], [3.0, "snd", "attack_swing", 0.9], [3.45, "snd", "minion_land", 1.2], [3.55, "snd", "minion_land", 1.3], [3.65, "snd", "minion_land", 1.4]],
 	exam = [[0.15, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 1.0], [1.0, "shake", 0.3, 0], [1.3, "snd", "spell_cast", 1.2],
 		[1.62, "snd", "buff", 1.3], [1.62, "flash", "ff4a4a", 0.14], [1.95, "snd", "attack_swing", 1.1], [2.2, "snd", "attack_swing", 1.2], [2.7, "snd", "minion_land", 1.1], [2.95, "snd", "minion_land", 1.2], [2.8, "snd", "summon", 1.2]],
+	jars = [[0.2, "snd", "minion_land", 0.7], [1.0, "snd", "minion_land_big", 0.9], [1.3, "snd", "summon", 0.9], [1.3, "flash", "ffe9a8", 0.08],
+		[1.55, "snd", "summon", 1.0], [1.8, "snd", "summon", 1.1], [2.05, "snd", "summon", 1.2], [2.4, "snd", "buff", 1.0]],
 	gale = [[0.1, "snd", "attack_swing", 0.6], [0.5, "snd", "minion_land", 0.8], [1.0, "snd", "minion_land_big", 0.9], [1.1, "snd", "attack_swing", 0.5], [1.1, "flash", "e8f6ff", 0.1],
 		[1.5, "snd", "attack_swing", 0.7], [1.9, "snd", "summon", 1.2], [2.3, "snd", "buff", 1.0]],
 	mess = [[0.3, "snd", "minion_land", 0.8], [0.9, "snd", "minion_land_big", 0.9], [1.1, "snd", "attack_swing", 1.6], [1.1, "flash", "ffe9a8", 0.1],
@@ -1936,4 +1938,53 @@ func _a_gale() -> void:
 		if q > 0.0 and q < 1.0:
 			var lp := Vector2(mid.x - 700.0 + 1400.0 * q, mid.y - 200.0 + 420.0 * h(i, 12.0) + sin(q * 9.0 + i) * 40.0)
 			ell(lp, 14.0, 5.0, Color(0.55, 0.82, 0.45, a * (1.0 - q * 0.5)), q * 9.0 + i)
+
+
+## 守甕阿婆：桌面暗成老屋子裡的暖褐色，上面一條竹竿掛著曬乾的芥菜，下面一整排封著紅布的陶甕；
+## 阿婆從右邊慢慢走進來站定，手一抬，甕一個接一個掀開，金黃色的香氣一縷一縷往上飄。
+func _a_jars() -> void:
+	var g := Vector2(mid.x, mid.y + 40.0)
+	var a := fade(0.0, 0.4, 2.9, 3.3)
+	dim(0.46 * a, Color(0.13, 0.08, 0.04))
+	# 竹竿上曬乾的芥菜
+	box(Vector2(mid.x, mid.y - 268.0), 1180.0, 3.0, Color(0.72, 0.56, 0.30, 0.8 * a))
+	for i in 22:
+		var x := mid.x - 560.0 + 53.0 * i
+		var sway := sin(t * 1.6 + i * 0.9) * 0.08
+		var ln := 38.0 + 22.0 * h(i, 3.0)
+		box(Vector2(x + sin(sway) * ln, mid.y - 268.0 + ln), 10.0 + 6.0 * h(i, 4.0), ln, Color(0.42, 0.40, 0.18, 0.75 * a), -sway)
+		box(Vector2(x + 5.0 + sin(sway) * ln * 0.8, mid.y - 268.0 + ln * 0.8), 5.0, ln * 0.8, Color(0.55, 0.50, 0.24, 0.6 * a), -sway + 0.1)
+	# 一整排陶甕：1.3 秒起一個接一個開
+	for i in 7:
+		var jp := Vector2(mid.x - 480.0 + 160.0 * i, mid.y + 205.0)
+		var open := u(1.3 + 0.25 * absi(i - 3), 1.6 + 0.25 * absi(i - 3))
+		var shake := sin(t * 30.0 + i) * 3.0 * (1.0 if open > 0.0 and open < 1.0 else 0.0)
+		ell(jp + Vector2(0, 46.0), 58.0, 9.0, Color(0, 0, 0, 0.35 * a))
+		ell(jp + Vector2(shake, 0), 50.0, 46.0, Color(0.36, 0.21, 0.12, a))
+		ell(jp + Vector2(shake - 14.0, -10.0), 14.0, 22.0, Color(0.55, 0.34, 0.20, 0.7 * a))
+		ell(jp + Vector2(shake, -40.0), 30.0, 8.0, Color(0.22, 0.12, 0.07, a))
+		# 封口的紅布：掀開以後往上跳、往旁邊掉
+		var lid := jp + Vector2(shake + 60.0 * open * (1.0 if i % 2 == 0 else -1.0), -46.0 - sin(open * PI) * 90.0 + 80.0 * open * open)
+		ell(lid, 34.0, 11.0, Color(0.85, 0.22, 0.18, a * (1.0 - open * 0.7)), open * 2.5)
+		# 香氣
+		if open > 0.0:
+			for k in 5:
+				var q := fposmod(t * 0.55 + k * 0.2 + h(i, 9.0), 1.0)
+				var wp := jp + Vector2(sin(q * 6.0 + k + i) * 22.0, -50.0 - 300.0 * q)
+				ell(wp, 12.0 + 16.0 * q, 7.0 + 10.0 * q, Color(1.0, 0.86, 0.45, a * open * 0.45 * (1.0 - q)))
+	# 阿婆從右邊慢慢走進來
+	var walk := u(0.3, 1.1)
+	if walk > 0.0:
+		var still := u(1.1, 1.3)
+		var px := lerpf(430.0, 0.0, eo(walk))
+		ell(g + Vector2(px, 118.0), 110.0, 14.0, Color(0, 0, 0, 0.35 * a * walk))
+		star(g + Vector2(px, -20.0 + abs(sin(t * 5.0)) * 5.0 * (1.0 - still)), Z, sin(t * 5.0) * 0.025 * (1.0 - still))
+	# 開甕的金光
+	var glow := u(1.3, 1.7) * (1.0 - u(2.4, 3.0))
+	if glow > 0.0:
+		for i in 14:
+			var q := fposmod(t * (0.5 + 0.5 * h(i, 21.0)) + h(i, 22.0), 1.0)
+			var sp := Vector2(mid.x - 620.0 + 1240.0 * h(i, 23.0), mid.y + 180.0 - 420.0 * q)
+			box(sp, 14.0, 2.0, Color(1.0, 0.92, 0.6, a * glow * (1.0 - q)))
+			box(sp, 4.0, 7.0, Color(1.0, 0.92, 0.6, a * glow * (1.0 - q)))
 

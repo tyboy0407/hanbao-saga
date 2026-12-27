@@ -1938,6 +1938,76 @@ def build():
       fx("sparkle", pts=[(18, 14, 8), (23, 15, 18), (29, 17, 28)], small=True, c="W"),
       fx("glint", rect=(12, 5, 15, 30), at=26, span=6))
 
+    # ---- 明星夜市戰役：苗栗篇 ----
+    DRIFT = rep((0, 0), 6) + rep((1, 0), 5) + rep((2, 0), 10) + rep((1, 0), 5) + rep((0, 0), 6)   # 山霧：慢慢飄出去兩格、停一下、再飄回來
+    POP8 = rep((0.4, 0.4), 2) + rep((0.7, 0.7), 2) + rep((1, 1), 4)                              # 火花：從一個小點炸開
+    TAP6 = [(0, -1), (0, -1), (0, 2), (0, 2), (0, 0), (0, 0)]                                    # 小木槌：先抬一點、敲下去、收回來
+    FLUTTER = [(0, 0), (0, 0), (1, 1), (1, 1), (0, 2), (0, 2), (1, 3), (1, 3)] + rep((0, 0), 8)   # 鞭炮紙屑：左右晃著往下飄（後半段藏起來）
+    a("ml_station", breathe(21, ops=[9, 10, 11, 13, 18]), blink(at=(13, 14)),  # 老站長：呼吸、眨眼，把號誌燈再舉高一點、燈裡的光一脹一縮、燈芯閃一下，身後兩縷霧和腳邊那團霧慢慢地飄
+      move([28, 29, 30, 34, 36], UP16, phase=4),
+      pulse([32], 26, 12, rep((1, 1), 4) + rep((1.2, 1.15), 4) + rep((1, 1), 4) + rep((0.75, 0.8), 4)),
+      show([33], ev(lambda f: f % 16 < 12)),
+      move([0], DRIFT), move([2], [(-dx, dy) for (dx, dy) in DRIFT], phase=10), move([38], DRIFT, phase=16),
+      fx("sparkle", pts=[(26, 12, 6), (26, 12, 22)], small=True, c="W"))
+    a("ml_picker", breathe(22, ops=[11, 18, 19]), blink(hide=[26]),  # 採莓姊姊：呼吸、眨眼，把手上那顆大草莓往上舉兩下給你看，大草莓掃過一道光、籃子裡的草莓輪流閃一下
+      move([0, 4, 8], rep((0, 0), 10) + TWICE + rep((0, 0), 14)),
+      fx("glint", rect=(23, 1, 29, 9), at=20, span=5),
+      fx("sparkle", pts=[(25, 5, 24), (22, 20, 2), (17, 23, 8), (27, 22, 14)], small=True, c="W"))
+    a("ml_bomber", breathe(20, ops=[19, 20, 21, 22, 24, 26]), blink(at=(28, 29)),  # 炸龍師傅：呼吸、眨眼，身後三朵火花輪流炸開、火星往上竄，把手上的香往上舉兩下、香頭一明一暗，肩膀上那串鞭炮輕輕地晃
+      pulse([0], 2, 3, POP8 + rep((1, 1), 8)), show([0, 1, 2], ev(lambda f: f % 16 < 8)),
+      show([3, 4], ev(lambda f: 5 <= f % 16 < 10)), show([5, 6], ev(lambda f: 11 <= f % 16)),
+      show([7], ev(lambda f: f % 8 < 3)),
+      move([8, 10, 45], rep((0, 0), 16) + TWICE + rep((0, 0), 8)),
+      show([10], ev(lambda f: f % 4 != 3)),
+      sway([15], 23, k=0.13, period=16, down=True),
+      fx("ember", rect=(0, 7, 2, 15), n=2, seed=5), fx("ember", rect=(22, 0, 25, 9), n=2, seed=2),
+      fx("sparkle", pts=[(28, 2, 4), (28, 2, 20)], small=True))
+    a("ml_carver", breathe(21, ops=[15, 16, 17, 18, 25]), blink(at=(26, 27)),  # 木雕師傅：呼吸、眨眼，舉著小木槌輕輕敲兩下、每敲一下雕刻刀就往木獅那邊送一點、木屑彈出來往下掉，小木獅掃過一道光
+      move([0, 1, 4, 5, 8], rep((0, 0), 8) + TAP6 + TAP6 + rep((0, 0), 12)),
+      move([36, 37, 39], rep((0, 0), 10) + rep((1, -1), 2) + rep((0, 0), 4) + rep((1, -1), 2) + rep((0, 0), 14)),
+      show([41], ev(lambda f: f in (10, 11, 12, 16, 17, 18))),
+      fx("dot", x=21, y=22, c="cream2", period=32, life=7, rise=-7, t0=11, wob=True),
+      fx("dot", x=19, y=21, c="tan2", period=32, life=7, rise=-8, t0=17, wob=True),
+      fx("glint", rect=(22, 15, 31, 23), at=24, span=6))
+    a("ml_milk", breathe(21, ops=[0, 13, 14, 15, 17, 18]), blink(hide=[23]),  # 牧場小妹：呼吸、眨眼，手上的鮮奶茶跟著一上一下、吸管在杯子裡一沉一浮，兩條麻花辮輕輕擺，杯子和牛奶桶各掃過一道光
+      breathe(30, ops=[26, 27, 28, 31], phase=4),
+      move([27], rep((0, 0), 4) + rep((0, 1), 4)),
+      sway([9, 10], 18, k=0.14, period=16, down=True, phase=2),
+      fx("glint", rect=(23, 9, 29, 17), at=6, span=5), fx("glint", rect=(25, 24, 31, 31), at=22, span=6),
+      fx("sparkle", pts=[(24, 11, 12)], small=True, c="W"))
+    a("ml_bantiao", breathe(21, ops=[0, 1, 7, 8, 9, 10]), blink(at=(18, 19)),  # 粄條阿姨：呼吸、眨眼，用筷子把粄條夾起來一點再放回去、兩片粄條一前一後地晃，碗裡冒熱氣、頭頂那縷熱氣往上飄走，陶甕上那枚銅板閃一下
+      move([30, 31, 34, 35, 36], UP16, phase=2),
+      sway([30], 11, k=0.1, period=16, down=True), sway([31], 11, k=0.1, period=16, down=True, phase=4),
+      move([19], rep((0, 1), 6) + rep((0, 0), 6) + rep((1, -1), 6) + rep((1, -2), 6) + rep((0, -3), 8)), show([19], ev(lambda f: f < 26)),
+      fx("steam", x=22, y=23, n=2, gap=10, rise=6, life=16),
+      fx("sparkle", pts=[(3, 19, 12)], small=True), fx("glint", rect=(0, 21, 6, 28), at=14, span=5))
+    a("ml_granny", detach([28]), breathe(21, ops=[12], period=32),  # 福菜阿婆：很慢地呼吸，一隻手在甕上輕輕拍兩下，封口的紅布邊被風吹得一掀一掀，一縷香氣從甕口往上飄，繩子上的芥菜輕輕晃，陶甕掃過一道光
+      move([36], rep((0, 0), 6) + [(1, -2), (1, -2), (0, 0), (0, 0), (1, -2), (1, -2)] + rep((0, 0), 20)),
+      move([26], rep((0, 0), 4) + rep((1, 0), 4)),
+      sway([1, 6], 2, k=0.1, period=16, down=True),
+      fx("steam", x=24, y=20, n=1, rise=9, life=16, c="cream2"),
+      fx("glint", rect=(10, 26, 21, 31), at=20, span=6))
+    a("ml_berry", move([7, 15, 16], rep((0, 0), 8) + rep((0, -1), 2) + rep((0, -2), 10) + rep((0, 0), 2) + rep((0, 2), 8) + rep((0, 1), 2)),  # 害羞草莓：躲在葉子底下偷看，慢慢把葉子掀高、兩隻眼睛都露出來、眨一下，突然害羞起來、把葉子拉低、整顆縮下去閉緊眼睛，過一會兒再偷偷探出來
+      pulse([1], 16, 29, rep((1, 1), 22) + rep((1.04, 0.92), 8) + rep((1, 1), 2)),
+      blink(at=(14, 15) + tuple(range(22, 30)), hide=[4]))
+    a("ml_woodlion", blink(at=(26, 27)), wag([3], (23, 25), deg=8, period=16, phase=4),  # 小木獅：一道光從頭頂慢慢滑到腳邊、滑完鬃毛上閃一下，神氣地搖一搖尾巴、眨一下眼
+      fx("glint", at=4, span=12, w=3),
+      fx("sparkle", pts=[(21, 5, 17)], small=True, c="W"))
+    a("ml_firedragon", move([0, 1, 2, 3, 4], rep((0, 0), 4) + rep((1, -1), 4) + rep((0, 0), 4) + rep((-1, -1), 4)),  # 炸龍：跟舞龍舞獅一樣左右搖頭、挑眉、轉眼珠、吐舌頭、眨眼，四周的火花輪流炸開、紅紙屑晃著往下飄
+      blink([5, 6], hide=[7, 8], at=(26, 27)), move([3, 4], rep((0, 0), 12) + rep((0, -1), 4) + rep((0, 0), 16)),
+      move([7, 8], rep((0, 0), 4) + rep((1, 0), 6) + rep((0, 0), 6) + rep((-1, 0), 6) + rep((0, 0), 10)),
+      move([12], rep((0, 0), 4) + rep((0, 1), 4)),
+      pulse([15], 3, 3, POP8 + rep((1, 1), 8)), show([15, 16, 17], ev(lambda f: f % 16 < 7)),
+      show([20, 21], ev(lambda f: 9 <= f % 16 < 14)), show([18, 19], ev(lambda f: 11 <= f % 16)),
+      move([22], FLUTTER), show([22], ev(lambda f: f % 16 < 8)),
+      move([23], [(-dx, dy) for (dx, dy) in FLUTTER], phase=8), show([23], ev(lambda f: (f + 8) % 16 < 8)),
+      fx("sparkle", pts=[(30, 12, 9), (1, 14, 1), (27, 30, 25), (5, 27, 19)], small=True, c="orange1"))
+    PETAL_A = [(0, 0), (0, 0), (0, 1), (0, 1), (-1, 2), (-1, 2), (-1, 3), (-1, 3), (0, 4), (0, 4), (0, 5), (0, 5), (-1, 6), (-1, 6), (-1, 7), (-1, 7)] + rep((0, 7), 8) + rep((0, -2), 4) + rep((0, -1), 4)   # 右邊那片花瓣：晃著飄到底、不見、再從上面飄下來
+    PETAL_B = rep((0, 0), 3) + rep((1, 1), 3) + rep((1, 2), 2) + rep((0, 2), 6) + rep((-1, -6), 3) + rep((-1, -5), 3) + rep((-1, -4), 3) + rep((-1, -3), 3) + rep((0, -2), 3) + rep((0, -1), 3)   # 左邊那片：慢半拍
+    a("ml_tung", move([19], PETAL_A), show([19, 20], ev(lambda f: f < 16 or f >= 24)),  # 桐花：兩片花瓣一前一後慢慢飄下來（卡背用的：每一格都離邊至少兩格），花心閃一下、花瓣掃過一道光
+      move([21], PETAL_B), show([21, 22], ev(lambda f: f < 8 or f >= 14)),
+      fx("sparkle", pts=[(15, 13, 8)], small=True), fx("glint", rect=(5, 3, 25, 22), at=20, span=8))
+
 
 if __name__ == "__main__":
     main()
