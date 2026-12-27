@@ -53,6 +53,7 @@ const MAX_BOARD := 7
 const MAX_HAND := 10
 const MAX_COINS := 10
 
+const BUILD := "dev"                                   # 線上版是哪一次提交做出來的（部署的時候換成提交代號，見 .github/workflows/deploy.yml）
 const SAVE_PATH := "user://save.json"
 const SAVE_BACKUP_PATH := "user://save_before_cloud.json"   # 換成雲端的進度之前，這台裝置原本的那一份
 const CLOUD_PUSH_MS := 3000                            # 存檔後過多久傳上雲端
@@ -1871,7 +1872,7 @@ func render_menu() -> void:
 	var t := label(start_layer, Rect2(0, 14, W, 100), "憨包戰紀", 76, PICK, true)
 	t.add_theme_constant_override("outline_size", 20)
 	t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
-	on_bg(label(start_layer, Rect2(0, 112, W, 26), "夜市擂台卡牌對戰 · v0.5", 17, Color("d8cfee")))
+	on_bg(label(start_layer, Rect2(0, 112, W, 26), "夜市擂台卡牌對戰 · v0.5" + ("" if BUILD == "dev" else "（%s）" % BUILD), 17, Color("d8cfee")))
 	var tour: Dictionary = prof.tour
 	var tour_sub := "付 %d 金幣連闖八攤，獎金越疊越高，見好就收" % META.TOUR_FEE
 	if tour.on and tour.ask:
@@ -6443,6 +6444,21 @@ func cloud_sync() -> void:
 		if cloud.dirty:
 			await cloud_push()
 		return
+	if cloud.sent != "" and int(r.rev) == int(cloud.sent_rev) and CLOUD.digest(r.data) == cloud.sent:
+		# 雲端這一版就是這台裝置上次傳的：其實傳成功了，只是沒收到回音。接著往下走，不用問玩家
+		cloud.rev = int(r.rev)
+		cloud.dirty = CLOUD.digest(prof) != cloud.sent
+		cloud.save_session()
+		cloud_state = "ok"
+		if cloud.dirty:
+			await cloud_push()
+		return
+	if CLOUD.digest(r.data) == CLOUD.digest(prof):   # 兩邊內容一模一樣：沒有什麼好挑的
+		cloud.rev = int(r.rev)
+		cloud.dirty = false
+		cloud.save_session()
+		cloud_state = "ok"
+		return
 	cloud_wait = {data = r.data, rev = int(r.rev)}
 	cloud_state = "ok"
 	cloud_settle()
@@ -6560,7 +6576,8 @@ func render_account(gate: bool = false) -> void:
 	label(start_layer, Rect2(340, 118, 600, 28), "登入中的帳號", 16, Color("d8cfee"), true)
 	label(start_layer, Rect2(340, 148, 600, 54), cloud.acct, 40, Color.WHITE, true)
 	var bad: bool = cloud_state == "offline" or not cloud_wait.is_empty()
-	label(start_layer, Rect2(340, 206, 600, 28), cloud_status_text(), 17, Color("ff8a8a") if bad else GREEN, true)
+	label(start_layer, Rect2(340, 206, 600, 28), cloud_status_text() + ("（代碼 %s）" % cloud.last_err if (cloud_state == "offline" and cloud.last_err != "") else ""),
+		17, Color("ff8a8a") if bad else GREEN, true)
 	if acct_note != "":
 		label(start_layer, Rect2(340, 240, 600, 28), acct_note, 16, acct_note_c, true)
 	style_button(mk_button(start_layer, Rect2(440, 280, 400, 60), "馬上同步一次", 24, account_sync_now), Color("7bd0ff"))
@@ -6570,6 +6587,8 @@ func render_account(gate: bool = false) -> void:
 	style_button(mk_button(start_layer, Rect2(440, 496, 400, 52), "再按一次：永久刪除帳號和雲端進度" if del_now else "刪除帳號", 17, account_delete), Color("ff8a8a"))
 	wrap_label(start_layer, Rect2(390, 556, 500, 72),
 		"登出後這台裝置會留著目前的進度，用訪客身分繼續玩。\n刪除帳號會把雲端的進度一起刪掉，沒辦法復原；這台裝置上的進度不會動。", 14, Color("d8cfee"))
+	if BUILD != "dev":
+		label(start_layer, Rect2(340, 640, 600, 22), "遊戲版本 " + BUILD, 13, Color("b8b0c8"))
 
 
 func account_say(text: String, good: bool = false) -> void:
@@ -18916,6 +18935,8 @@ func dev_fake_cloud(method: int, path: String, body, token: String) -> Dictionar
 				return {code = 200, body = []}
 			fk.saves[me].data = JSON.parse_string(JSON.stringify(b.data))
 			fk.saves[me].rev = int(b.rev)
+			if fk.get("lost_reply", false):   # 寫進去了，但回音沒送到
+				return {code = 0, body = null}
 			return {code = 200, body = [{rev = int(b.rev)}]}
 	return {code = 404, body = null}
 
@@ -19153,6 +19174,7 @@ func dev_uitest_account() -> void:
 	var uid2: String = cloud.uid
 	dev_check("同一台裝置再註冊一個帳號：兩個帳號各有各的存檔", uid2 != uid1 and dev_fk.saves.has(uid2) and dev_fk.saves.size() == 2 and int(cloud.rev) == 1)
 	await account_logout()
+	prof.coins = 1234   # 登出之後用訪客身分又玩了一下：這台裝置上的進度跟哪個帳號的雲端都不一樣
 	account_submit("login", "Hanbao_Fan", "newpass9", "")
 	for i in 40:
 		await frames(1)
@@ -19253,6 +19275,47 @@ func dev_uitest_account() -> void:
 		if not cloud_busy and cloud_state == "ok":
 			break
 	dev_check("時間到自己再對一次：對上了", cloud_state == "ok" and cloud_push_at == 0 and int(cloud.rev) == int(dev_fk.saves[cloud.uid].rev) and not cloud.dirty)
+	# 上傳其實成功、回音沒收到：下次對資料時認得出雲端那一版是自己傳的，不跳視窗
+	var uid3: String = cloud.uid
+	dev_fk.lost_reply = true
+	prof.coins = int(prof.coins) + 5
+	save_profile()
+	await cloud_push()
+	var srv_rev: int = int(dev_fk.saves[uid3].rev)
+	dev_check("上傳寫進雲端了但回音沒收到：這台裝置以為沒傳成功", cloud_state == "offline" and cloud.dirty and srv_rev == int(cloud.rev) + 1
+		and int(dev_fk.saves[uid3].data.coins) == int(prof.coins) and cloud.last_err != "")
+	open_account()
+	await frames(1)
+	dev_check("帳號畫面的連不上訊息後面帶著原因代碼", dev_texts(start_layer).contains("連不上雲端") and dev_texts(start_layer).contains("（代碼 "))
+	render_menu()
+	dev_fk.lost_reply = false
+	await cloud_sync()
+	await frames(2)
+	dev_check("下次對資料：認得出雲端那一版是自己傳的，直接接上，不用挑", not cloud_asking() and cloud_wait.is_empty() and int(cloud.rev) == srv_rev and not cloud.dirty
+		and cloud_state == "ok" and int(dev_fk.saves[uid3].rev) == srv_rev)
+	dev_fk.lost_reply = true
+	prof.coins = int(prof.coins) + 5
+	save_profile()
+	await cloud_push()
+	dev_fk.lost_reply = false
+	prof.coins = int(prof.coins) + 5
+	save_profile()
+	await cloud_sync()
+	await frames(2)
+	dev_check("回音沒收到之後又玩了一下：接上之後把新的進度再傳上去，也不用挑", not cloud_asking() and not cloud.dirty and int(dev_fk.saves[uid3].data.coins) == int(prof.coins)
+		and int(cloud.rev) == int(dev_fk.saves[uid3].rev) and int(cloud.rev) == srv_rev + 2)
+	# 換一台裝置登入，兩邊的內容剛好一模一樣：不用挑
+	await account_logout()
+	cloud.load_session()
+	cloud.skip = true
+	account_submit("login", "gate_one", "pass33", "")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	dev_check("這台裝置的進度跟雲端一模一樣：直接接上，不跳視窗", cloud.signed_in() and not cloud_asking() and cloud_wait.is_empty() and int(cloud.rev) == int(dev_fk.saves[uid3].rev)
+		and not cloud.dirty and not prof_fresh())
 	# 收尾
 	acct_on = false
 	cloud.fake = Callable()

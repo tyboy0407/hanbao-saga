@@ -34,6 +34,9 @@ var expires := 0.0        # access 什麼時候過期（unix 秒）
 var rev := -1             # 這台裝置上次跟雲端對齊的版本；-1＝還不知道，0＝雲端還沒有存檔
 var dirty := false        # 這台裝置有還沒傳上去的進度
 var last_uid := ""        # 上一次登入的是誰（登出或登入過期後還記著，rev／dirty 才接得回去）
+var sent := ""            # 上一次上傳的內容的指紋（digest）：傳成功了卻沒收到回音時，下次認得出雲端那一版是自己傳的
+var sent_rev := -1        # 那一次上傳成功的話，雲端會變成第幾版
+var last_err := ""        # 最近一次請求怎麼失敗的（給帳號畫面顯示，方便回報問題）；成功就是空的
 
 
 func enabled() -> bool:
@@ -42,6 +45,11 @@ func enabled() -> bool:
 
 func signed_in() -> bool:
 	return uid != ""
+
+
+## 一份存檔內容的指紋。先轉成文字再讀回來一次，數字的寫法才會跟雲端拿下來的一樣。
+static func digest(data) -> String:
+	return JSON.stringify(JSON.parse_string(JSON.stringify(data))).md5_text()
 
 
 static func mail_of(nm: String) -> String:
@@ -78,6 +86,9 @@ func load_session() -> void:
 	dirty = false
 	last_uid = ""
 	skip = false
+	sent = ""
+	sent_rev = -1
+	last_err = ""
 	if not keep or not FileAccess.file_exists(SESSION_PATH):
 		return
 	var f := FileAccess.open(SESSION_PATH, FileAccess.READ)
@@ -86,6 +97,8 @@ func load_session() -> void:
 		return
 	last_uid = str(d.get("last_uid", ""))
 	skip = d.get("skip", false) == true
+	sent = str(d.get("sent", ""))
+	sent_rev = int(d.get("sent_rev", -1)) if (d.get("sent_rev") is float or d.get("sent_rev") is int) else -1
 	rev = int(d.get("rev", -1)) if (d.get("rev") is float or d.get("rev") is int) else -1
 	dirty = d.get("dirty", false) == true
 	if str(d.get("uid", "")) != "" and str(d.get("refresh", "")) != "":
@@ -100,7 +113,7 @@ func save_session() -> void:
 		return
 	var f := FileAccess.open(SESSION_PATH, FileAccess.WRITE)
 	if f != null:
-		f.store_string(JSON.stringify({uid = uid, acct = acct, refresh = refresh, rev = rev, dirty = dirty, last_uid = last_uid, skip = skip}))
+		f.store_string(JSON.stringify({uid = uid, acct = acct, refresh = refresh, rev = rev, dirty = dirty, last_uid = last_uid, skip = skip, sent = sent, sent_rev = sent_rev}))
 		f.close()
 
 
@@ -127,7 +140,9 @@ func drop() -> void:
 func _call(method: int, path: String, body = null, as_user: bool = true, prefer: String = "") -> Dictionary:
 	if fake.is_valid():
 		await get_tree().process_frame
-		return fake.call(method, path, body, access if as_user else "")
+		var fr: Dictionary = fake.call(method, path, body, access if as_user else "")
+		last_err = "" if (int(fr.code) >= 200 and int(fr.code) < 400) else "H%d" % int(fr.code)
+		return fr
 	var h := HTTPRequest.new()
 	h.timeout = TIMEOUT
 	# 網頁版：瀏覽器已經把壓縮過的回應解開了，但 Supabase 的資料表（/rest/v1）會讓網頁讀到「Content-Encoding: gzip」，
@@ -142,11 +157,15 @@ func _call(method: int, path: String, body = null, as_user: bool = true, prefer:
 	var err := h.request(url + path, headers, method, "" if body == null else JSON.stringify(body))
 	if err != OK:
 		h.queue_free()
+		last_err = "E%d" % err
 		return {code = 0, body = null}
 	var r: Array = await h.request_completed
 	h.queue_free()
 	var text: String = (r[3] as PackedByteArray).get_string_from_utf8()
-	return {code = int(r[1]) if int(r[0]) == HTTPRequest.RESULT_SUCCESS else 0, body = JSON.parse_string(text) if text != "" else null}
+	var good: bool = int(r[0]) == HTTPRequest.RESULT_SUCCESS
+	# R＝Godot 的 HTTPRequest 結果代號（沒連上、逾時、解壓縮失敗…），H＝伺服器回的狀態碼
+	last_err = ("R%d" % int(r[0])) if not good else ("H%d" % int(r[1])) if int(r[1]) >= 400 else ""
+	return {code = int(r[1]) if good else 0, body = JSON.parse_string(text) if text != "" else null}
 
 
 ## Supabase 回的錯誤換成給玩家看的話。
@@ -182,6 +201,8 @@ func _take(b: Dictionary, nm: String) -> bool:
 	if uid != last_uid:   # 換了一個帳號：之前記的版本不算數
 		rev = -1
 		dirty = false
+		sent = ""
+		sent_rev = -1
 	last_uid = uid
 	save_session()
 	return true
@@ -245,6 +266,9 @@ func push(data: Dictionary) -> Dictionary:
 		return {ok = false, conflict = true}   # 還沒跟雲端對過：先 pull
 	var was_dirty := dirty
 	dirty = false
+	sent = digest(data)
+	sent_rev = rev + 1
+	save_session()   # 先記下來：送出去之後網頁被關掉、或回音沒收到，下次還認得
 	var r: Dictionary
 	var ok := false
 	var conflict := false

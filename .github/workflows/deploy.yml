@@ -58,10 +58,19 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/web
+          BUILD="${GITHUB_SHA::7}"
+          # 遊戲裡看得到是哪一次提交做出來的（主畫面標題下面、帳號畫面最下面）
+          sed -i "s/^const BUILD := \"dev\"/const BUILD := \"${BUILD}\"/" scripts/main.gd
+          grep -q "^const BUILD := \"${BUILD}\"" scripts/main.gd
           ~/godot-cache/godot --headless --path . --import
           ~/godot-cache/godot --headless --path . --export-release "Web" build/web/index.html
           test -s build/web/index.wasm
           test -s build/web/index.pck
+          # GitHub Pages 的檔案會被瀏覽器快取 10 分鐘，重新整理也只會重抓 index.html。
+          # 所以把遊戲內容（index.pck）每次換一個檔名：玩家一重新整理就是新版，不會拿到舊的。
+          mv build/web/index.pck "build/web/index.${BUILD}.pck"
+          sed -i "s/GODOT_CONFIG = {/GODOT_CONFIG = {\"mainPack\":\"index.${BUILD}.pck\",/; s/\"index\.pck\":/\"index.${BUILD}.pck\":/" build/web/index.html
+          grep -q "\"mainPack\":\"index.${BUILD}.pck\"" build/web/index.html
           cp fonts/LICENSE.txt build/web/font-license.txt
 
       - uses: actions/upload-pages-artifact@v5
