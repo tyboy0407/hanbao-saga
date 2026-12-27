@@ -6,7 +6,10 @@
     Godot -- --cloudtest=http://127.0.0.1:8770  跑一輪註冊、登入、存檔、衝突、刪帳號
 
 規則照真的：密碼不對回 400、帳號重複回 422、只讀得到自己那一列、改存檔要指定現在是第幾版。
+資料表（/rest/v1）的回應也照真的：用 gzip 壓縮，而且讓網頁讀得到 Content-Encoding 這個標頭
+（網頁版的 Godot 看到它會想自己再解壓縮一次，瀏覽器其實已經解過了；cloud.gd 在網頁版要關掉 accept_gzip）。
 """
+import gzip
 import json
 import sys
 import threading
@@ -37,7 +40,13 @@ class H(BaseHTTPRequestHandler):
 
     def out(self, code, body=None):
         raw = b"" if body is None else json.dumps(body).encode("utf-8")
+        zipped = raw and self.path.startswith("/rest/") and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if zipped:
+            raw = gzip.compress(raw)
         self.send_response(code)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Access-Control-Expose-Headers", "Content-Encoding, Content-Location, Content-Range, Content-Type, Date, Location, Server, Transfer-Encoding, Range-Unit")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "apikey, authorization, content-type, prefer")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")

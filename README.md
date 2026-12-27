@@ -323,6 +323,8 @@
   兩個都空著的時候，遊戲沒有帳號功能，跟以前一樣只存在裝置上。**不要把 secret／service_role 金鑰放進來。**
 - `tools/supabase.sql`：建資料表、權限規則和「刪除自己的帳號」函式的 SQL。換一個 Supabase 專案時，在 SQL Editor 整段貼上跑一次，
   再到 Authentication → Sign In / Providers → Email 把「Confirm email」關掉（帳號用的是「名字@players.hanbao-saga.app」這種假信箱，收不到驗證信）。
+- 網頁版的 `HTTPRequest` 要關掉 `accept_gzip`（`cloud.gd` 的 `_call`）：瀏覽器已經把回應解壓縮了，Supabase 的資料表又讓網頁讀得到 `Content-Encoding: gzip`，
+  Godot 會想再解一次而失敗，玩家看到的是登入成功、卻一直「連不上雲端」。`tools/fake_supabase.py` 照著壓縮回應，就是為了測這個。
 - 存檔有版本號（`rev`）：上傳時指定「雲端現在要是我上次看到的那一版」，不是的話就不寫、改成先把雲端的拿下來，所以兩台裝置不會互相偷偷蓋掉。
 - 這台裝置不認得的自訂卡（還沒發布到線上版的 `c_*`）張數會另外留在存檔的 `cards_kept`，在電腦版和網頁版之間來回同步不會弄丟。
 - Supabase 免費方案的專案一個星期沒有人用會自動暫停，要到後台按恢復；暫停的時候玩家看到的是「連不上雲端」，還是可以用這台裝置上的進度玩。

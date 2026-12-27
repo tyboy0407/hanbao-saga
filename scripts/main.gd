@@ -6399,7 +6399,7 @@ func cloud_push() -> void:
 	cloud_push_at = 0
 	if not cloud_on() or cloud_busy or not cloud_wait.is_empty():
 		return
-	if int(cloud.rev) < 0:   # 還沒跟雲端對過
+	if int(cloud.rev) < 0 or (cloud_state == "offline" and not cloud.dirty):   # 還沒跟雲端對過，或上次沒對成功：先對一次
 		await cloud_sync()
 		return
 	cloud_busy = true
@@ -6429,7 +6429,7 @@ func cloud_sync() -> void:
 	cloud_busy = false
 	if not r.ok:
 		cloud_state = "offline"
-		if cloud.signed_in() and cloud.dirty:
+		if cloud.signed_in():   # 等一下自己再試一次（不用等到下一次存檔）
 			cloud_push_at = Time.get_ticks_msec() + CLOUD_RETRY_MS
 		cloud_lost_check(true)
 		return
@@ -6720,6 +6720,9 @@ func account_submit(mode: String, nm: String, pw: String, pw2: String) -> void:
 	account_wait_show("正在讀雲端的進度…")
 	await cloud_sync()
 	account_wait_hide()
+	if cloud_state == "offline" and cloud.signed_in():   # 帳號沒問題，但雲端的進度還沒對上：照實說，不要說已經存好了
+		account_say("%s了，但現在連不上雲端。進度先存在這台裝置，等一下會自動再試。" % ("註冊好" if mode == "signup" else "登入"))
+		menu_note = "歡迎，%s！現在連不上雲端，進度先存在這台裝置，等一下會自動再試。" % cloud.acct
 	if screen != "account" or cloud_asking():
 		return
 	if acct_gate:
@@ -18853,7 +18856,7 @@ func dev_cloudtest(url: String, key: String) -> void:
 func dev_fake_cloud(method: int, path: String, body, token: String) -> Dictionary:
 	var fk: Dictionary = dev_fk
 	fk.calls += 1
-	if fk.down:
+	if fk.down or (fk.get("rest_down", false) and path.begins_with("/rest/")):
 		return {code = 0, body = null}
 	var b: Dictionary = body if body is Dictionary else {}
 	var me := str(fk.tokens.get(token, ""))
@@ -19231,6 +19234,25 @@ func dev_uitest_account() -> void:
 	await frames(2)
 	dev_check("從開遊戲的登入畫面註冊：註冊完直接進主畫面", gate_ok and screen == "menu" and cloud.signed_in() and dev_texts(start_layer).contains("gate_one")
 		and dev_texts(start_layer).contains("歡迎，gate_one"))
+	# 帳號連得上、資料表讀不到（網頁版把回應解壓縮兩次的那個毛病就是這個樣子）
+	await account_logout()
+	dev_fk.rest_down = true
+	account_submit("login", "gate_one", "pass33", "")
+	for i in 40:
+		await frames(1)
+		if cloud.signed_in() and not cloud_busy and acct_veil == null:
+			break
+	await frames(2)
+	txt = dev_texts(start_layer)
+	dev_check("登入成功但讀不到雲端的進度：照實說連不上，不說已經存好，排好等一下自己再試", cloud.signed_in() and cloud_state == "offline" and cloud_push_at != 0
+		and txt.contains("現在連不上雲端") and not txt.contains("已經登入。") and cloud_status_text().contains("連不上"))
+	dev_fk.rest_down = false
+	cloud_push_at = 1
+	for i in 40:
+		await frames(1)
+		if not cloud_busy and cloud_state == "ok":
+			break
+	dev_check("時間到自己再對一次：對上了", cloud_state == "ok" and cloud_push_at == 0 and int(cloud.rev) == int(dev_fk.saves[cloud.uid].rev) and not cloud.dirty)
 	# 收尾
 	acct_on = false
 	cloud.fake = Callable()

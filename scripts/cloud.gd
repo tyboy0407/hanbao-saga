@@ -130,6 +130,9 @@ func _call(method: int, path: String, body = null, as_user: bool = true, prefer:
 		return fake.call(method, path, body, access if as_user else "")
 	var h := HTTPRequest.new()
 	h.timeout = TIMEOUT
+	# 網頁版：瀏覽器已經把壓縮過的回應解開了，但 Supabase 的資料表（/rest/v1）會讓網頁讀到「Content-Encoding: gzip」，
+	# Godot 看到就想自己再解一次，結果失敗、整個請求算連不上。所以網頁版不讓 Godot 碰壓縮。
+	h.accept_gzip = not OS.has_feature("web")
 	add_child(h)
 	var headers := PackedStringArray(["apikey: " + key, "Content-Type: application/json"])
 	if as_user and access != "":
