@@ -548,6 +548,7 @@ func _process(dt: float) -> void:
 	if cloud_push_at != 0 and Time.get_ticks_msec() >= cloud_push_at:
 		cloud_push()
 	bulbs_tick()
+	soft_tick()
 	if trauma > 0.0:
 		trauma = maxf(0.0, trauma - SHAKE_DECAY * real_dt)
 		var amp := trauma * trauma * SHAKE_STRENGTH
@@ -627,12 +628,65 @@ func label(parent: Node, rect: Rect2, text: String, fsize: int, color: Color, bo
 	return l
 
 
+## ── 網頁版的中文換行 ──
+## 網頁版沒有帶斷行的資料（帶的話每次更新要多下載 4MB），文字只會在空白的地方換行：
+## 「（最多 10 枚），用銅板…」會在 10 後面就換行，後面一長串中文再硬切，版面很零碎。
+## 所以在可以換行的地方自己塞看不見的零寬空白，換行的位置就跟電腦版差不多（標點不放行首、上引號不放行尾、數字不拆開）。
+const ZW := "\u200b"
+const NO_LINE_START := "，。、；：？！）」』】〉》…—～％／%,.;:?!)]}/"
+const NO_LINE_END := "（「『【〈《([{"
+var soft_wrap := OS.has_feature("web")
+
+
+func soft_wide(c: String) -> bool:   # 中文字、注音、全形標點這一類
+	return c.unicode_at(0) >= 0x2E80
+
+
+func soft_breaks(text: String) -> String:
+	var out := PackedStringArray()
+	var n := text.length()
+	for i in n:
+		var c := text[i]
+		if c == ZW:
+			continue
+		out.append(c)
+		var j := i + 1
+		while j < n and text[j] == ZW:
+			j += 1
+		if j >= n:
+			break
+		var d := text[j]
+		if c == " " or d == " " or c == "\n" or d == "\n" or not (soft_wide(c) or soft_wide(d)):
+			continue
+		if NO_LINE_START.contains(d) or NO_LINE_END.contains(c):
+			continue
+		out.append(ZW)
+	return "".join(out)
+
+
+func soft_text(text: String) -> String:
+	return soft_breaks(text) if soft_wrap else text
+
+
+## 會換行的標籤後來被改了字：補上換行的位置。只有網頁版在跑。
+func soft_tick() -> void:
+	if not soft_wrap:
+		return
+	for l in get_tree().get_nodes_in_group("soft_wrap"):
+		if l.text != l.get_meta("soft"):
+			l.text = soft_breaks(l.text)
+			l.set_meta("soft", l.text)
+
+
 func wrap_label(parent: Node, rect: Rect2, text: String, fsize: int, color: Color, align: int = HORIZONTAL_ALIGNMENT_CENTER, valign: int = VERTICAL_ALIGNMENT_CENTER) -> Label:
 	var l := Label.new()
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size = Vector2(rect.size.x, 0)
 	l.size = rect.size
-	l.text = text
+	l.text = soft_text(text)
+	if soft_wrap:   # 之後有人改這個標籤的字，soft_tick() 會再補一次
+		l.set_meta("soft", l.text)
+		l.add_to_group("soft_wrap")
 	l.horizontal_alignment = align
 	l.vertical_alignment = valign
 	l.add_theme_font_size_override("font_size", fsize)
@@ -10542,6 +10596,7 @@ func card_text_size(text: String, k: float) -> int:
 		return text_size_cache[key]
 	var fs := roundi(11 * k)
 	var lowest := mini(fs, roundi(7 * k))
+	text = soft_text(text)   # 網頁版：量的時候換行的位置要跟畫出來的一樣
 	while fs > lowest and font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, 108 * k, fs).y > 49 * k:
 		fs -= 1
 	text_size_cache[key] = fs
@@ -18720,6 +18775,25 @@ func dev_uitest_ui() -> void:
 		if c.get_theme_stylebox("panel") == ui_box("window"):
 			win += 1
 	dev_check("設定視窗是有燈泡的木框", win == 1)
+	# 網頁版的中文換行
+	var sw := soft_breaks("（最多 10 枚），用銅板打出「手牌」。")
+	dev_check("網頁版換行：中文字之間可以換行，標點不放行首、上引號不放行尾、數字和空白照舊", sw == "（最%s多 10 枚），%s用%s銅%s板%s打%s出%s「手%s牌」。".replace("%s", ZW)
+		and soft_breaks("500／1500 金幣") == "500／" + ZW + "1500 金" + ZW + "幣" and soft_breaks("HB1abc 12") == "HB1abc 12" and soft_breaks(sw) == sw)
+	dev_check("電腦版不動文字", not soft_wrap and soft_text("夜市黑白切") == "夜市黑白切")
+	soft_wrap = true
+	var sl := wrap_label(fx, Rect2(0, 0, 200, 60), "每回合多一枚銅板（最多 10 枚），用銅板打出手牌。", 14, CREAM)
+	var sl_first: String = sl.text
+	sl.text = "換一段字，看會不會補上"
+	soft_tick()
+	dev_check("網頁版換行：會換行的標籤自動補上換行的位置，後來改字也會補", sl_first.contains(ZW) and sl_first.replace(ZW, "") == "每回合多一枚銅板（最多 10 枚），用銅板打出手牌。"
+		and sl.text == soft_breaks("換一段字，看會不會補上") and sl.text.contains(ZW))
+	var raw := "每回合多一枚銅板（最多 10 枚），用銅板打出手牌。"
+	dev_check("補了換行位置之後，字的寬度和行數跟原本一樣（塞進去的字看不見、不佔位置）", font.get_string_size(ZW, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x == 0.0
+		and font.get_string_size(soft_breaks(raw), HORIZONTAL_ALIGNMENT_LEFT, -1, 14) == font.get_string_size(raw, HORIZONTAL_ALIGNMENT_LEFT, -1, 14)
+		and font.get_multiline_string_size(soft_breaks(raw), HORIZONTAL_ALIGNMENT_CENTER, 200, 14) == font.get_multiline_string_size(raw, HORIZONTAL_ALIGNMENT_CENTER, 200, 14))
+	soft_wrap = false
+	for n in fx.get_children():
+		n.queue_free()
 	await shot(dir + "/uitest_ui_options.png")
 	opt_layer.visible = false
 	prof.opt.anim = keep_anim
