@@ -36,7 +36,6 @@ const QUESTS := {
 	hard1 = {text = "打贏「困難」以上的電腦", goal = 1, ev = "win_hard", coins = 200, crumbs = 15},
 	hero = {text = "用「%s」贏 1 場", goal = 1, ev = "win_hero", coins = 150, crumbs = 10},
 	special1 = {text = "打贏 1 場「今日特別場」", goal = 1, ev = "win_special", coins = 150, crumbs = 10},
-	tour2 = {text = "在「夜市巡迴」過 2 攤", goal = 2, ev = "win_tour", coins = 180, crumbs = 12},
 }
 
 # ---- 今日特別場：每天換一條特別規則（雙方都適用），當天第一次打贏有加碼。規則的效果寫在 main.gd（搜尋 rule(）
@@ -51,22 +50,7 @@ const RULES := {
 	sturdy = {name = "加量不加價", text = "所有手下上場時生命 +2。"},
 }
 
-# ---- 夜市巡迴：付 TOUR_FEE 入場，連闖八攤，對手一攤比一攤強（第五攤起明顯變難）。每過一攤獎金往上疊：
-#      可以帶著獎金收攤，也可以繼續賭下一攤；輸一場就收攤、獎金全沒。每過一攤還能挑一個「招牌加持」帶著走。
-const TOUR_FEE := 500
-const TOUR_HARD_FROM := 4   # 從第幾攤（0 起算）開始明顯變難
-const TOUR_STAGES := [   # level：電腦的難度；hp／cards／coin：對手攤販多幾點生命、起手多幾張牌、多幾枚銅板；pot：過了這一攤累積的獎金
-	# 數值是用 --simtour 量出來的（困難腦袋、完整牌組、加持隨機挑）：每一攤的過關率大約 99／99／84／86／74／61／60／50%，全過約一成
-	{name = "第一攤", level = 0, hp = 0, cards = 0, coin = 0, pot = 150},
-	{name = "第二攤", level = 0, hp = 6, cards = 0, coin = 0, pot = 350},
-	{name = "第三攤", level = 1, hp = 3, cards = 0, coin = 0, pot = 600},
-	{name = "第四攤", level = 2, hp = 3, cards = 0, coin = 0, pot = 900},
-	{name = "第五攤", level = 2, hp = 15, cards = 2, coin = 0, pot = 1400},
-	{name = "第六攤", level = 2, hp = 18, cards = 2, coin = 1, pot = 2100},
-	{name = "第七攤", level = 3, hp = 25, cards = 2, coin = 0, pot = 3000},   # 引趴斯波本來就有 45 生命、起手多 2 張、多 1 枚銅板，這裡是再加上去的
-	{name = "夜市霸主", level = 3, hp = 35, cards = 2, coin = 1, pot = 4200},
-]
-const TOUR_CLEAR := {crumbs = 60}
+# ---- 招牌加持：夜市黑白切和無盡夜市車輪戰裡挑來帶著走的加成
 ## 招牌加持。max：最多疊幾個；img：圖示用哪張卡面圖。效果寫在 main.gd（搜尋 boon(）
 const BOONS := {
 	hp = {name = "多一碗", text = "你的攤販生命 +6。", max = 3, img = "bao"},
@@ -517,7 +501,8 @@ const TITLES := [
 		show = {move = "dash", img = "champion", cols = ["ff5a5a", "ffd23f", "ffffff"]}},
 	{id = "tales", name = "夜市說書人", how = "六篇攤販外傳全部打完", stat = "tales", goal = 6, say = "話說那一夜，燈火通明…",
 		show = {move = "swirl", img = "c_al_recipe", cols = ["ffe9a8", "c9a7ff", "ffffff"]}},
-	{id = "tour", name = "巡迴霸主", how = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, say = "八攤都吃遍了，換你這攤。",
+	# 夜市巡迴已經收攤（跟無盡夜市車輪戰太像）。gone：絕版，以前拿到的人留著，沒拿到的人在清單裡看不到
+	{id = "tour", name = "巡迴霸主", how = "完成過一次夜市巡迴（這個模式已經收攤，稱號絕版）", stat = "tour_clears", goal = 1, gone = true, say = "八攤都吃遍了，換你這攤。",
 		show = {move = "dash", img = "coin", cols = ["ffd23f", "ff7ab8", "7bd0ff"]}},
 	{id = "quest10", name = "使命必達", how = "在對戰中完成 10 次任務卡", stat = "quest_cards", goal = 10},
 	{id = "secret30", name = "老謀深算", how = "在對戰中翻開 30 次暗招", stat = "secret_flips", goal = 30, say = "你每一步，都在我的算盤裡。",
@@ -618,7 +603,6 @@ const ACHS := [
 	{id = "quest10", name = "勤勞的攤販", text = "完成 10 個每日任務", stat = "quests_done", goal = 10, coins = 300, crumbs = 30},
 	{id = "login7", name = "天天報到", text = "累積簽到 7 天", stat = "logins", goal = 7, coins = 300, crumbs = 30},
 	{id = "special5", name = "嚐鮮派", text = "累積打贏 5 場今日特別場", stat = "special_wins", goal = 5, coins = 300, crumbs = 30},
-	{id = "tour3", name = "逛到第三攤", text = "夜市巡迴一次過 3 攤", stat = "tour_best", goal = 3, coins = 200, crumbs = 20},
 	{id = "tale1", name = "說完一篇", text = "打完任何一篇攤販外傳", stat = "tales", goal = 1, coins = 300, crumbs = 30},
 	{id = "tale6", name = "夜市說書人", text = "六篇攤販外傳全部打完", stat = "tales", goal = 6, coins = 1000, crumbs = 100},
 	{id = "spice2", name = "敢吃一點辣", text = "夜市黑白切全破「小辣」", stat = "cut_spice", goal = 2, coins = 800, crumbs = 80},
@@ -627,7 +611,6 @@ const ACHS := [
 	{id = "secret10", name = "笑裡藏刀", text = "在對戰中翻開 10 次暗招", stat = "secret_flips", goal = 10, coins = 300, crumbs = 30},
 	{id = "pick20", name = "選擇困難", text = "在對戰中三選一 20 次", stat = "picks", goal = 20, coins = 200, crumbs = 20},
 	{id = "season10", name = "逛好逛滿", text = "任何一個月的夜市季升到 10 級", stat = "season_best", goal = 10, coins = 500, crumbs = 60},
-	{id = "tour", name = "巡迴霸主", text = "完成一次夜市巡迴（八攤全過）", stat = "tour_clears", goal = 1, coins = 500, crumbs = 60},
 ]
 
 # ---- 攤販的台詞：開場、喊話（讚、哎呀、謝謝）、血量低、打出招牌大卡、贏、輸
