@@ -547,6 +547,7 @@ func _process(dt: float) -> void:
 	feel_usec = now_usec
 	if cloud_push_at != 0 and Time.get_ticks_msec() >= cloud_push_at:
 		cloud_push()
+	bulbs_tick()
 	if trauma > 0.0:
 		trauma = maxf(0.0, trauma - SHAKE_DECAY * real_dt)
 		var amp := trauma * trauma * SHAKE_STRENGTH
@@ -596,13 +597,18 @@ func sb(bg: Color, border: Color = NO_COLOR, bw: int = 0, radius: int = 0, shado
 	return s
 
 
-func panel(parent: Node, rect: Rect2, style: StyleBox) -> Panel:
+## 深色的大框會自動換成夜市招牌風的木框（見 ui_kind）；raw＝照給的樣式畫，不要換。
+func panel(parent: Node, rect: Rect2, style: StyleBox, raw: bool = false) -> Panel:
 	var p := Panel.new()
 	p.position = rect.position
 	p.size = rect.size
-	p.add_theme_stylebox_override("panel", style)
+	var kind := "" if raw else ui_kind(rect.size, style)
+	p.add_theme_stylebox_override("panel", ui_box(kind) if kind != "" else style)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(p)
+	if kind == "window":
+		for n in ui_bulbs(p, rect.size + Vector2(UI_GROW * 2, UI_GROW + UI_GROW_TOP), true):
+			n.position = Vector2(-UI_GROW, -UI_GROW_TOP)
 	return p
 
 
@@ -671,13 +677,13 @@ func mk_button(parent: Node, rect: Rect2, text: String, fsize: int, cb: Callable
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		b.add_theme_color_override(key, INK)
 	b.add_theme_color_override("font_disabled_color", Color("8a8296"))
-	style_button(b, COIN)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	b.pressed.connect(_btn_sound.bind(b))   # 接在後面：按下去如果開了視窗、切了分頁，就改響那個聲音
 	parent.add_child(b)
 	b.position = rect.position
 	b.size = rect.size
+	style_button(b, COIN)   # 要先有大小：樣式看按鈕多大來挑
 	return b
 
 
@@ -696,12 +702,163 @@ func ui_snd(sound: String) -> void:
 	snd(sound)
 
 
+## 按鈕的樣子：底色不變，加上像素的立體邊（上亮下暗、兩階圓角）。又寬又扁的大按鈕（主選單的入口）是木框裡一塊漆板。
+## 太小、放不下立體邊的按鈕維持原本的圓角純色。
 func style_button(b: Button, base: Color) -> void:
-	b.add_theme_stylebox_override("normal", sb(base, INK, 3, 14, Color(0, 0, 0, 0.4), 4))
-	b.add_theme_stylebox_override("hover", sb(base.lightened(0.25), INK, 3, 14, Color(0, 0, 0, 0.4), 4))
-	b.add_theme_stylebox_override("pressed", sb(base.darkened(0.15), INK, 3, 14))
-	b.add_theme_stylebox_override("disabled", sb(Color("4a4260"), Color("2a2440"), 3, 14))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	if b.size.x < 44.0 or b.size.y < 36.0 or base.a < 0.99 or ui_box_cache.size() > 900:   # 最後一項：顏色多到離譜（不該發生）就別再做新的圖
+		b.add_theme_stylebox_override("normal", sb(base, INK, 3, 14, Color(0, 0, 0, 0.4), 4))
+		b.add_theme_stylebox_override("hover", sb(base.lightened(0.25), INK, 3, 14, Color(0, 0, 0, 0.4), 4))
+		b.add_theme_stylebox_override("pressed", sb(base.darkened(0.15), INK, 3, 14))
+		b.add_theme_stylebox_override("disabled", sb(Color("4a4260"), Color("2a2440"), 3, 14))
+		return
+	# 木框漆板：又寬又扁的大按鈕（主選單的入口），和大塊的選項（難度、加持這一類）
+	var kind := "face" if ((b.size.x >= 300.0 and b.size.y >= 56.0) or (b.size.x >= 150.0 and b.size.y >= 150.0)) else "btn"
+	b.add_theme_stylebox_override("normal", ui_box(kind, base))
+	b.add_theme_stylebox_override("hover", ui_box(kind, base.lightened(0.25)))
+	b.add_theme_stylebox_override("pressed", ui_box(kind, base.darkened(0.15)))
+	b.add_theme_stylebox_override("disabled", ui_box(kind, Color("4a4260")))
+
+
+# ---- 夜市招牌風的邊框和底圖（圖在 art/ui，用 tools/gen_ui.py 產生）
+
+## 九宮格的邊界：左、上、右、下（圖已經放大過，這裡是畫面上的像素）。btn、face 最下面 3 像素是影子，畫在按鈕的範圍外面。
+const UI_BOX := {
+	window = [15, 21, 15, 15], sign = [15, 21, 15, 15], bulbs_a = [15, 21, 15, 15], bulbs_b = [15, 21, 15, 15],
+	board = [15, 15, 15, 15], board_soft = [15, 15, 15, 15], paper = [9, 9, 9, 9], plank = [12, 0, 12, 0], btn = [12, 12, 12, 15], face = [15, 15, 15, 18],
+}
+const UI_GROW := 6.0       # 木框往外長多少
+const UI_GROW_TOP := 12.0  # 有燈泡的那一邊（上面）往外長多少
+const BULB_MS := 600   # 招牌上的燈泡多久換一次邊（跑馬燈）
+var ui_tex_cache := {}
+var ui_box_cache := {}
+var bulb_phase := -1
+
+
+func ui_tex(name_: String) -> Texture2D:
+	if not ui_tex_cache.has(name_):
+		var path := "res://art/ui/%s.png" % name_
+		ui_tex_cache[name_] = load(path) if ResourceLoader.exists(path) else null
+	return ui_tex_cache[name_]
+
+
+## 把圖上灰色的地方換成 col：200 是原色，比 200 亮的往白色靠，比 200 暗的變暗；木頭和墨線不動。
+func ui_tinted(name_: String, col: Color) -> Texture2D:
+	var key := "%s#%s" % [name_, col.to_html(false)]
+	if not ui_tex_cache.has(key):
+		var src := ui_tex(name_)
+		if src == null:
+			return null
+		var im: Image = src.get_image()
+		if im.is_compressed():
+			im.decompress()
+		im.convert(Image.FORMAT_RGBA8)
+		for y in im.get_height():
+			for x in im.get_width():
+				var c := im.get_pixel(x, y)
+				if c.a > 0.99 and absf(c.r - c.g) < 0.004 and absf(c.g - c.b) < 0.004 and c.r > 0.3:
+					var v := c.r * 255.0
+					var out := col.lerp(Color.WHITE, (v - 200.0) / 55.0 * 0.55) if v >= 200.0 else col.darkened(1.0 - v / 200.0)
+					out.a = 1.0
+					im.set_pixel(x, y, out)
+		ui_tex_cache[key] = ImageTexture.create_from_image(im)
+	return ui_tex_cache[key]
+
+
+## 九宮格的樣式。tint：可以染色的圖（btn、face）要染成什麼顏色。同一種只做一份，大家共用。
+func ui_box(name_: String, tint: Color = NO_COLOR) -> StyleBox:
+	var key := name_ if tint.a == 0.0 else "%s#%s" % [name_, tint.to_html(false)]
+	if not ui_box_cache.has(key):
+		var tex := ui_tex(name_) if tint.a == 0.0 else ui_tinted(name_, tint)
+		if tex == null:   # 圖不在：退回純色
+			ui_box_cache[key] = sb(tint if tint.a > 0.0 else Color("241a3d"), INK, 3, 14)
+		else:
+			var s := StyleBoxTexture.new()
+			s.texture = tex
+			var m: Array = UI_BOX[name_]
+			s.texture_margin_left = m[0]
+			s.texture_margin_top = m[1]
+			s.texture_margin_right = m[2]
+			s.texture_margin_bottom = m[3]
+			if name_ in ["btn", "face"]:
+				s.expand_margin_bottom = 3.0
+			else:
+				# 木框比原本的細邊粗：往外長，裡面的東西才不會被框壓到
+				s.set_expand_margin_all(UI_GROW)
+				if name_ == "window":
+					s.expand_margin_top = UI_GROW_TOP   # 中間的帆布紋是重複鋪的；有燈泡的要剛好鋪滿整數組
+				# 中間的帆布紋照原本的大小重複鋪（拉寬的話一格一格的接縫看得出來）；燈泡另外疊一層，見 ui_bulbs
+				s.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+				s.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+			ui_box_cache[key] = s
+	return ui_box_cache[key]
+
+
+## 一塊九宮格的圖（疊在別的東西上面用）。
+func ui_patch(parent: Node, rect: Rect2, name_: String) -> NinePatchRect:
+	var n := NinePatchRect.new()
+	n.texture = ui_tex(name_)
+	var m: Array = UI_BOX[name_]
+	n.patch_margin_left = m[0]
+	n.patch_margin_top = m[1]
+	n.patch_margin_right = m[2]
+	n.patch_margin_bottom = m[3]
+	if name_ in ["sign", "bulbs_a", "bulbs_b"]:
+		n.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE_FIT
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(n)
+	n.position = rect.position
+	n.size = rect.size
+	return n
+
+
+## 招牌上緣那一排會輪流亮的燈泡。回傳兩層（單數顆、雙數顆）。frame：先疊一層有燈泡的木框（彈出視窗的底沒有畫燈泡）。
+func ui_bulbs(parent: Node, size: Vector2, frame: bool = false) -> Array:
+	var out: Array = []
+	if frame:
+		ui_patch(parent, Rect2(Vector2.ZERO, size), "sign").position = Vector2(-UI_GROW, -UI_GROW_TOP)
+	for i in 2:
+		var n := ui_patch(parent, Rect2(Vector2.ZERO, size), "bulbs_" + "ab"[i])
+		n.add_to_group("ui_bulbs_" + "ab"[i])
+		n.modulate.a = bulb_alpha(i, n)
+		out.append(n)
+	return out
+
+
+func bulb_alpha(which: int, n: Node) -> float:
+	if n.has_meta("hot") or not prof.opt.anim:   # 滑鼠移上去：全亮；關掉動態：全亮不閃
+		return 1.0
+	return 1.0 if which == maxi(bulb_phase, 0) else 0.22
+
+
+## 跑馬燈：每 BULB_MS 換一邊亮。
+func bulbs_tick() -> void:
+	var ph := int(Time.get_ticks_msec() / BULB_MS) % 2
+	if ph == bulb_phase:
+		return
+	bulb_phase = ph
+	for i in 2:
+		for n in get_tree().get_nodes_in_group("ui_bulbs_" + "ab"[i]):
+			n.modulate.a = bulb_alpha(i, n)
+
+
+## 這塊框要不要換成招牌風：深色、有金邊或墨線邊、圓角的大框才換。有陰影的大視窗（彈出視窗）用有燈泡的 window，其他用 board。
+func ui_kind(size: Vector2, style: StyleBox) -> String:
+	if not (style is StyleBoxFlat) or size.x < 240.0 or size.y < 90.0:
+		return ""
+	var f: StyleBoxFlat = style
+	var c := f.bg_color
+	if c.a < 0.35 or c.v > 0.32 or f.border_width_left < 2 or f.corner_radius_top_left < 10:
+		return ""
+	var bc := f.border_color
+	var goldish: bool = absf(bc.r - GOLD.r) < 0.06 and absf(bc.g - GOLD.g) < 0.06 and absf(bc.b - GOLD.b) < 0.06
+	if not goldish and bc.v > 0.3:   # 邊的顏色有別的意思（哪一邊、選到了沒），不要蓋掉
+		return ""
+	if c.a < 0.6:   # 原本就半透明的說明框：金邊的才換，用淡一點的板子
+		return "board_soft" if goldish else ""
+	if f.border_width_left >= 3 and f.corner_radius_top_left >= 18 and size.x >= 300.0 and size.y >= 200.0:
+		return "window"
+	return "board"
 
 
 func art_tex(img: String) -> Texture2D:
@@ -1797,8 +1954,8 @@ func render_menu() -> void:
 		var it: Array = items[i]
 		var b := mk_button(start_layer, Rect2(400, MENU_Y + i * MENU_STEP, 480, 70), "", 20, it[3])
 		style_button(b, it[2])
-		label(b, Rect2(0, 4, 480, 38), it[0], 28, INK, true)
-		label(b, Rect2(0, 42, 480, 22), it[1], 13, Color(INK, 0.85))
+		label(b, Rect2(0, 7, 480, 34), it[0], 27, INK, true)
+		label(b, Rect2(0, 39, 480, 20), it[1], 13, Color(INK, 0.85))
 	# 左：目前出戰的攤販
 	var h: Dictionary = DB.HEROES[my_hero]
 	var showy := hero_fancy(my_hero)
@@ -2006,22 +2163,71 @@ func mode_note() -> String:
 # ---- 一般對戰、特殊模式對戰：主選單的兩個分類入口
 
 ## 大的模式按鈕：上面標題、中間一張圖、下面說明。cb 給空的就是「還沒開放」的灰色按鈕。
-func mode_tile(rect: Rect2, title: String, img: String, desc: String, foot: String, col: Color, cb: Callable) -> Button:
-	var b := mk_button(start_layer, rect, "", 20, cb if cb.is_valid() else func() -> void: pass)
-	style_button(b, col)
-	b.disabled = not cb.is_valid()
-	var ink := INK if cb.is_valid() else Color("8a8296")
-	var narrow: bool = rect.size.x < 330.0   # 一排擠四個的時候：字小一點
-	label(b, Rect2(0, 18, rect.size.x, 48), title, 28 if narrow else 34, ink, true)
+func mode_tile(rect: Rect2, title: String, img: String, desc: String, foot: String, col: Color, cb: Callable, scene: String = "") -> Button:
+	var on := cb.is_valid()
+	var b := mk_button(start_layer, rect, "", 20, cb if on else func() -> void: pass)
+	# 按鈕自己只畫影子。裡面一層一層疊：底圖（沒有底圖就是這個模式顏色的棚布）→ 木牌標題、圖示、菜單紙 → 木框和燈泡
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, sb(Color(0, 0, 0, 0.35), NO_COLOR, 0, 8, Color(0, 0, 0, 0.45), 8))
+	b.disabled = not on
+	var w := rect.size.x
+	var h := rect.size.y
+	var ink := INK if on else Color("8a8296")
+	var inner := plain(b, Rect2(9, 15, w - 18, h - 24))
+	inner.clip_contents = true
+	var pic: Control
+	var tex := ui_tex("mode_" + scene) if scene != "" else null
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(tr)
+		tr.size = inner.size
+		pic = tr
+	else:   # 一條一條的棚布
+		pic = plain(inner, Rect2(Vector2.ZERO, inner.size))
+		panel(pic, Rect2(Vector2.ZERO, inner.size), sb(col), true)
+		for i in ceili(inner.size.x / 96.0):
+			panel(pic, Rect2(i * 96.0, 0, 48, inner.size.y), sb(col.lightened(0.28)), true)
+		panel(pic, Rect2(0, inner.size.y * 0.52, inner.size.x, inner.size.y * 0.48), sb(Color(col.darkened(0.45), 0.55)), true)
+	# 標題：掛著的木牌
+	ui_patch(b, Rect2(30, 30, w - 60, 48), "plank")
+	label(b, Rect2(30, 30, w - 60, 44), title, 30 if w >= 400.0 else 28, ink, true)
+	# 圖示：有底圖的縮小放右邊（底圖才看得到），沒有的放中間
 	if img != "":
-		panel(b, Rect2(rect.size.x / 2 - 64, 78, 128, 128), sb(Color(PAPER, 0.85), INK, 4, 20))
-		art_node(b, Rect2(rect.size.x / 2 - 48, 94, 96, 96), img, "", 40, "plain")
-	var pad := 16.0 if narrow else 26.0
-	wrap_label(b, Rect2(pad, 214 if narrow else 220, rect.size.x - pad * 2, 140 if narrow else 120), desc, 14 if narrow else 16, ink)
+		var ir := Rect2(w - 126, h - 280, 92, 92) if tex != null else Rect2(w / 2 - 64, 92, 128, 128)
+		panel(b, ir, sb(Color(PAPER, 0.95), INK, 4, 18, Color(0, 0, 0, 0.4), 4), true)
+		art_node(b, ir.grow(-12 if tex != null else -16), img, "", 40, "plain")
+	# 說明：一張菜單紙
+	var dr := Rect2(24, h - 178, w - 48, 100)
+	var pp := ui_patch(b, dr, "paper")
+	pp.axis_stretch_horizontal = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	pp.axis_stretch_vertical = NinePatchRect.AXIS_STRETCH_MODE_TILE
+	wrap_label(b, dr.grow_individual(-12, -6, -12, -6), desc, 15 if w >= 400.0 else 14, ink)
 	if foot != "":
-		var fp := 12.0 if narrow else 24.0
-		panel(b, Rect2(fp, rect.size.y - 64, rect.size.x - fp * 2, 44), sb(Color(INK, 0.88), NO_COLOR, 0, 12))
-		label(b, Rect2(fp, rect.size.y - 64, rect.size.x - fp * 2, 44), foot, 13 if narrow else 16, MONEY, true)
+		panel(b, Rect2(24, h - 70, w - 48, 44), sb(Color(INK, 0.94), Color(GOLD, 0.7), 2, 10), true)
+		label(b, Rect2(24, h - 70, w - 48, 44), foot, 16 if w >= 400.0 else 15, MONEY, true)
+	# 木框和燈泡蓋在最上面
+	ui_patch(b, Rect2(0, 0, w, h), "sign")
+	var bulbs := ui_bulbs(b, rect.size)
+	if on:   # 滑鼠移上去：燈全亮、底圖亮一點；按下去暗一點
+		var lit := func(hot: bool) -> void:
+			for i in 2:
+				if hot:
+					bulbs[i].set_meta("hot", true)
+				else:
+					bulbs[i].remove_meta("hot")
+				bulbs[i].modulate.a = bulb_alpha(i, bulbs[i])
+			pic.modulate = Color(1.18, 1.18, 1.18) if hot else Color.WHITE
+		b.mouse_entered.connect(lit.bind(true))
+		b.mouse_exited.connect(lit.bind(false))
+		b.button_down.connect(func() -> void: pic.modulate = Color(0.82, 0.82, 0.82))
+		b.button_up.connect(func() -> void: pic.modulate = Color.WHITE)
+	else:
+		b.modulate = Color(0.62, 0.6, 0.68)
 	return b
 
 
@@ -2033,9 +2239,9 @@ func render_normal() -> void:
 		special_sub += "：首勝加碼還沒領"
 	var streak := ("　%d 連勝中，獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)]) if int(prof.streak) >= 1 else ""
 	mode_tile(Rect2(170, 132, 440, 430), "電腦對戰", "hero_" + my_hero,
-		"四種難度（簡單、普通、困難、引趴斯波），每天還有一場規則不一樣的特別場。" + streak, special_sub, COIN, render_solo)
+		"四種難度（簡單、普通、困難、引趴斯波），每天還有一場規則不一樣的特別場。" + streak, special_sub, COIN, render_solo, "solo")
 	mode_tile(Rect2(670, 132, 440, 430), "連線對戰", "power_net",
-		"開房間和朋友對打，或輸入房號加入朋友的房間。", "押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), render_online)
+		"開房間和朋友對打，或輸入房號加入朋友的房間。", "押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), render_online, "online")
 
 
 # ---- 熟練度獎勵：頭像框、卡背、桌布、喊話（清單在 meta.gd 的 MASTERY、LOOKS）
@@ -2850,18 +3056,18 @@ func render_special() -> void:
 	if c.on:
 		cut_foot = "挑戰中：第 %d 段，生命 %d／%d" % [int(c.act) + 1, int(c.hp), int(c.max_hp)]
 	mode_tile(Rect2(40, 132, 380, 430), "夜市黑白切", "sausage",
-		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。三個頭目各給 %d／%d／%d 金幣。" % META.CUT_PRIZES, cut_foot, CUT_C, render_cut)
+		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。三個頭目各給 %d／%d／%d 金幣。" % META.CUT_PRIZES, cut_foot, CUT_C, render_cut, "cut")
 	var wh: Dictionary = prof.wheel
 	var wheel_foot := "入場費 %s 金幣" % money(META.WHEEL_FEE)
 	if wh.on:
 		wheel_foot = "挑戰中：過了 %d 關，生命 %d／%d" % [int(wh.stage), int(wh.hp), int(wh.max_hp)]
 	mode_tile(Rect2(450, 132, 380, 430), "無盡夜市車輪戰", "champion",
 		"自己挑一位攤販，兩張卡挑一張湊 %d 張，一關一關打到倒下為止。每 %d 關是強力攤販，每 %d 關是夜市大魔王；每過 %d 關補給一次。過關的金幣當場入袋。" % [META.WHEEL_DECK,
-			META.WHEEL_STRONG, META.WHEEL_BOSS, META.WHEEL_SUPPLY], wheel_foot, WHEEL_C, render_wheel)
+			META.WHEEL_STRONG, META.WHEEL_BOSS, META.WHEEL_SUPPLY], wheel_foot, WHEEL_C, render_wheel, "wheel")
 	var war1 := war_now()
 	mode_tile(Rect2(860, 132, 380, 430), "明星夜市戰役", str(STORY.WARS[war1].boss),
 		"六位攤販一路往南，挑戰全台的明星夜市。一座夜市一章、每章八關，每關劇情指定一位攤販，牌組自己挑。還有只在這裡拿得到的限定卡。不用入場費。",
-		"第 %d 站 %s篇 %d／%d 關" % [int(STORY.WARS[war1].stop), STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, _open_war)
+		"第 %d 站 %s篇 %d／%d 關" % [int(STORY.WARS[war1].stop), STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, _open_war, "story")
 
 
 # ---- 無盡夜市車輪戰（規則和數值在 meta.gd 的 WHEEL_*）
@@ -14812,6 +15018,10 @@ func dev_mode() -> void:
 				await dev_uitest_war9()
 				await dev_uitest_war10()
 				await dev_uitest_war_route()
+			elif OS.get_cmdline_user_args().has("--only=ui"):   # 只跑介面的邊框和底圖那一段
+				sim = true
+				await frames(3)
+				await dev_uitest_ui()
 			elif OS.get_cmdline_user_args().has("--only=account"):   # 只跑帳號和雲端存檔那一段
 				sim = true
 				await frames(3)
@@ -17061,6 +17271,7 @@ func dev_uitest() -> void:
 	dev_uitest_cut_save()
 	await dev_uitest_wheel()
 	await dev_uitest_account()
+	await dev_uitest_ui()
 	var tf_bad: Array = []
 	for tf_id in DB.CARDS:
 		var tf_text := card_text(DB.CARDS[tf_id])
@@ -18419,6 +18630,103 @@ func dev_texts(n: Node) -> String:
 	return out
 
 
+## 介面測試：夜市招牌風的邊框和底圖（木框、燈泡、立體邊的按鈕、每個模式自己的底圖）。
+func dev_uitest_ui() -> void:
+	var dir := OS.get_user_data_dir()
+	var keep_anim: bool = prof.opt.anim
+	var names: Array = UI_BOX.keys() + ["mode_solo", "mode_online", "mode_cut", "mode_wheel", "mode_story"]
+	dev_check("邊框和底圖的圖都在（art/ui）", names.all(func(n) -> bool: return ui_tex(str(n)) != null))
+	# 哪些框會換
+	var popup := sb(Color("241a3d"), GOLD, 3, 20, Color(0, 0, 0, 0.6), 16)
+	var info := sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16)
+	dev_check("深色金邊的大視窗換成有燈泡的木框，說明框換成木條板子（半透明的用淡的）", ui_kind(Vector2(500, 400), popup) == "window"
+		and ui_kind(Vector2(250, 342), sb(Color(0.07, 0.05, 0.14, 0.9), Color(GOLD, 0.45), 2, 16)) == "board" and ui_kind(Vector2(800, 176), info) == "board_soft")
+	dev_check("小的框、淺色的框、沒有邊的底、邊的顏色有別的意思的框都不換", ui_kind(Vector2(200, 60), popup) == "" and ui_kind(Vector2(400, 300), sb(PAPER, INK, 4, 18)) == ""
+		and ui_kind(Vector2(900, 68), sb(Color(0.07, 0.05, 0.14, 0.72), NO_COLOR, 0, 12)) == "" and ui_kind(Vector2(390, 300), sb(Color(0.07, 0.05, 0.14, 0.9), Color("7bd0ff", 0.7), 2, 16)) == ""
+		and ui_kind(Vector2(W, 312), sb(Color("3a2036"), Color(GOLD, 0.5), 3, 0)) == "")
+	var host := plain(fx, Rect2(0, 0, 10, 10))
+	var p1 := panel(host, Rect2(0, 0, 500, 400), popup)
+	var p2 := panel(host, Rect2(0, 0, 500, 400), popup, true)
+	dev_check("panel() 自己會換；指定照原樣畫的就不換", p1.get_theme_stylebox("panel") is StyleBoxTexture and p1.get_child_count() == 3
+		and p2.get_theme_stylebox("panel") is StyleBoxFlat and p2.get_child_count() == 0)
+	# 按鈕
+	var b_small := mk_button(host, Rect2(0, 0, 160, 46), "小", 16, func() -> void: pass)
+	var b_wide := mk_button(host, Rect2(0, 0, 480, 70), "寬", 16, func() -> void: pass)
+	var b_big := mk_button(host, Rect2(0, 0, 200, 240), "大", 16, func() -> void: pass)
+	var b_tiny := mk_button(host, Rect2(0, 0, 30, 24), "+", 12, func() -> void: pass)
+	style_button(b_small, Color("9be38a"))
+	var st_small: StyleBox = b_small.get_theme_stylebox("normal")
+	dev_check("一般按鈕：底色照舊，加像素的立體邊；主選單那種寬的和大塊的選項是木框漆板；太小的維持原樣", st_small is StyleBoxTexture and st_small.texture_margin_left == 12.0
+		and b_wide.get_theme_stylebox("normal").texture_margin_left == 15.0 and b_big.get_theme_stylebox("normal").texture_margin_left == 15.0
+		and b_tiny.get_theme_stylebox("normal") is StyleBoxFlat)
+	var im: Image = ui_tinted("btn", Color("9be38a")).get_image()
+	var mid := im.get_pixel(im.get_width() / 2, im.get_height() / 2)
+	var edge := im.get_pixel(im.get_width() / 2, 0)
+	dev_check("染色：中間是按鈕自己的顏色，墨線不動；同一個顏色共用一份", mid.is_equal_approx(Color("9be38a")) and edge.is_equal_approx(INK)
+		and b_small.get_theme_stylebox("normal") == ui_box("btn", Color("9be38a")) and b_small.get_theme_stylebox("hover") != st_small)
+	host.queue_free()
+	await frames(2)
+	# 模式大圖
+	var scenes := func() -> Array:
+		var out: Array = []
+		for t in start_layer.find_children("*", "TextureRect", true, false):
+			if t.texture != null and str(t.texture.resource_path).contains("art/ui/mode_"):
+				out.append(str(t.texture.resource_path).get_file().get_basename())
+		return out
+	opt_layer.visible = false
+	render_special()
+	await frames(2)
+	dev_check("特殊模式對戰：黑白切、車輪戰、戰役各有自己的底圖", scenes.call() == ["mode_cut", "mode_wheel", "mode_story"])
+	var lit_a: Array = get_tree().get_nodes_in_group("ui_bulbs_a").filter(func(n: Node) -> bool: return start_layer.is_ancestor_of(n))
+	var lit_b: Array = get_tree().get_nodes_in_group("ui_bulbs_b").filter(func(n: Node) -> bool: return start_layer.is_ancestor_of(n))
+	prof.opt.anim = true
+	bulb_phase = -1
+	bulbs_tick()
+	var a0: float = lit_a[0].modulate.a
+	var b0: float = lit_b[0].modulate.a
+	bulb_phase = 1 - bulb_phase   # 假裝時間到了：換另一邊亮
+	for i in 2:
+		for n in get_tree().get_nodes_in_group("ui_bulbs_" + "ab"[i]):
+			n.modulate.a = bulb_alpha(i, n)
+	dev_check("招牌上的燈泡一顆隔一顆輪流亮", lit_a.size() == 3 and lit_b.size() == 3 and a0 != b0 and is_equal_approx(lit_a[0].modulate.a, b0) and is_equal_approx(lit_b[0].modulate.a, a0))
+	var tile: Button = lit_a[0].get_parent()
+	tile.mouse_entered.emit()
+	dev_check("滑鼠移到模式大圖上：那一塊的燈全亮", is_equal_approx(lit_a[0].modulate.a, 1.0) and is_equal_approx(lit_b[0].modulate.a, 1.0)
+		and (lit_a[1].modulate.a < 0.5 or lit_b[1].modulate.a < 0.5))
+	tile.mouse_exited.emit()
+	prof.opt.anim = false
+	dev_check("關掉動態的時候燈不閃（全亮）", is_equal_approx(bulb_alpha(0, lit_a[1]), 1.0) and is_equal_approx(bulb_alpha(1, lit_b[1]), 1.0))
+	prof.opt.anim = true
+	await shot(dir + "/uitest_ui_special.png")
+	render_normal()
+	await frames(2)
+	dev_check("一般對戰：電腦對戰、連線對戰各有自己的底圖", scenes.call() == ["mode_solo", "mode_online"])
+	await shot(dir + "/uitest_ui_normal.png")
+	render_solo()
+	await frames(2)
+	await shot(dir + "/uitest_ui_solo.png")
+	render_menu()
+	await frames(2)
+	var faces := 0
+	for c in start_layer.get_children():
+		if c is Button and c.size == Vector2(480, 70) and c.get_theme_stylebox("normal") is StyleBoxTexture and c.get_theme_stylebox("normal").texture_margin_left == 15.0:
+			faces += 1
+	dev_check("主選單四個入口是木框漆板", faces == 4)
+	await shot(dir + "/uitest_ui_menu.png")
+	show_options()
+	await frames(2)
+	var win := 0
+	for c in opt_layer.find_children("*", "Panel", true, false):
+		if c.get_theme_stylebox("panel") == ui_box("window"):
+			win += 1
+	dev_check("設定視窗是有燈泡的木框", win == 1)
+	await shot(dir + "/uitest_ui_options.png")
+	opt_layer.visible = false
+	prof.opt.anim = keep_anim
+	show_start()
+	print("UITEST UI DONE")
+
+
 ## 介面測試：帳號畫面、註冊登入、雲端存檔同步（用假的 Supabase，不連線）。
 func dev_uitest_account() -> void:
 	var o: Vector2 = stage.global_position
@@ -18437,8 +18745,16 @@ func dev_uitest_account() -> void:
 	prof.crumbs = 77
 	prof.stats.games = 12
 	prof.stats.wins = 7
+	# 先讀一次把用不到的東西清掉（前面的測試打完一趟黑白切，會留下已經結束的那一趟；讀檔本來就不收），再比來回一不一樣
+	apply_profile(JSON.parse_string(JSON.stringify(prof)))
 	var round1: String = JSON.stringify(prof)
 	apply_profile(JSON.parse_string(round1))
+	var round2: String = JSON.stringify(prof)
+	if round2 != round1:   # 沒過的時候印出第一個不一樣的地方，才知道是哪一項
+		var at := 0
+		while at < mini(round1.length(), round2.length()) and round1[at] == round2[at]:
+			at += 1
+		print("  存檔來回不一樣：原本「%s」 讀回來「%s」" % [round1.substr(maxi(0, at - 60), 120), round2.substr(maxi(0, at - 60), 120)])
 	dev_check("存檔轉成文字再讀回來，內容一樣", JSON.stringify(prof) == round1 and int(prof.coins) == 4321 and int(prof.crumbs) == 77)
 	var odd: Dictionary = JSON.parse_string(round1)
 	odd.cards["c_not_here_yet"] = 2

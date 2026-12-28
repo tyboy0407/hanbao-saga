@@ -260,6 +260,16 @@
 - **夜市背景**由 `tools/gen_bg.py` 畫（`art/bg/`，320x180 的像素圖放大四倍）：主選單是夜市街景（兩排攤位、牌樓、燈串、逛街的人），
   對戰是擂台四周的攤位和圍觀的人。燈籠、燈泡和攤位的燈另外存成兩層光暈，遊戲裡一階一階地閃。
   背景上面蓋一層暗色讓字看得清楚（`BG_MENU_DIM`、`BG_MODE_DIM`、`BG_PAGE_DIM`、`BG_ARENA_DIM`）。
+- **介面的邊框和底圖是夜市招牌風**，由 `tools/gen_ui.py` 畫（`art/ui/`；邊框放大三倍、模式底圖 112x108 放大四倍）：
+  - **彈出視窗**：木頭招牌框，上緣一排小燈泡一顆隔一顆輪流亮（跑馬燈，`BULB_MS`；設定裡關掉動態就全亮不閃），中間是深色帆布。
+  - **各頁的說明框**：木條框的深色板子，四角有鉚釘；原本半透明的框用淡一點的，後面的夜市還看得到。
+  - **模式大圖**（電腦對戰、連線對戰、黑白切、車輪戰、戰役）：每個模式一張自己的底圖（遊戲機台、面對面的兩攤、砧板和小菜、
+    看不到盡頭的夜市、攤開的地圖），標題是掛著的木牌，說明寫在菜單紙上，外面套有燈泡的木框；滑鼠移上去燈全亮。
+    沒有底圖的（黑白切廟口的兩個選項）是那個顏色的條紋棚布。
+  - **按鈕**：底色不變，加像素的立體邊（上亮下暗、兩階圓角）；主選單的入口和大塊的選項（難度這一類）是木框裡一塊漆板。太小的按鈕維持原樣。
+  - 做法：深色、金邊、圓角的大框在 `panel()` 裡自動換（`ui_kind()` 決定換成哪一種；要照原樣畫就多給一個 `true`），按鈕在 `style_button()` 裡換。
+    九宮格的邊界在 `UI_BOX`。`btn`、`face` 兩張圖的灰色部分在遊戲裡染成按鈕自己的顏色（`ui_tinted()`）。新的模式大圖要底圖的話，
+    在 `gen_ui.py` 的 `SCENES` 加一張，`mode_tile()` 最後一個參數給它的名字。
 - **打擊感分三級**（做法參考 gamedev-skills/awesome-gamedev-agent-skills 的 game-feel，只取規則、沒有用它的程式）：每個事件歸到小、中、大其中一級，
   一級固定配多少畫面震動、頓多久（hit-stop）、幾顆粒子，由 `main.gd` 的 `feedback(等級, 位置, 顏色, 輕重)` 一次給齊，數字在 `FEEL`。
 
@@ -407,7 +417,7 @@ godot --headless --path . -- --simcard=600:6:steak+c_game_hoop
                                           # 各攤販本來的勝率不一樣，要跟同一位攤販的普通卡比（例：sausage@own_chicken）
                                           # 後面加 --did：多印出這一邊結束時「本場紀錄」的平均（幫看紀錄的卡定價；--sim 也會印第 6 回合和結束時的平均）
 godot --path . -- --shots=資料夾          # 把每個畫面和主要的演出截圖存到資料夾（--shotsnew= 只截卡包、任務、演出和新模式；--shotstut= 只截新手教學和編牌組的清單；--shotscards= 只截自訂卡在遊戲裡的樣子）
-godot --path . -- --uitest                # 模擬滑鼠操作的介面測試（加 --only=modes 只跑特殊模式，--only=dice 只跑手氣，--only=field 只跑領域卡，--only=alley 只跑三選一、暗招、任務、夜市季、收藏家和稱號，--only=toss 只跑捨棄手牌和燒牌庫，--only=thief 只跑角色卡和夜市神偷幫，--only=count 只跑本場紀錄，--only=show 只跑頂級憨包的專屬登場動畫，--only=story 只跑篩選、熟練度獎勵和攤販外傳，--only=war 只跑明星夜市戰役，--only=books 只跑表情、加辣、多副牌組和牌組代碼，--only=cut 只跑夜市黑白切，--only=wheel 只跑無盡夜市車輪戰，--only=account 只跑帳號畫面和雲端存檔（用假的後端，不連線），--only=cutsave 只跑黑白切關掉重開、幾秒就好，可以加 --headless，--only=fix 只跑 2026-12-23 這一批修正：回合計時、對手回合的三選一、搜尋卡名、關閉閃光、hit-stop、背景和配樂）
+godot --path . -- --uitest                # 模擬滑鼠操作的介面測試（加 --only=modes 只跑特殊模式，--only=dice 只跑手氣，--only=ui 只跑介面的邊框和底圖，--only=field 只跑領域卡，--only=alley 只跑三選一、暗招、任務、夜市季、收藏家和稱號，--only=toss 只跑捨棄手牌和燒牌庫，--only=thief 只跑角色卡和夜市神偷幫，--only=count 只跑本場紀錄，--only=show 只跑頂級憨包的專屬登場動畫，--only=story 只跑篩選、熟練度獎勵和攤販外傳，--only=war 只跑明星夜市戰役，--only=books 只跑表情、加辣、多副牌組和牌組代碼，--only=cut 只跑夜市黑白切，--only=wheel 只跑無盡夜市車輪戰，--only=account 只跑帳號畫面和雲端存檔（用假的後端，不連線），--only=cutsave 只跑黑白切關掉重開、幾秒就好，可以加 --headless，--only=fix 只跑 2026-12-23 這一批修正：回合計時、對手回合的三選一、搜尋卡名、關閉閃光、hit-stop、背景和配樂）
 godot --headless --path . -- --nethost    # 連線測試：建立房間並印出房號，自動打完一局
 godot --headless --path . -- --netjoin=房號
 godot --headless --path . -- --cloudtest  # 連上 cloud.gd 裡填的 Supabase 跑一輪：註冊兩個測試帳號（hb_t 開頭）、登入、存檔、版本衝突、權限、換密碼，跑完把測試帳號刪掉
@@ -426,6 +436,7 @@ godot --headless --path . -- --dumpdb=tools/studio/base.json   # 內建卡牌或
 - `tools/gen_packs.py`：產生 `art/pack/` 裡的卡包封面。
 - `tools/gen_clerk.py`：產生 `art/clerk/` 裡服務處大嘴鳥的動畫（64x80 的像素圖，待機、打招呼、說話、介紹、開心、驚喜、抱歉、害羞各一張）。每種心情有幾格要跟 `main.gd` 的 `CLERK_MOODS` 一樣。
 - `tools/gen_audio.py`：產生 `audio/` 裡所有的音效和音樂（`--check` 只印每個檔的長度和音量，不寫檔）。
+- `tools/gen_ui.py`：產生 `art/ui/` 裡的邊框（木頭招牌框、燈泡、板子、菜單紙、木牌、可以染色的按鈕）和每個模式的底圖（`--preview 資料夾` 另外輸出一張排在一起的檢查圖）。改完要跑一次 `godot --headless --path . --import`。
 - `tools/gen_bg.py`：產生 `art/bg/` 裡的兩張夜市背景和會閃的光暈（`--preview 資料夾` 另外輸出放大四倍的檢查圖）。
 - `tools/balance.py`：量攤販平衡的快速版——每一組對戰各開一個 Godot 同時跑，一次印出四張勝率表
   （`python tools/balance.py 400`；第二個參數可以給 `--tweak` 用的 json）。
