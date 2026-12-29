@@ -923,6 +923,74 @@ func art_tex(img: String) -> Texture2D:
 	return tex_cache[img]
 
 
+## 頂級憨包的專屬背景（res://art/cardbg/，tools/gen_cardbg.py 畫的）。wide：鋪在牌桌上當登場舞台的寬版。
+## 只有頂級卡有；還沒畫的頂級卡（之後在工作室做的）用通用的金光。
+func scene_tex(id: String, wide: bool = false) -> Texture2D:
+	id = DB.base_of(id)
+	if not DB.CARDS.has(id) or DB.rar_of(id) < 4:
+		return null
+	var key := "cardbg/" + id + ("_wide" if wide else "")
+	if not tex_cache.has(key):
+		var path := "res://art/%s.png" % key
+		if not ResourceLoader.exists(path):
+			path = "res://art/cardbg/generic%s.png" % ("_wide" if wide else "")
+		tex_cache[key] = load(path) if ResourceLoader.exists(path) else null
+	return tex_cache[key]
+
+
+## 登場動畫的舞台：把專屬背景的寬版鋪在牌桌上（桌布上面、手下下面），從中間往兩邊拉開。
+func stage_open(id: String, k: float) -> Control:
+	var tex := scene_tex(id, true)
+	if tex == null:
+		return null
+	var inner := Rect2(12, 12, BOARD_RECT.size.x - 24, BOARD_RECT.size.y - 24)
+	var clip := plain(table_box, inner)
+	clip.clip_contents = true
+	var pic := TextureRect.new()
+	pic.texture = tex
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_SCALE
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.size = BOARD_RECT.size
+	clip.add_child(pic)
+	var lit := ColorRect.new()   # 拉開的那一下亮一下
+	lit.color = Color(1, 0.96, 0.8, 0.55)
+	lit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lit.set_anchors_preset(Control.PRESET_FULL_RECT)
+	clip.add_child(lit)
+	var edge := Panel.new()
+	edge.add_theme_stylebox_override("panel", sb(NO_COLOR, Color(GOLD, 0.85), 3, 0))
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	edge.set_anchors_preset(Control.PRESET_FULL_RECT)
+	clip.add_child(edge)
+	clip.set_meta("inner", inner)
+	stage_span(0.0, clip)
+	var tw := clip.create_tween().set_parallel(true)
+	tw.tween_method(stage_span.bind(clip), 0.0, 1.0, 0.45 * k).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lit, "color:a", 0.0, 0.6 * k)
+	return clip
+
+
+## 舞台拉開到幾成（0～1；彈過頭的部分不超過牌桌）。
+func stage_span(q: float, clip: Control) -> void:
+	if not is_instance_valid(clip):
+		return
+	var inner: Rect2 = clip.get_meta("inner")
+	var w := inner.size.x * clampf(q, 0.0, 1.0)
+	clip.position.x = inner.get_center().x - w / 2
+	clip.size.x = w
+	(clip.get_child(0) as Control).position = Vector2(-clip.position.x, -inner.position.y)
+
+
+func stage_close(clip: Control, k: float) -> void:
+	if clip == null or not is_instance_valid(clip):
+		return
+	var tw := clip.create_tween()
+	tw.tween_method(stage_span.bind(clip), 1.0, 0.0, 0.3 * k).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.tween_callback(clip.queue_free)
+
+
 ## 動態卡面用的動畫圖（res://art/anim/<img>.png，8 欄 x 4 列、每格 32x32）。同一張圖共用一個 AtlasTexture，_process 每 1/8 秒換一格。
 func anim_tex(img: String) -> AtlasTexture:
 	img = DB.base_of(img)
@@ -10658,8 +10726,23 @@ func make_card(id: String, k: float = 1.0, glow: Color = NO_COLOR, fancy: bool =
 	var cls_col := Color(DB.CLS_COLOR[d.get("cls", "neutral")])
 	if land_card:
 		cls_col = Color("#" + str(DB.FIELDS[d.field.k].color)).lightened(0.25)
-	panel(c, Rect2(9 * k, 17 * k, 106 * k, 68 * k), sb(cls_col.lerp(Color("fff1b8"), 0.45) if fancy else cls_col,
-		Color("b8860b") if fancy or land_card else INK, roundi((3 if fancy or land_card else 2) * k), roundi((34 if spell or sly else 2 if land_card or task else 8) * k)))
+	var win_rect := Rect2(9 * k, 17 * k, 106 * k, 68 * k)
+	var win_edge := Color("b8860b") if fancy or land_card else INK
+	var win_bw := roundi((3 if fancy or land_card else 2) * k)
+	var win_rad := roundi((34 if spell or sly else 2 if land_card or task else 8) * k)
+	panel(c, win_rect, sb(cls_col.lerp(Color("fff1b8"), 0.45) if fancy else cls_col, win_edge, win_bw, win_rad))
+	var scene := scene_tex(id)
+	if scene != null:   # 頂級憨包：圖框裡是牠專屬的場景（角落已經照卡片類型切好），框線再疊一次蓋住接縫
+		var bg := TextureRect.new()
+		bg.texture = scene
+		bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode = TextureRect.STRETCH_SCALE
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		c.add_child(bg)
+		bg.position = Vector2(10, 19) * k
+		bg.size = Vector2(104, 64) * k
+		panel(c, win_rect, sb(NO_COLOR, win_edge, win_bw, win_rad), true)
 	art_node(c, Rect2(30 * k, 19 * k, 64 * k, 64 * k), card_img(id, pi), d.art, roundi(36 * k), "star" if fancy else "")
 	# 卡名不用 label()：clip_text 要在放文字之前就開，不然名字長的標籤會被撐得比卡面寬，字就偏到右邊去
 	var name_lbl := Label.new()
@@ -12017,7 +12100,8 @@ func top_act(card: Control, id: String, pi: int):
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fx.add_child(veil)
 	fx.move_child(veil, 0)
-	veil.create_tween().tween_property(veil, "color:a", 0.5, 0.25 * k)
+	var backdrop := stage_open(id, k)
+	veil.create_tween().tween_property(veil, "color:a", 0.5 if backdrop == null else 0.34, 0.25 * k)   # 有舞台的時候別蓋太暗
 	snd("top_enter")
 	var tag := label(card, Rect2(0, -52, CARD_SIZE.x * 2, 42), "%s打出" % who(pi), 28, PICK, true)
 	tag.add_theme_stylebox_override("normal", sb(Color(0.08, 0.06, 0.16, 0.96), GOLD, 3, 14))
@@ -12044,6 +12128,7 @@ func top_act(card: Control, id: String, pi: int):
 	if is_instance_valid(act):
 		act.queue_free()
 	fade_free(veil)
+	stage_close(backdrop, k)
 	show_on = ""
 	if not is_instance_valid(card):
 		return null
@@ -14984,6 +15069,11 @@ func dev_mode() -> void:
 			sim = true
 			await frames(3)
 			await dev_shots_acts(a.get_slice("=", 1))
+			return
+		if a.begins_with("--shotstops="):   # 頂級憨包的卡面（看專屬背景）
+			sim = true
+			await frames(3)
+			await dev_shots_tops(a.get_slice("=", 1))
 			return
 		if a.begins_with("--shotscards="):   # 只截自訂卡在遊戲裡的樣子
 			sim = true
@@ -22612,6 +22702,46 @@ func dev_uitest_show() -> void:
 	probe.free()
 	DB.add_custom({cards = [{id = "c_sx_new", name = "測試頂級", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 4.0, text = ""}]})
 	dev_check("還沒做專屬動畫的新卡：演通用版", ACTS.key_of("c_sx_new") == "generic" and ACTS.dur_of("c_sx_new") < 4.0)
+	# ---- 專屬背景
+	var no_bg: Array = tops.filter(func(id) -> bool: return not ResourceLoader.exists("res://art/cardbg/%s.png" % id) or not ResourceLoader.exists("res://art/cardbg/%s_wide.png" % id))
+	dev_check("%d 張頂級憨包都有自己的專屬背景（卡面一張、舞台用的寬版一張）%s" % [tops.size(), "" if no_bg.is_empty() else "：還沒畫的 " + str(no_bg.map(func(id) -> String: return str(DB.CARDS[id].name)))], no_bg.is_empty())
+	dev_check("背景的大小：卡面 52x32、寬版 100x32；還沒畫的新頂級卡用通用的金光；不是頂級的卡沒有", scene_tex("fortune").get_size() == Vector2(52, 32) and scene_tex("fortune", true).get_size() == Vector2(100, 32)
+		and scene_tex("c_sx_new") == load("res://art/cardbg/generic.png") and scene_tex("c_sx_new", true) == load("res://art/cardbg/generic_wide.png") and scene_tex("lil") == null and scene_tex("lil", true) == null)
+	var face := make_card("fortune", 2.0)
+	var face_bg: Array = face.get_children().filter(func(n) -> bool: return n is TextureRect and n.texture == scene_tex("fortune"))
+	var face_art: Array = face.get_children().filter(func(n) -> bool: return n is TextureRect and n.texture != scene_tex("fortune"))
+	var face2 := make_card("lil", 2.0)
+	dev_check("卡面：頂級卡的圖框裡是專屬背景，在角色後面，框線再壓一次；一般的卡照舊", face_bg.size() == 1 and face_bg[0].size == Vector2(208, 128) and face_bg[0].position == Vector2(20, 38)
+		and face.get_child(face_bg[0].get_index() + 1) is Panel and not face_art.is_empty() and face_art[0].get_index() > face_bg[0].get_index()
+		and face2.get_children().filter(func(n) -> bool: return n is TextureRect and str(n.texture.resource_path).contains("cardbg")).is_empty())
+	face.free()
+	face2.free()
+	# ---- 動畫的質感
+	var lack: Array = ACTS.KEYS.values().filter(func(k) -> bool: return not ACTS.AMB.has(k) or not ACTS.AMB_KIND.has(ACTS.AMB[k]))
+	dev_check("每一段動畫都排了飄在場上的小東西%s" % ("" if lack.is_empty() else "：缺 " + str(lack)), lack.is_empty() and ACTS.AMB_KIND.has(ACTS.AMB.generic))
+	var feel = ACTS.new()
+	feel.key = "inferno"
+	feel.dur = ACTS.dur_of("inferno")
+	feel.tex = art_tex("inferno")
+	feel.font = font_bold
+	feel.rate = 0.0
+	fx.add_child(feel)
+	var got: Array = []
+	feel.cue.connect(func(kind: String, a, _b) -> void:
+		if kind in ["stop", "flash", "shake"]:
+			got.append("%s:%s" % [kind, str(a)]))
+	feel.playing = true
+	for i in 12:   # 一格一格往前走（主角已經從火裡升起來了）
+		feel.t = 1.2 + i * 0.03
+		await frames(1)
+	dev_check("主角會留下前幾格的樣子（算速度、畫殘影用），重擊的時間點從震動的排程來", feel.trails.size() >= 1 and feel.trails[0].size() >= 5 and feel.vels.size() == feel.trails.size()
+		and feel.hits.size() == 1 + ACTS.CUES.inferno.filter(func(c) -> bool: return str(c[1]) == "shake" and float(c[2]) >= 0.3).size())
+	feel.t = 3.9
+	await frames(2)
+	dev_check("重擊會照力道頓一下（大的 100 毫秒、中的 50）；那個時間點已經排了閃光就不多閃", got.has("stop:100") and got.has("stop:50") and got.filter(func(x) -> bool: return str(x).begins_with("flash")).size() == 1
+		and feel.flash_near(0.8) and not feel.flash_near(3.2))
+	dev_check("擠壓的規則：落地壓成 1.25 x 0.8，0.22 秒彈回來；回位置之前先往反方向縮一下", ACTS.SQUASH == Vector2(1.25, 0.8) and is_equal_approx(ACTS.SQUASH_SEC, 0.22) and ACTS.ebi(0.3) < 0.0 and is_equal_approx(ACTS.ebi(1.0), 1.0))
+	feel.queue_free()
 	# ---- 設定和自動測試
 	prof.opt["show"] = true
 	dev_show = false
@@ -22637,6 +22767,9 @@ func dev_uitest_show() -> void:
 	await pause(0.5)
 	var act = fx.get_children().filter(func(n) -> bool: return n.get_script() == ACTS)
 	dev_check("打出財神爺：牌桌上開始演它的登場動畫，卡面亮在左邊", show_on == "fortune" and act.size() == 1 and act[0].key == "fortune" and act[0].kind == "minion")
+	var stg: Array = table_box.get_children().filter(func(n) -> bool: return n.has_meta("inner"))
+	dev_check("專屬背景鋪在牌桌上當舞台（桌布上面、手下下面），從中間拉開到整張牌桌", stg.size() == 1 and stg[0].clip_contents and (stg[0].get_child(0) as TextureRect).texture == scene_tex("fortune", true)
+		and absf(stg[0].size.x - (BOARD_RECT.size.x - 24)) < 2.0 and table_box.get_index() < rows[0].get_index())
 	dev_check("主角最後要落的位置就是新手下站的那一格", act.size() == 1 and absf(act[0].goal.x - (96.0 + (1000.0 - 218.0) / 2 + 114.0 + 52.0)) < 1.0 and is_equal_approx(act[0].goal.y, 378.0))
 	await shot(dir + "/uitest_show_1.png")
 	await pause(1.6)
@@ -22649,6 +22782,7 @@ func dev_uitest_show() -> void:
 	dev_check("演完大約 5 秒（實際 %.1f 秒，含中間三次截圖），動畫和接點擊的那一層都收乾淨了" % took, took > 4.2 and took < 5.8 and not intro_layer.visible
 		and fx.get_children().filter(func(n) -> bool: return n.get_script() == ACTS and not n.is_queued_for_deletion()).is_empty())
 	await pause(1.6)
+	dev_check("演完舞台收起來了", table_box.get_children().filter(func(n) -> bool: return n.has_meta("inner") and not n.is_queued_for_deletion()).is_empty())
 	dev_check("演完照常上場，【登場】也發動了", me.board.size() == 2 and me.board[1].id == "fortune" and int(me.max_coins) == 10)
 	# ---- 快速模式短一點
 	prof.opt.fast = true
@@ -22724,6 +22858,30 @@ func dev_uitest_show() -> void:
 	DB.load_custom()
 
 
+## 把所有頂級憨包的卡面排在一起截圖（一頁 21 張），看專屬背景用：--shotstops=資料夾。
+func dev_shots_tops(dir: String) -> void:
+	sim = true
+	DB.load_custom()
+	start_layer.visible = false
+	var ids: Array = DB.CARDS.keys().filter(func(id) -> bool: return DB.rar_of(id) >= 4 and not DB.CARDS[id].has("up"))
+	var page := 0
+	while page * 21 < ids.size():
+		var veil := ColorRect.new()
+		veil.color = Color("1c1430")
+		veil.size = Vector2(W, H)
+		fx.add_child(veil)
+		for i in mini(21, ids.size() - page * 21):
+			var c := make_card(str(ids[page * 21 + i]), 1.3, NO_COLOR, i % 2 == 1)
+			veil.add_child(c)
+			c.position = Vector2(26 + (i % 7) * 178, 8 + (i / 7) * 237)
+		await frames(3)
+		await shot("%s/tops_%d.png" % [dir, page])
+		veil.queue_free()
+		page += 1
+	print("TOPS OK")
+	get_tree().quit()
+
+
 ## 把每一張頂級憨包的登場動畫各截六格（第 10%、27%…93% 的地方），檢查畫面用：--shotsacts=資料夾，加 --acts=fortune,koi 只截指定的幾段，
 ## 加 --actside=1 改成對手打出的樣子。動畫是「時間的函式」，所以不用真的等它演，直接跳到那一秒畫出來就好。
 func dev_shots_acts(dir: String) -> void:
@@ -22746,7 +22904,7 @@ func dev_shots_acts(dir: String) -> void:
 	render()
 	await frames(4)
 	var veil := ColorRect.new()
-	veil.color = Color(0.03, 0.02, 0.08, 0.5)
+	veil.color = Color(0.03, 0.02, 0.08, 0.34)
 	veil.size = Vector2(W, H)
 	fx.add_child(veil)
 	var ids: Array = DB.CARDS.keys().filter(func(id) -> bool: return DB.rar_of(id) >= 4 and not DB.CARDS[id].has("up"))
@@ -22758,11 +22916,21 @@ func dev_shots_acts(dir: String) -> void:
 		var act = act_node(id, side)
 		act.z_index = 26
 		fx.add_child(act)
-		for i in 6:
-			act.t = float(act.dur) * [0.1, 0.27, 0.44, 0.61, 0.78, 0.93][i]
-			act.queue_redraw()
+		var backdrop := stage_open(id, 0.01)   # 舞台直接拉開
+		var marks: Array = [0.1, 0.27, 0.44, 0.61, 0.78, 0.93]
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--actat="):   # 指定截第幾秒（逗號分開），看重擊那一下用
+				marks = Array(a.trim_prefix("--actat=").split(",")).map(func(x) -> float: return float(x) / float(act.dur))
+		for i in marks.size():
+			var at: float = float(act.dur) * float(marks[i])
+			for back in [0.15, 0.125, 0.1, 0.075, 0.05, 0.025, 0.0]:   # 往前多走幾格：殘影和落地的灰塵要有前面幾格才畫得出來
+				act.t = maxf(0.01, at - back)
+				act.queue_redraw()
+				await frames(1)
 			await shot("%s/act_%s_%d.png" % [dir, k, i])
 		act.queue_free()
+		if backdrop != null:
+			backdrop.queue_free()
 	print("ACTS OK")
 	get_tree().quit()
 

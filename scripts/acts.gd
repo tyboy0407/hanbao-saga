@@ -110,6 +110,52 @@ var mine: Array = []               # 自己手下的位置
 var up := -1.0                     # 從自己這邊往對手那邊是往上（-1）還是往下（1）
 var num := {}                      # 動畫會用到的數字：hand 手牌張數、flips 翻開過幾個暗招
 var cue_i := 0
+var star_n := 0                    # 這一格畫到第幾個主角（有的動畫會畫兩個）
+var trails: Array = []             # 每個主角前幾格的樣子 [t, 位置, 大小, 角度, 擠壓]，拿來算速度、畫殘影
+var vels: Array = []               # 每個主角現在的速度
+var imps: Array = []               # 每個主角最近一次急停（落地）：[t, 腳的位置, 力道]
+var hits: Array = []               # 重擊的時間點（CUES 裡的 shake）：[t, 力道, 位置]
+
+## ── 質感（做法參考 gamedev-skills/awesome-gamedev-agent-skills 的 game-feel，只取規則、沒有用它的程式）──
+## 擠壓：落地時壓扁成 (1.25, 0.8)，0.18～0.22 秒內用「衝過頭再彈回來」的曲線回到原樣。
+## 重擊分級：中（震動 0.3～0.5）頓 0.05 秒、粒子 6～12 顆；大（0.7 以上）頓 0.1 秒、粒子 20～40 顆，再加一下閃光。
+## 頓住不超過 0.15 秒；大片的閃光一秒不超過 3 次。
+const SQUASH := Vector2(1.25, 0.8)
+const SQUASH_SEC := 0.22
+const TRAIL_SPEED := 700.0   # 主角移動比這個快（像素／秒）才有殘影
+const STOP_SPEED := 620.0    # 原本比這個快、突然慢下來：當成落地
+const HIT_SEC := 0.5
+
+## 每一段飄在場上的小東西（分前後兩層，後面的小而淡、前面的大而快）
+const AMB := {
+	generic = "spark", fortune = "coin", inferno = "ember", flood = "bubble", sage = "petal", icelord = "snow", koi = "bubble", wokking = "ember",
+	roach = "dust", idol = "spark", thirty = "dust", twins = "bubble", monkey = "snow", scoop = "bubble", steam = "steam", luckycat = "coin",
+	notroach = "dust", jackpot = "confetti", crane = "spark", wheel = "confetti", leopard = "firefly", gamble = "spark", wanted = "dust",
+	goldnet = "coin", phantom = "spark", liao = "dust", rigger = "confetti", cutlet = "spark", bean = "leaf", banquet = "steam", snake = "firefly",
+	airshow = "dust", exam = "paper", heirloom = "steam", ferry = "firefly", parade = "confetti", mess = "steam", gale = "leaf", jars = "dust",
+}
+## 種類：v 飄的方向和速度、cols 顏色、shape 形狀、size 大小、sway 左右晃多少、n 顆數
+const AMB_KIND := {
+	ember = {v = Vector2(18, -96), cols = ["ffb03a", "ff6a2a", "ffe08a"], shape = "dot", size = 6.0, sway = 26.0, n = 30},
+	snow = {v = Vector2(-22, 72), cols = ["ffffff", "d8f0ff"], shape = "dot", size = 6.0, sway = 30.0, n = 32},
+	bubble = {v = Vector2(0, -64), cols = ["e8fbff", "a8e8f8"], shape = "ring", size = 10.0, sway = 18.0, n = 22},
+	coin = {v = Vector2(0, 28), cols = ["ffe890", "fff6c8", "f2b838"], shape = "spark", size = 13.0, sway = 6.0, n = 20},
+	spark = {v = Vector2(0, -14), cols = ["ffffff", "fff0a8"], shape = "spark", size = 12.0, sway = 8.0, n = 20},
+	confetti = {v = Vector2(12, 116), cols = ["ff6a8a", "ffe04a", "6ae0ff", "9be38a", "ffffff"], shape = "chip", size = 10.0, sway = 34.0, n = 34},
+	paper = {v = Vector2(-16, 84), cols = ["ffffff", "f4efe2"], shape = "chip", size = 12.0, sway = 40.0, n = 22},
+	steam = {v = Vector2(6, -52), cols = ["ffffff"], shape = "puff", size = 17.0, sway = 16.0, n = 12},
+	leaf = {v = Vector2(170, 36), cols = ["6ab85a", "9be38a", "e8d88a"], shape = "chip", size = 10.0, sway = 30.0, n = 20},
+	petal = {v = Vector2(-38, 46), cols = ["ffd8e4", "ffffff"], shape = "chip", size = 9.0, sway = 30.0, n = 20},
+	dust = {v = Vector2(12, -9), cols = ["fff0c8", "ffffff"], shape = "dot", size = 4.0, sway = 20.0, n = 24},
+	firefly = {v = Vector2(9, -7), cols = ["e8ff8a", "b8ffa0"], shape = "glow", size = 7.0, sway = 40.0, n = 16},
+}
+## 顏色跟預設不一樣的
+const AMB_COL := {
+	idol = ["ff9ac8", "ffffff", "ffd8e8"], crane = ["ff4ad8", "4af0ff", "ffe04a"], roach = ["8af06a", "c8f0a0"], flood = ["fbf0d8", "e4bc84"],
+	twins = ["fbf0d8", "e4bc84"], ferry = ["a8e8ff", "e8fbff"], snake = ["6af09a", "c8ffb0"], cutlet = ["ff5a6a", "ffffff"], notroach = ["c8c8e0"],
+	wanted = ["c8c8e0", "ffe08a"], thirty = ["ffe8c0"], phantom = ["c8d8ff", "ffffff"], gamble = ["ffe04a", "ffffff", "ff6a6a"],
+}
+const AMB_RECT := Rect2(70, 96, 1060, 400)   # 只飄在牌桌附近，不蓋到手牌和按鈕
 
 
 static func key_of(id: String) -> String:
@@ -133,14 +179,196 @@ func _process(dt: float) -> void:
 	var list: Array = CUES.get(key, [])
 	while cue_i < list.size() and float(list[cue_i][0]) <= t:
 		cue.emit(str(list[cue_i][1]), list[cue_i][2], list[cue_i][3])
+		if str(list[cue_i][1]) == "shake":   # 重擊：照力道頓一下，大的再閃一下
+			var power := float(list[cue_i][2])
+			if power >= 0.3:
+				cue.emit("stop", 100 if power >= 0.7 else 50, 0)
+			if power >= 0.7 and not flash_near(float(list[cue_i][0])):
+				cue.emit("flash", "ffffff", 0.14)
 		cue_i += 1
 	queue_redraw()
+
+
+## 這個時間點前後有沒有已經排好的閃光（有的話就不再多閃一次：大片的閃光一秒不超過 3 次）
+func flash_near(at: float) -> bool:
+	for c in CUES.get(key, []):
+		if str(c[1]) == "flash" and absf(float(c[0]) - at) < 0.34:
+			return true
+	return false
 
 
 func _draw() -> void:
 	if t <= 0.0 and not playing:
 		return
+	if hits.is_empty():
+		hits = [[-9.0, 0.0, mid]]   # 佔一格，表示已經整理過
+		for c in CUES.get(key, []):
+			if str(c[1]) == "shake" and float(c[2]) >= 0.3:
+				hits.append([float(c[0]), float(c[2]), Vector2.INF])
+	star_n = 0
+	edges()
+	ambient(false)
 	call("_a_" + key)
+	ambient(true)
+	impacts()
+
+
+# ============================================================ 質感：每一段都會套上
+
+## 畫面四邊壓暗一點，視線留在牌桌中間
+func edges() -> void:
+	var a := 0.42 * fade(0.0, 0.4, dur - 0.5, dur - 0.1)
+	if a <= 0.0:
+		return
+	var dark := Color(0.02, 0.01, 0.06, a)
+	var none := Color(0.02, 0.01, 0.06, 0.0)
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(1280, 0), Vector2(1280, 150), Vector2(0, 150)]), PackedColorArray([dark, dark, none, none]))
+	draw_polygon(PackedVector2Array([Vector2(0, 570), Vector2(1280, 570), Vector2(1280, 720), Vector2(0, 720)]), PackedColorArray([none, none, dark, dark]))
+	draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(190, 0), Vector2(190, 720), Vector2(0, 720)]), PackedColorArray([dark, none, none, dark]))
+	draw_polygon(PackedVector2Array([Vector2(1090, 0), Vector2(1280, 0), Vector2(1280, 720), Vector2(1090, 720)]), PackedColorArray([none, dark, dark, none]))
+
+
+## 飄在場上的小東西。near：前面那一層（在主角前面，比較大、比較快、比較少）
+func ambient(near: bool) -> void:
+	var kd: Dictionary = AMB_KIND.get(str(AMB.get(key, "spark")), AMB_KIND.spark)
+	var env := fade(0.15, 0.7, dur - 0.7, dur - 0.25)
+	if env <= 0.0:
+		return
+	var cols: Array = AMB_COL.get(key, kd.cols)
+	var n: int = int(kd.n) / 3 if near else int(kd.n)
+	var depth := 1.7 if near else 0.75
+	var v: Vector2 = kd.v * depth
+	for i in n:
+		var sd := 31.0 if near else 7.0
+		var life := 0.6 + h(i, sd + 4.0)          # 每一顆閃爍的快慢不一樣
+		var x := fposmod(h(i, sd) * AMB_RECT.size.x + v.x * t + sin(t * (0.8 + life) + i) * float(kd.sway), AMB_RECT.size.x)
+		var y := fposmod(h(i, sd + 1.0) * AMB_RECT.size.y + v.y * t, AMB_RECT.size.y)
+		var edge := minf(minf(x, AMB_RECT.size.x - x), minf(y, AMB_RECT.size.y - y)) / 46.0   # 到邊上淡掉，不會突然冒出來
+		var a := env * clampf(edge, 0.0, 1.0) * (0.75 if near else 0.5) * (0.6 + 0.4 * sin(t * 3.0 * life + i * 1.7))
+		if a <= 0.02:
+			continue
+		var p := AMB_RECT.position + Vector2(x, y)
+		var col := Color(str(cols[i % cols.size()]))
+		col.a = a
+		var sz: float = float(kd.size) * depth * (0.7 + 0.6 * h(i, sd + 2.0))
+		match str(kd.shape):
+			"dot":
+				draw_rect(Rect2(p - Vector2(sz, sz) / 2, Vector2(sz, sz)), col)
+			"chip":
+				box(p, sz, sz * 0.55 * absf(cos(t * 4.0 * life + i)) + 2.0, col, t * 2.0 * life + i)
+			"ring":
+				rng(p, sz, col, 2.5)
+				draw_rect(Rect2(p + Vector2(-sz * 0.45, -sz * 0.5), Vector2(3, 3)), Color(1, 1, 1, a))
+			"spark":
+				spark(p, sz * (0.5 + 0.5 * absf(sin(t * 2.4 * life + i))), col)
+			"puff":
+				puff(p, sz, a * 0.45)
+			"glow":
+				glow(p, sz * 2.2, Color(col.r, col.g, col.b, a * 0.8))
+				draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Color(1, 1, 1, a))
+
+
+## 重擊的那一下：衝擊波、往外噴的火花、四周往中間收的速度線
+func impacts() -> void:
+	for i in range(1, hits.size()):
+		var age: float = t - float(hits[i][0])
+		if age < 0.0 or age > HIT_SEC:
+			continue
+		var power: float = hits[i][1]
+		if hits[i][2] == Vector2.INF:   # 記下這一下打在哪：主角當時的位置
+			hits[i][2] = (trails[0][-1][1] + Vector2(0, trails[0][-1][2] * 0.3)) if not trails.is_empty() and not trails[0].is_empty() else mid
+		var c: Vector2 = hits[i][2]
+		var q := age / HIT_SEC
+		rng(c, 40.0 + (260.0 + 340.0 * power) * eo(q), Color(1, 1, 1, (1.0 - q) * 0.75 * power), 3.0 + 12.0 * (1.0 - q))
+		rng(c, 20.0 + (180.0 + 260.0 * power) * eo(u2(age, 0.08, HIT_SEC)), Color(rc.r, rc.g, rc.b, (1.0 - q) * 0.6 * power), 2.0 + 6.0 * (1.0 - q))
+		var count := 30 if power >= 0.7 else 10
+		for j in count:
+			var ang := h(j, 3.0 + i) * TAU
+			var far := (120.0 + 380.0 * h(j, 5.0 + i)) * power * eo(q)
+			var p := c + Vector2(cos(ang), sin(ang) * 0.7) * far + Vector2(0, 260.0 * q * q)
+			spark(p, (8.0 + 14.0 * h(j, 7.0 + i)) * (1.0 - q), Color(1.0, 0.95, 0.72, 1.0 - q))
+		if age < 0.2:   # 速度線：從畫面四周指向打中的地方
+			var la := (1.0 - age / 0.2) * 0.5 * power
+			for j in 22:
+				var ang2 := TAU * j / 22.0 + h(j, 9.0 + i) * 0.2
+				var dir := Vector2.from_angle(ang2)
+				var a0 := c + dir * (430.0 + 120.0 * h(j, 11.0 + i) + 200.0 * age)
+				var a1 := c + dir * 900.0
+				var side := dir.orthogonal() * (5.0 + 9.0 * h(j, 13.0 + i))
+				tri(a0, a1 + side, a1 - side, Color(1, 1, 1, la))
+
+
+func u2(x: float, a: float, b: float) -> float:
+	return clampf((x - a) / maxf(b - a, 0.001), 0.0, 1.0)
+
+
+static func ebi(x: float) -> float:   # 先往反方向縮一下再衝出去（預備動作）
+	var c := 1.4
+	return x * x * ((c + 1.0) * x - c)
+
+
+## 主角的殘影、照移動方向拉長、急停時壓扁彈回來。回傳這一格要畫的變形。
+func star_feel(p: Vector2, s: float, rot: float, sq: Vector2, a: float) -> Transform2D:
+	var i := star_n
+	star_n += 1
+	while trails.size() <= i:
+		trails.append([])
+		vels.append(Vector2.ZERO)
+		imps.append([-9.0, Vector2.ZERO, 0.0])
+	var tr: Array = trails[i]
+	if not tr.is_empty() and (t < float(tr[-1][0]) - 0.0001 or t - float(tr[-1][0]) > 0.3):
+		tr.clear()   # 時間往回跳、或隔太久沒畫：前面的不算
+		vels[i] = Vector2.ZERO
+	var before: Vector2 = vels[i]
+	if not tr.is_empty() and t > float(tr[-1][0]) + 0.0005:
+		var back: Array = tr[maxi(0, tr.size() - 3)]   # 跟前面第三格比，速度比較不會抖
+		var v: Vector2 = (p - back[1]) / maxf(t - float(back[0]), 0.001)
+		if v.length() > 7000.0:   # 瞬間換位置（不是移動）：重新開始
+			tr.clear()
+			v = Vector2.ZERO
+		vels[i] = v
+		if a > 0.4 and before.length() > STOP_SPEED and v.length() < before.length() * 0.4:
+			imps[i] = [t, p + Vector2(0, s * 0.42), clampf(before.length() / 1800.0, 0.45, 1.0)]
+	if tr.is_empty() or t > float(tr[-1][0]) + 0.0005:
+		tr.append([t, p, s, rot, sq])
+		if tr.size() > 9:
+			tr.pop_front()
+	var vel: Vector2 = vels[i]
+	var speed := vel.length()
+	# 殘影
+	if speed > TRAIL_SPEED and a > 0.3 and tex != null:
+		for j in [6, 4, 2]:
+			if tr.size() > j:
+				var g: Array = tr[tr.size() - 1 - j]
+				draw_set_transform(g[1], g[3], g[4])
+				draw_texture_rect(tex, Rect2(-float(g[2]) / 2, -float(g[2]) / 2, g[2], g[2]), false, Color(rc.r * 0.5 + 0.5, rc.g * 0.5 + 0.5, rc.b * 0.5 + 0.5, a * 0.34 * (1.0 - j / 8.0)))
+		draw_set_transform(Vector2.ZERO)
+	# 落地：灰塵、一圈衝擊波
+	var imp: Array = imps[i]
+	var age: float = t - float(imp[0])
+	var squash := Vector2.ONE
+	var sink := 0.0
+	if age >= 0.0 and age < 0.5:
+		var foot: Vector2 = imp[1]
+		var pw: float = imp[2]
+		var q := age / 0.5
+		draw_set_transform(foot, 0.0, Vector2(1.0, 0.26))
+		draw_arc(Vector2.ZERO, (30.0 + 200.0 * eo(q)) * pw, 0.0, TAU, 40, Color(1, 1, 1, (1.0 - q) * 0.7), 9.0 * (1.0 - q) + 1.0)
+		draw_set_transform(Vector2.ZERO)
+		for j in 8:
+			var sd := -1.0 if j % 2 == 0 else 1.0
+			puff(foot + Vector2(sd * (24.0 + (60.0 + 26.0 * j) * eo(q)) * pw, -18.0 * sin(q * PI) - 2.0 * j), (9.0 + 3.0 * (j % 3)) * (1.0 - q * 0.4), (1.0 - q) * 0.55)
+		if age < SQUASH_SEC:
+			var k := (1.0 - eb(age / SQUASH_SEC)) * pw
+			squash = Vector2(1.0 + (SQUASH.x - 1.0) * k, 1.0 + (SQUASH.y - 1.0) * k)
+			sink = s * (1.0 - squash.y) * 0.5   # 腳踩在原地，往下壓
+	# 照移動方向拉長
+	var st := clampf((speed - 260.0) / 2000.0, 0.0, 0.26) if a > 0.3 else 0.0
+	var ang := vel.angle() if speed > 1.0 else 0.0
+	var m := Transform2D(ang, Vector2.ZERO) * Transform2D(0.0, Vector2(1.0 + st, 1.0 - st * 0.55), 0.0, Vector2.ZERO) * Transform2D(-ang, Vector2.ZERO)
+	m = m * Transform2D(0.0, squash, 0.0, Vector2.ZERO) * Transform2D(rot, sq, 0.0, Vector2.ZERO)
+	m.origin = p + Vector2(0, sink)
+	return m
 
 
 # ============================================================ 畫圖的小工具
@@ -204,11 +432,24 @@ func pc(pname: String, p: Vector2, s: float, rot: float = 0.0, a: float = 1.0, s
 
 ## 主角：最後 HOME 秒自己縮回該去的地方（手下回場上、角色卡回頭像、其他的淡掉）
 func star(p: Vector2, s: float = Z, rot: float = 0.0, sq: Vector2 = Vector2.ONE, a: float = 1.0, col: Color = Color.WHITE) -> void:
-	var e := ei(u(dur - HOME, dur))
+	var x := u(dur - HOME, dur)
+	var e := ei(x)
 	if kind == "other":
-		spr(p, s * (1.0 + 0.25 * e), rot, a * (1.0 - e), null, sq, col)
+		s = s * (1.0 + 0.25 * e)
+		a = a * (1.0 - e)
 	else:
-		spr(p.lerp(goal, e), lerpf(s, 92.0, e), rot * (1.0 - e), a, null, sq.lerp(Vector2.ONE, e), col)
+		var w := ebi(x)   # 回自己的位置之前先往反方向縮一下（預備動作），再衝過去
+		p = p + (goal - p) * w
+		s = lerpf(s, 92.0, clampf(w, -0.12, 1.0))
+		rot = rot * (1.0 - e)
+		sq = sq.lerp(Vector2.ONE, e)
+	if tex == null or a <= 0.0 or s <= 0.5:
+		star_n += 1
+		return
+	var m := star_feel(p, s, rot, sq, a)
+	draw_set_transform_matrix(m)
+	draw_texture_rect(tex, Rect2(-s / 2, -s / 2, s, s), false, Color(col.r, col.g, col.b, col.a * a))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func ell(p: Vector2, rx: float, ry: float, col: Color, rot: float = 0.0) -> void:
