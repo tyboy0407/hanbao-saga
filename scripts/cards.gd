@@ -368,7 +368,7 @@ static var HEROES: Dictionary = {
 			["nugget", 2], ["sparks", 2], ["corn", 2], ["fish", 2], ["sausage", 2], ["stick", 2],
 			["mochi", 2], ["teppan", 2], ["steak", 1], ["master", 1], ["inferno", 1], ["dragon", 1]],
 		starter = ["pepper", "apprentice", "cutlet", "chili", "cat", "corn", "fish", "stick", "bomb", "sausage",
-			"mochi", "teppan", "steak", "ramune", "dumpling"],
+			"mochi", "teppan", "steak", "eggcake", "dumpling"],
 	},
 	boba = {
 		name = "珍奶女王", art = "👸", style = "鋪場型：用滿場的珍珠配上強化淹沒對手。",
@@ -378,7 +378,7 @@ static var HEROES: Dictionary = {
 			["coconut", 2], ["oyster", 2], ["egg", 2], ["dumpling", 2], ["bigger", 2], ["guard", 2],
 			["ring", 2], ["fish", 2], ["omelet", 1], ["robot", 1], ["general", 1], ["dragon", 1]],
 		starter = ["shaker", "bouncer", "army", "sugar", "oyster", "cat", "egg", "dumpling", "bigger", "fish",
-			"ring", "mochi", "corn", "stick", "steak"],
+			"ring", "mochi", "eggcake", "stick", "steak"],
 	},
 	tofu = {
 		name = "豆花阿嬤", art = "👵", style = "續戰型：靠回血、擋路和清場把比賽拖到後期。",
@@ -388,7 +388,7 @@ static var HEROES: Dictionary = {
 			["egg", 2], ["fish", 2], ["sausage", 2], ["sample", 2], ["sale", 2], ["ring", 2],
 			["takeout", 2], ["omelet", 2], ["steak", 1], ["protector", 1], ["sage", 1], ["dragon", 1]],
 		starter = ["grandkid", "douhua", "nag", "ginger", "egg", "fish", "sausage", "sample", "ring", "oyster",
-			"mochi", "steak", "teppan", "bomb", "bigger"],
+			"mochi", "steak", "teppan", "cat", "eggcake"],
 	},
 	ice = {
 		name = "剉冰小妹", art = "🍧", style = "冰凍型：把對手的手下凍住，再收拾動不了的敵人。",
@@ -397,7 +397,7 @@ static var HEROES: Dictionary = {
 		deck = [["snowball", 2], ["slushie", 2], ["shatter", 2], ["popsicle", 2], ["coldwave", 2], ["mangoice", 2], ["icemachine", 2],
 			["egg", 2], ["fish", 2], ["sausage", 2], ["teppan", 2], ["ring", 2],
 			["omelet", 1], ["steak", 1], ["takeout", 1], ["snowgiant", 1], ["icelord", 1], ["dragon", 1]],
-		starter = ["snowball", "slushie", "shatter", "popsicle", "oyster", "egg", "fish", "stinky", "sausage", "teppan",
+		starter = ["snowball", "slushie", "shatter", "popsicle", "oyster", "egg", "fish", "eggcake", "sausage", "teppan",
 			"ramune", "mochi", "ring", "steak", "sample"],
 	},
 	goldfish = {
@@ -407,8 +407,8 @@ static var HEROES: Dictionary = {
 		deck = [["scoopkid", 2], ["papernet", 2], ["bigscoop", 1], ["blackfish", 2], ["abacus", 2], ["dragoneye", 2], ["sweepnet", 1],
 			["oyster", 2], ["egg", 2], ["stinky", 2], ["sausage", 2], ["mochi", 2], ["ring", 2],
 			["omelet", 1], ["steak", 1], ["takeout", 1], ["champion", 1], ["koi", 1], ["dragon", 1]],
-		starter = ["scoopkid", "papernet", "bigscoop", "blackfish", "oyster", "egg", "corn", "stinky", "dumpling", "sausage",
-			"ramune", "mochi", "ring", "steak", "bigger"],
+		starter = ["scoopkid", "papernet", "bigscoop", "blackfish", "oyster", "egg", "eggcake", "stinky", "dumpling", "sausage",
+			"ramune", "mochi", "ring", "steak", "cat"],
 	},
 	wok = {
 		name = "熱炒大哥", art = "🧑‍🍳", style = "快攻型：手下蓋著鍋蓋衝出去，換血永遠佔便宜。",
@@ -438,6 +438,28 @@ static func starter_of(hero_id: String) -> Array:
 	for id in HEROES[hero_id].starter:
 		out.append(id)
 		out.append(id)
+	return out
+
+
+## 2026-12-29 基本牌組多放了 1 費的卡。明星夜市戰役和攤販外傳每一關的難度是照原本那一副量出來的，
+## 對手一變強整章都要重調，所以那兩個模式沿用原本的：這裡記著新卡 → 原本那一張。
+const STARTER_WAS := {
+	chicken = {eggcake = "ramune"},
+	boba = {eggcake = "corn"},
+	tofu = {cat = "bomb", eggcake = "bigger"},
+	ice = {eggcake = "stinky"},
+	goldfish = {eggcake = "corn", cat = "bigger"},
+}
+
+
+## 戰役和外傳用的基本牌組（2026-12-29 之前的那一副）。
+static func starter_story(hero_id: String) -> Array:
+	var was: Dictionary = STARTER_WAS.get(hero_id, {})
+	var out: Array = []
+	for id in HEROES[hero_id].starter:
+		var old := str(was.get(id, id))
+		out.append(old)
+		out.append(old)
 	return out
 
 

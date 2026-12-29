@@ -42,6 +42,11 @@ extends RefCounted
 const PRIZES := [   # 第一次過關的獎勵
 	{coins = 150, crumbs = 5}, {coins = 200, crumbs = 10}, {coins = 300, crumbs = 15}, {coins = 600, crumbs = 40}]
 const AGAIN := 30        # 過關的關卡再打贏一次給的金幣
+# 卡包券：第一次過關另外送的（到夜市服務處免費抽一包）。主線每一關 PACKS_STAGE 張、每一章最後一關 PACKS_FINAL 張；
+# 攤販外傳整篇打完 PACKS_TALE 張。十章主線一共 100 張，六篇外傳 6 張。
+const PACKS_STAGE := 1
+const PACKS_FINAL := 3
+const PACKS_TALE := 1
 const HELP_HP := 3       # 同一關每輸一次，下次多幾點生命
 const HELP_MAX := 15
 const STRONG := [0, 5, 10, 99]      # 故事準備的牌組：每一關把基本牌組裡的幾張換成強卡（99＝整副完整牌組）
@@ -968,6 +973,22 @@ static func is_war(tid: String) -> bool:
 
 static func stages(tid: String) -> Array:
 	return tale(tid).get("stages", [])
+
+
+## 第一次過這一關送幾張卡包券。
+static func packs(tid: String, i: int) -> int:
+	var last: bool = i == stages(tid).size() - 1
+	if is_war(tid):
+		return PACKS_FINAL if last else PACKS_STAGE
+	return PACKS_TALE if last else 0
+
+
+## 一篇故事已經過了 done 關：到現在一共該拿到幾張卡包券（舊存檔補發用）。
+static func packs_upto(tid: String, done: int) -> int:
+	var n := 0
+	for i in mini(done, stages(tid).size()):
+		n += packs(tid, i)
+	return n
 
 
 ## 第一次過關的獎勵：主線寫在關卡裡，外傳照 PRIZES。

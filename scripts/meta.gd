@@ -137,12 +137,14 @@ const CUT_ACTS := [
 		boss = {level = 3, hp = 22, cards = 1, coin = 2, secrets = 3}, change = 30, boss_change = 0},
 ]
 
-# ---- 無盡夜市車輪戰：付 WHEEL_FEE 入場，自己挑一位攤販；兩張卡挑一張，挑滿 WHEEL_DECK 張，再從三個招牌加持裡挑一個。
+# ---- 無盡夜市車輪戰：付 WHEEL_FEE 入場，自己挑一位攤販，帶他在夜市備攤排好的那副牌組上場（2026-12-29 起不再現場選牌，
+#      跟夜市黑白切才不會重複，收來的卡也有地方用），再從三個招牌加持裡挑一個。
 #      接著一關一關打隨機的對手，打到輸為止，攤販的生命一路帶著走。每 WHEEL_STRONG 關是強力攤販，每 WHEEL_BOSS 關是夜市大魔王
 #      （明星夜市戰役的頭目，帶著自己那一章的規則）。每過 WHEEL_SUPPLY 關補給一次，三樣挑一樣：生命回滿、加一張卡、招牌加持。
 #      過關的金幣當場發：WHEEL_PAY。
 const WHEEL_FEE := 1000
-const WHEEL_DECK := 20            # 一開始挑幾張牌
+const WHEEL_DECK := 30            # 一開始的牌組張數（玩家自己那一副，跟一般牌組一樣）
+const WHEEL_DECK_MIN := 20        # 讀回進度時牌組至少要有幾張（以前現場選牌的那幾趟是 20 張起跳），不夠就換成玩家現在的牌組
 const WHEEL_DECK_MAX := 40        # 牌組最多幾張（滿了再加卡，要換掉一張）
 const WHEEL_HP := 30              # 攤販一開始的生命上限
 const WHEEL_WIN_HEAL := 3         # 每打贏一場回幾點生命
@@ -159,20 +161,22 @@ const WHEEL_KINDS := {
 	boss = {name = "夜市大魔王", short = "王", col = "ff6a5a"},
 }
 ## 第 1～10 關的對手。level 電腦難度；hp／cards／coin 對手多幾點生命（負的是比較少）、起手多幾張牌、多幾枚銅板。
-## 一般攤販的牌組照玩家牌組的強度配（跟電腦對戰一樣）；強力攤販和大魔王是基本牌組換上 pow 張強卡，99 是整副完整牌組。
-## 數值是用 --simwheel 量出來的（2026-12-27，各 600 趟）：困難腦袋平均過 6.7 關、64% 過第 6 關（回本）、13% 打倒第 10 關的大魔王；
-## 普通腦袋平均過 4.8 關。每一關的過關率（困難腦袋）大約 97／94／90／95／96／86／78／79／82／41%。
-## 「普通」的電腦比「簡單」強很多（同樣條件過關率差 15 點以上），所以前六關都用簡單的腦袋，靠生命、起手牌和牌組強度往上加。
+## pow：基本牌組換上幾張強卡，99 是整副完整牌組；沒寫的一般攤販用基本牌組。第一輪的對手不跟著玩家的牌組變強。
+## 數值是用 --simwheel 量出來的（2026-12-29 改成帶自己的牌組之後重量，困難腦袋各 240 趟）：
+##   帶基本牌組平均過 5.6 關（46% 過第 6 關回本、5% 打倒第 10 關的大魔王）；
+##   基本牌組換 8 張強卡平均 6.8 關（63%、15%）；整副完整牌組平均 7.9 關（73%、25%）。
+##   換 8 張強卡時每一關的過關率大約 99／98／92／98／88／82／87／74／87／42%。
+## 「普通」的電腦比「簡單」強很多（同樣條件過關率差 15 點以上），所以前四關用簡單的腦袋，第 5 關起才換普通、第 9 關起困難。
 const WHEEL_STAGES := [
-	{level = 0, hp = -6, cards = 0, coin = 0},
-	{level = 0, hp = -3, cards = 0, coin = 0},
-	{level = 0, hp = 6, cards = 1, coin = 0, pow = 4},     # 3 強
-	{level = 0, hp = 4, cards = 0, coin = 0},
-	{level = 0, hp = 6, cards = 1, coin = 0},
-	{level = 0, hp = 8, cards = 1, coin = 0, pow = 8},     # 6 強
-	{level = 1, hp = -4, cards = 0, coin = 0},
-	{level = 1, hp = 0, cards = 0, coin = 0},
-	{level = 1, hp = 4, cards = 0, coin = 0, pow = 10},    # 9 強
+	{level = 0, hp = 0, cards = 0, coin = 0},
+	{level = 0, hp = 3, cards = 0, coin = 0},
+	{level = 0, hp = 8, cards = 1, coin = 0, pow = 8},     # 3 強
+	{level = 0, hp = 8, cards = 1, coin = 0, pow = 4},
+	{level = 1, hp = 0, cards = 0, coin = 0, pow = 4},
+	{level = 1, hp = 4, cards = 0, coin = 0, pow = 10},     # 6 強
+	{level = 1, hp = 4, cards = 0, coin = 0, pow = 8},
+	{level = 1, hp = 6, cards = 1, coin = 0, pow = 10},
+	{level = 2, hp = 4, cards = 0, coin = 0, pow = 12},    # 9 強
 	{level = 2, hp = 8, cards = 0, coin = 0, pow = 99},    # 10 大魔王
 ]
 ## 第 11 關以後：每多一輪（十關）對手再多 WHEEL_LAP_HP 點生命；第二輪起至少是「困難」，第三輪起是「引趴斯波」。
