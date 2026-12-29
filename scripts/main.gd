@@ -18711,6 +18711,7 @@ func dev_uitest_fun() -> void:
 	var illegal: Array = []
 	var themed := 0
 	var tries := 0
+	var least := 99   # 最少的一副帶了幾張路線的卡（完整牌組的共用卡少，暗招和領域卡還會再佔掉一兩張）
 	for hid in DB.HEROES:
 		for route in AI_ROUTES:
 			for lv in [1, 2, 3]:
@@ -18723,9 +18724,10 @@ func dev_uitest_fun() -> void:
 					for id in d:
 						if AI_ROUTES[route].base.has(id) or AI_ROUTES[route].ups.has(id):
 							series_n += 1
-					if series_n >= 8:
+					least = mini(least, series_n)
+					if series_n >= AI_ROUTE_MIN:
 						themed += 1
-	dev_check("電腦的牌組路線：六位攤販 × 三條路線 × 三種難度配出來的牌組都合法，而且真的帶了路線的卡 %s" % str(illegal.slice(0, 6)), illegal.is_empty() and themed == tries)
+	dev_check("電腦的牌組路線：六位攤販 × 三條路線 × 三種難度配出來的牌組都合法，而且真的帶了路線的卡（最少的一副 %d 張）%s" % [least, str(illegal.slice(0, 6))], illegal.is_empty() and themed == tries)
 	var easy: Array = ai_deck("boba", DB.deck_of("chicken"), 0, "animal")
 	easy.sort()
 	var plain_starter: Array = DB.starter_of("boba")
