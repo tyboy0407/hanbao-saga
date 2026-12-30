@@ -125,6 +125,7 @@ const NAME_MAX := 12                                   # 牌組名稱最多幾�
 const SPICE_C := [Color("e8dcc8"), Color("ffc27a"), Color("ff8a4a"), Color("ff4a3a")]   # 黑白切四種辣度的顏色
 const MENU_Y := 160.0                                  # 主選單四個大按鈕：第一顆的位置和間距
 const MENU_STEP := 86.0
+const MENU_SIDE_X := 52.0                              # 主選單左邊那一排（每日任務、夜市紀錄）的 x；右邊的夜市季跟它對稱
 const GRID_K := 0.9                                    # 收藏格子裡卡片的縮放
 const GRID_DX := 130.0
 const GRID_DY := 196.0
@@ -432,7 +433,7 @@ const TUT_TOUR := [
 ## menu 那一組等打過第一場才出現（一開始的導覽已經在主畫面講過了）。
 const TUT_PAGES := {
 	menu = [
-		["menu", Rect2(932, 164, 302, 196), "每日任務",
+		["menu", Rect2(46, 164, 302, 162), "每日任務",
 			"按「每日任務」會跳出今天的三個任務，做完回來按「領取」拿金幣和食物屑屑；不喜歡的任務每天可以換一個。有獎勵可以領的時候，按鈕右上角會有紅色的數字。\n下面的「夜市紀錄」看戰績和成就。「夜市服務處」右邊的小齒輪是設定，可以調音量和對戰速度。"],
 		["menu", Rect2(900, 10, 368, 58), "金幣和食物屑屑",
 			"金幣：對戰、任務、每日簽到都會給，用來抽卡包和連線押注。\n食物屑屑：抽到重複的卡時會拿到，可以換還沒有的卡、會動的卡面和頭像。"],
@@ -2125,26 +2126,26 @@ func render_menu() -> void:
 	style_button(gear, Color("c9c2dd"))
 	gear.tooltip_text = "設定"
 	gear_icon(gear, Vector2(26, 26), 17.0, INK)
-	# 右：每日任務（點了跳出視窗）、夜市紀錄
+	# 左：每日任務（點了跳出視窗）、夜市紀錄；右：今日首勝、夜市季。兩邊跟中間四顆大按鈕的距離一樣
 	var side := [
 		["每日任務", quest_summary(), Color("9fe0d8"), show_quests],
 		["夜市紀錄", "成就、收藏家、選稱號", Color("ffe9a8"), open_records],
 	]
 	for i in side.size():
-		var sbn := mk_button(start_layer, Rect2(938, 170.0 + i * 79.0, 290, 70), "", 20, side[i][3])
+		var sbn := mk_button(start_layer, Rect2(MENU_SIDE_X, 170.0 + i * 79.0, 290, 70), "", 20, side[i][3])
 		style_button(sbn, side[i][2])
 		label(sbn, Rect2(0, 4, 290, 38), side[i][0], 26, INK, true)
 		label(sbn, Rect2(0, 42, 290, 22), side[i][1], 13, Color(INK, 0.85))
 	var quest_n := quests_ready()
 	if quest_n > 0:
-		badge(start_layer, Vector2(1222, 176), 14, str(quest_n), HP_C, Color.WHITE, 15)
+		badge(start_layer, Vector2(MENU_SIDE_X + 284, 176), 14, str(quest_n), HP_C, Color.WHITE, 15)
 	var ready_n := ach_ready() + col_ready()
 	if ready_n > 0:
-		badge(start_layer, Vector2(1222, 255), 14, str(ready_n), HP_C, Color.WHITE, 15)
+		badge(start_layer, Vector2(MENU_SIDE_X + 284, 255), 14, str(ready_n), HP_C, Color.WHITE, 15)
 	var got_first: bool = prof.first_win == META.today()
-	on_bg(label(start_layer, Rect2(938, 331, 290, 22), "今日首勝加碼 +%d 金幣%s" % [META.FIRST_WIN_BONUS, "（已領）" if got_first else ""], 13,
+	on_bg(label(start_layer, Rect2(W - MENU_SIDE_X - 290, 280, 290, 22), "今日首勝加碼 +%d 金幣%s" % [META.FIRST_WIN_BONUS, "（已領）" if got_first else ""], 13,
 		Color("b8b0c8") if got_first else MONEY, true))
-	season_button(Rect2(950, 362, 278, 104))
+	season_button(Rect2(W - MENU_SIDE_X - 284, 170, 278, 104))
 	# 左下角：教學（第一次玩會自動開始，之後想再看按這裡）
 	style_button(mk_button(start_layer, Rect2(20, 638, 160, 62), "教學", 24, tut_start), Color("9be38a"))
 	# 右下角：圖鑑
@@ -2379,9 +2380,9 @@ func render_normal() -> void:
 	if prof.special_day != META.today():
 		special_sub += "：首勝加碼還沒領"
 	var streak := ("　%d 連勝中，獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)]) if int(prof.streak) >= 1 else ""
-	mode_tile(Rect2(170, 132, 440, 430), "電腦對戰", "hero_" + my_hero,
+	mode_tile(Rect2(170, 132, 440, 430), "電腦對戰", "",
 		"四種難度（簡單、普通、困難、引趴斯波），每天還有一場規則不一樣的特別場。" + streak, special_sub, COIN, open_pick.bind("solo"), "solo")
-	mode_tile(Rect2(670, 132, 440, 430), "連線對戰", "power_net",
+	mode_tile(Rect2(670, 132, 440, 430), "連線對戰", "",
 		"開房間和朋友對打，或輸入房號加入朋友的房間。", "押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), open_pick.bind("online"), "online")
 
 
@@ -16640,7 +16641,7 @@ func dev_uitest_meta() -> void:
 	render_menu()
 	await frames(2)
 	dev_check("主選單：有獎勵可以領時，每日任務按鈕會提醒", quests_ready() == 1 and quest_summary().contains("1 個獎勵"))
-	await dev_click(o + Vector2(1083, 205))
+	await dev_click(o + Vector2(MENU_SIDE_X + 145, 205))
 	dev_check("按「每日任務」跳出任務視窗", opt_layer.visible and quests_open)
 	c0 = prof.coins
 	await dev_click(o + Vector2(848, 259))
@@ -18819,6 +18820,14 @@ func dev_text_list(root: Node) -> Array:
 	return out
 
 
+## 主畫面上蓋住這一點的按鈕（start_layer 直接底下的）。
+func dev_button_at(pos: Vector2) -> Button:
+	for n in start_layer.get_children():
+		if n is Button and Rect2((n as Button).position, (n as Button).size).has_point(pos):
+			return n
+	return null
+
+
 ## 找畫面上字開頭是 head 的按鈕。
 func dev_button(root: Node, head: String) -> Button:
 	for n in root.get_children():
@@ -18843,6 +18852,25 @@ func dev_uitest_pick() -> void:
 		return t.contains("出戰攤販") or t.contains("更換攤販") or t == "選一個稱號") and seen.has("一般對戰") and seen.has("夜市備攤") and seen.has("夜市服務處"))
 	dev_check("新手教學：導覽不再介紹主畫面的出戰攤販", TUT_TOUR.size() == 3 and not TUT_TOUR.any(func(s: Array) -> bool: return str(s[2]).contains("出戰攤販")))
 	await shot(OS.get_user_data_dir() + "/uitest_pick_menu.png")
+	var left_b := dev_button_at(Vector2(MENU_SIDE_X + 145, 205))
+	var mid_b := dev_button_at(Vector2(640, MENU_Y + 35))
+	var right_b := dev_button_at(Vector2(1083, 222))
+	dev_check("主畫面：四顆大按鈕在正中間，左右兩排離它一樣遠", left_b != null and mid_b != null and right_b != null
+		and is_equal_approx(mid_b.position.x + mid_b.size.x / 2, W / 2)
+		and absf((mid_b.position.x - left_b.position.x - left_b.size.x) - (right_b.position.x - mid_b.position.x - mid_b.size.x)) <= 8.0)
+	await dev_click(o + Vector2(MENU_SIDE_X + 145, 205))
+	dev_check("主畫面：左邊的每日任務點得開", opt_layer.visible and quests_open)
+	close_quests()
+	render_menu()
+	await frames(2)
+	await dev_click(o + Vector2(MENU_SIDE_X + 145, 284))
+	dev_check("主畫面：左邊的夜市紀錄點得開", screen == "records")
+	render_menu()
+	await frames(2)
+	await dev_click(o + Vector2(1083, 222))
+	dev_check("主畫面：右邊的夜市季點得開", screen == "season")
+	render_menu()
+	await frames(2)
 	await dev_click(o + Vector2(640, MENU_Y + 35))
 	await dev_click(o + Vector2(390, 347))
 	dev_check("按電腦對戰：先到選攤販的畫面", screen == "pick" and pick_next == "solo" and dev_button(start_layer, "下一步：選難度") != null)
@@ -18917,10 +18945,11 @@ func dev_uitest_pick() -> void:
 	render_normal()
 	await frames(2)
 	var normal_n: int = frames_n.call()
+	await shot(OS.get_user_data_dir() + "/uitest_pick_normal.png")
 	render_special()
 	await frames(2)
 	await shot(OS.get_user_data_dir() + "/uitest_pick_special.png")
-	dev_check("特殊模式：三張大圖上沒有小圖框了（一般對戰的還在 %d 個）" % normal_n, int(frames_n.call()) == 0 and normal_n == 2
+	dev_check("特殊模式和一般對戰：大圖上都沒有小圖框了", int(frames_n.call()) == 0 and normal_n == 0
 		and dev_text_list(start_layer).has("夜市黑白切") and dev_text_list(start_layer).has("無盡夜市車輪戰") and dev_text_list(start_layer).has("明星夜市戰役"))
 	prof = keep
 	my_hero = keep_hero
@@ -22852,7 +22881,7 @@ func dev_uitest_alley() -> void:
 	render_menu()
 	await frames(3)
 	await shot(dir + "/uitest_season_menu.png")
-	await dev_click(stage.get_global_transform() * Vector2(1083, 410))
+	await dev_click(stage.get_global_transform() * Vector2(1083, 222))
 	dev_check("主選單的夜市季招牌打得開", screen == "season")
 	season_gain(700)
 	dev_check("滿 10 級拿到卡背和頭像框，之後繼續給金幣", season_lv() == 12 and prof.extras.has("back:%d" % (100 + m)) and prof.extras.has("frame:%d" % (100 + m)) and stat_value("season_best") == 10)
