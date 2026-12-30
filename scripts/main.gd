@@ -48,6 +48,9 @@ const CARD_SIZE := Vector2(124, 176)
 const MINION_SIZE := Vector2(104, 112)
 const HERO_SIZE := 108.0
 const HERO_CARD_W := 196.0        # 夜市備攤裡一張攤販介紹卡的寬度（六張排一排）
+const PICK_HERO_Y := 100.0        # 開打前選攤販的畫面：攤販卡、牌組那一排、「下一步」的位置
+const PICK_DECK_Y := 470.0
+const PICK_GO_Y := 568.0
 const HERO_Y := [462.0, 22.0]     # [玩家, 對手] 英雄頭像的 y
 const MAX_BOARD := 7
 const MAX_HAND := 10
@@ -201,7 +204,7 @@ const BG_MENU_DIM := 0.46     # 主選單：背景壓暗多少
 const BG_MODE_DIM := 0.68     # 選模式的那幾頁
 const BG_PAGE_DIM := 0.84     # 其他頁（編牌組、服務處、紀錄…）：內容多，背景要更暗
 const BG_ARENA_DIM := 0.36    # 對戰：擂台四周的背景壓暗多少
-const BG_MODE_PAGES := ["normal", "special", "solo", "online"]
+const BG_MODE_PAGES := ["normal", "special", "solo", "online", "pick"]
 var game_id := 0              # 每開一局／離開一局就加一，讓上一局還在跑的流程停下來
 
 # ---- 連線對戰 ----
@@ -214,6 +217,8 @@ var net_was_open := false
 var host_broker := 0
 var retry_count := 0
 var my_hero := "chicken"
+var pick_next := "solo"           # 開打前選完攤販和牌組之後去哪：solo 電腦對戰選難度、online 連線對戰
+var edit_from := "prep"           # 編排牌組按「完成」回哪裡：prep 夜市備攤、pick 開打前選攤販的畫面
 var invite_code := ""         # 從網址 ?room= 帶進來的房號
 var join_digits := ""
 var join_start_ms := 0
@@ -417,16 +422,14 @@ const COACH := [
 ## 只看主畫面的兩個地方就去打練習賽；其他畫面的說明放在 TUT_PAGES，第一次進那個畫面才跳出來。
 const TUT_TOUR := [
 	["menu", null, "歡迎來到憨包戰紀！",
-		"你是夜市裡的攤販，帶著一副 {N} 張的牌組上擂台，把對手攤販的生命打到 0 就贏了。\n先看主畫面的兩個地方，接著直接打一場練習賽。\n其他畫面等你第一次進去的時候再說明。不想看可以按「跳過教學」。"],
-	["menu", Rect2(86, 164, 262, 354), "你的出戰攤販",
-		"這是你現在派上場的攤販。每位攤販有自己的攤販能力和專用卡。\n用同一位攤販打得越多，熟練度越高，升級會送獎金，還會解鎖頭像框、卡背、桌布和喊話。\n點這一塊可以換別的攤販。"],
+		"你是夜市裡的攤販，帶著一副 {N} 張的牌組上擂台，把對手攤販的生命打到 0 就贏了。\n先看主畫面的四個入口，接著直接打一場練習賽。\n其他畫面等你第一次進去的時候再說明。不想看可以按「跳過教學」。"],
 	["menu", Rect2(394, 154, 492, 336), "四個入口",
-		"一般對戰：電腦對戰（四種難度，每天還有一場特別場）和連線對戰（開房間和朋友對打）。\n特殊模式對戰：明星夜市戰役的故事，還有付入場費挑戰獎金的夜市黑白切、無盡夜市車輪戰。\n夜市備攤：選攤販、排牌組。\n夜市服務處：抽卡包、看圖鑑。"],
+		"一般對戰：電腦對戰（四種難度，每天還有一場特別場）和連線對戰（開房間和朋友對打），開打前挑出戰的攤販和牌組。\n特殊模式對戰：明星夜市戰役的故事，還有付入場費挑戰獎金的夜市黑白切、無盡夜市車輪戰。\n夜市備攤：排每位攤販的牌組。\n夜市服務處：抽卡包、看圖鑑。"],
 	["menu", Rect2(12, 630, 176, 78), "來打一場！",
 		"打一場練習賽：對手是簡單的電腦，由你先攻。擂台左下角的【新手提示】會帶著你出牌、攻擊、用攤販能力。\n打贏一樣有金幣。\n之後想再看一次，按左下角這顆「教學」。"],
 ]
 ## 各個畫面自己的說明：第一次進那個畫面才跳出來，看過（或跳過）就記在 prof.guides，不再出現。格式同上。
-## menu 那一組等打過第一場才出現（一開始的導覽已經在主畫面講過兩步了）。
+## menu 那一組等打過第一場才出現（一開始的導覽已經在主畫面講過了）。
 const TUT_PAGES := {
 	menu = [
 		["menu", Rect2(932, 164, 302, 196), "每日任務",
@@ -435,8 +438,8 @@ const TUT_PAGES := {
 			"金幣：對戰、任務、每日簽到都會給，用來抽卡包和連線押注。\n食物屑屑：抽到重複的卡時會拿到，可以換還沒有的卡、會動的卡面和頭像。"],
 	],
 	prep = [
-		["prep", Rect2(14, 100, 1252, 350), "選擇攤販",
-			"六位攤販打法都不一樣：有的靠法術燒、有的鋪滿場、有的拖到後期。卡片上寫著他的打法和攤販能力。\n點一張攤販卡，就換他出戰。"],
+		["prep", Rect2(14, 100, 1252, 350), "六位攤販",
+			"六位攤販打法都不一樣：有的靠法術燒、有的鋪滿場、有的拖到後期。卡片上寫著他的打法和攤販能力。\n要派誰出戰，等開打前再選。"],
 		["prep", Rect2(14, 448, 1252, 146), "每位攤販的牌組",
 			"每位攤販各有自己的牌組，要放滿 {N} 張才能出戰。一開始已經幫你排好了。\n按「編排牌組」進去調整。想多排幾副就按「換牌組」：可以取名字，也可以用代碼跟朋友交換牌組。"],
 	],
@@ -463,7 +466,7 @@ const TUT_PAGES := {
 			"每天換一條特別規則，雙方都一樣。當天第一次打贏有額外獎勵。"],
 	],
 }
-const TUT_SCREEN := {menu = "主畫面", prep = "選擇攤販", editor = "編排牌組", shop = "抽卡包", solo = "電腦對戰"}
+const TUT_SCREEN := {menu = "主畫面", prep = "夜市備攤", editor = "編排牌組", shop = "抽卡包", solo = "電腦對戰"}
 ## 練習賽開打後的說明：只有一格，其他的靠左下角的新手提示（COACH）邊打邊教。格式同上（畫面那一格不用）。
 const TUT_BATTLE := [
 	["", null, "練習賽開始！",
@@ -2000,6 +2003,8 @@ func refresh_screen() -> void:
 			render_solo()
 		"normal":
 			render_normal()
+		"pick":
+			render_pick()
 		"special":
 			render_special()
 		"cut":
@@ -2043,7 +2048,7 @@ func screen_begin(id: String, title: String, back: Callable = Callable(), back_t
 		t.add_theme_color_override("font_outline_color", Color("7a1d2a"))
 	if id != "crumbs":   # 兌換所的分頁排到最右邊，金幣放不下
 		coin_chip(start_layer, Vector2(1064, 18))
-	if id in ["menu", "shop", "solo", "online", "prep", "normal", "special", "cut", "wheel", "looks", "story", "sides", "tale"]:
+	if id in ["menu", "shop", "solo", "online", "prep", "pick", "normal", "special", "cut", "wheel", "looks", "story", "sides", "tale"]:
 		crumb_chip(start_layer, Vector2(908, 18))
 	if back.is_valid():
 		style_button(mk_button(start_layer, Rect2(20, 16, 120, 46), back_text, 19, back), Color("c9c2dd"))
@@ -2104,9 +2109,9 @@ func render_menu() -> void:
 	elif prof.wheel.on:
 		special_mode_sub = "無盡夜市車輪戰進行中：過了 %d 關" % int(prof.wheel.get("stage", 0))
 	var items := [
-		["一般對戰", "電腦對戰（四種難度＋今日特別場）、連線對戰", COIN, render_normal],
+		["一般對戰", "電腦對戰（四種難度＋今日特別場）、連線對戰" + (("　%d 連勝中" % int(prof.streak)) if int(prof.streak) >= 2 else ""), COIN, render_normal],
 		["特殊模式對戰", special_mode_sub, SPECIAL_C, render_special],
-		["夜市備攤", "選擇出戰攤販，編排 %d 張牌組" % DB.DECK_SIZE, Color("9be38a"), render_prep],
+		["夜市備攤", "編排每位攤販的 %d 張牌組、換外觀" % DB.DECK_SIZE, Color("9be38a"), render_prep],
 		["夜市服務處", ("有 %d 張卡包券可以免費抽卡包！" % int(prof.tickets)) if int(prof.tickets) > 0 else "抽卡包、看圖鑑、用食物屑屑換卡和動態卡面", Color("ffb3d1"), render_shop],
 	]
 	for i in items.size():
@@ -2115,36 +2120,6 @@ func render_menu() -> void:
 		style_button(b, it[2])
 		label(b, Rect2(0, 7, 480, 34), it[0], 27, INK, true)
 		label(b, Rect2(0, 39, 480, 20), it[1], 13, Color(INK, 0.85))
-	# 左：目前出戰的攤販
-	var h: Dictionary = DB.HEROES[my_hero]
-	var showy := hero_fancy(my_hero)
-	var vp := plain(start_layer, Rect2(92, 170, 250, 342), Control.MOUSE_FILTER_STOP)
-	panel(vp, Rect2(0, 0, 250, 342), sb(Color(0.07, 0.05, 0.14, 0.9), Color(GOLD, 0.45), 2, 16))
-	label(vp, Rect2(0, 12, 250, 24), "出戰攤販", 16, CREAM, true)
-	panel(vp, Rect2(71, 44, 108, 108), sb(Color(DB.CLS_COLOR[my_hero]), Color("b8860b") if showy else INK, 4, 18,
-		Color(1.0, 0.85, 0.3, 0.8) if showy else NO_COLOR, 12 if showy else 0))
-	art_node(vp, Rect2(77, 50, 96, 96), "hero_" + my_hero, h.art, 58, META.HERO_AMBIENT[my_hero] if showy else "")
-	draw_frame(plain(vp, Rect2(71, 44, 108, 108)), 108, int(look_of(my_hero).frame), int(look_of(my_hero).star))
-	label(vp, Rect2(0, 158, 250, 34), h.name, 25, Color.WHITE, true)
-	wrap_label(vp, Rect2(20, 192, 210, 44), h.style, 13, Color("d8cfee"))
-	var n: int = prof.decks[my_hero].size()
-	var dc: Color = GREEN if n == DB.DECK_SIZE else Color("ff8a8a")
-	name_label(vp, Rect2(10, 240, 160, 24), deck_name(my_hero), 16, dc, HORIZONTAL_ALIGNMENT_CENTER)
-	label(vp, Rect2(172, 240, 68, 24), "%d／%d" % [n, DB.DECK_SIZE], 16, dc, true)
-	var lv: Dictionary = hero_lv(my_hero)
-	label(vp, Rect2(0, 266, 250, 22), "熟練度 %s　%s" % [META.level_text(lv), META.HERO_TITLES[lv.lv]], 14, PICK, true)
-	bar(vp, Rect2(30, 292, 190, 10), float(lv.cur) / float(lv.need), COIN)
-	label(vp, Rect2(0, 310, 250, 22), "點這裡更換攤販", 13, Color(CREAM, 0.7))
-	vp.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			render_prep.call_deferred())
-	if int(prof.streak) >= 1:
-		on_bg(label(start_layer, Rect2(92, 516, 250, 22), "電腦對戰 %d 連勝中，下一場獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)], 13, MONEY, true))
-	var tb := mk_button(start_layer, Rect2(112, 542, 210, 34), "選一個稱號" if my_title() == "" else "", 14, open_records.bind("titles"))
-	style_button(tb, Color("c9c2dd"))
-	if my_title() != "":
-		title_plate(tb, Rect2(3, 3, 204, 28), my_title(), 15)
-	tb.tooltip_text = "稱號：對戰時掛在名字下面，對手看得到"
 	# 「夜市服務處」右邊的小齒輪：設定
 	var gear := mk_button(start_layer, Rect2(890, MENU_Y + 3 * MENU_STEP + 9, 52, 52), "", 14, show_options)
 	style_button(gear, Color("c9c2dd"))
@@ -2250,14 +2225,15 @@ func game_level() -> int:
 ## 電腦對戰：選難度。
 func render_solo() -> void:
 	if not deck_ready(my_hero) and tut.is_empty():   # 教學只是帶著看這個畫面，牌組沒排滿也照畫
-		render_prep(need_deck_msg())
+		pick_next = "solo"
+		render_pick(need_deck_msg())
 		return
-	screen_begin("solo", "電腦對戰", render_normal)
+	screen_begin("solo", "電腦對戰", open_pick.bind("solo"))
 	page_guide("solo")
 	var streak_txt := ""
 	if int(prof.streak) >= 1:
 		streak_txt = "　　%d 連勝中，打贏的獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)]
-	label(start_layer, Rect2(0, 84, W, 28), "出戰攤販：%s　　選一個難度就開打%s" % [DB.HEROES[my_hero].name, streak_txt], 18, CREAM)
+	label(start_layer, Rect2(0, 84, W, 28), "出戰攤販：%s（按「返回」可以換）　　選一個難度就開打%s" % [DB.HEROES[my_hero].name, streak_txt], 18, CREAM)
 	for i in LEVELS.size():
 		var lv: Dictionary = LEVELS[i]
 		var open := level_open(i)
@@ -2398,15 +2374,15 @@ func mode_tile(rect: Rect2, title: String, img: String, desc: String, foot: Stri
 
 func render_normal() -> void:
 	screen_begin("normal", "一般對戰", render_menu)
-	label(start_layer, Rect2(0, 84, W, 28), "出戰攤販：%s（到「夜市備攤」可以更換）" % DB.HEROES[my_hero].name, 18, CREAM)
+	label(start_layer, Rect2(0, 84, W, 28), "選一種對戰，下一步挑出戰的攤販和牌組。", 18, CREAM)
 	var special_sub := "今日特別場「%s」" % META.RULES[META.daily_rule()].name
 	if prof.special_day != META.today():
 		special_sub += "：首勝加碼還沒領"
 	var streak := ("　%d 連勝中，獎金加 %d 成" % [int(prof.streak), mini(int(prof.streak), META.STREAK_MAX)]) if int(prof.streak) >= 1 else ""
 	mode_tile(Rect2(170, 132, 440, 430), "電腦對戰", "hero_" + my_hero,
-		"四種難度（簡單、普通、困難、引趴斯波），每天還有一場規則不一樣的特別場。" + streak, special_sub, COIN, render_solo, "solo")
+		"四種難度（簡單、普通、困難、引趴斯波），每天還有一場規則不一樣的特別場。" + streak, special_sub, COIN, open_pick.bind("solo"), "solo")
 	mode_tile(Rect2(670, 132, 440, 430), "連線對戰", "power_net",
-		"開房間和朋友對打，或輸入房號加入朋友的房間。", "押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), render_online, "online")
+		"開房間和朋友對打，或輸入房號加入朋友的房間。", "押注 %d～%d 金幣，贏家全拿" % [STAKE_MIN, STAKE_MAX], Color("7bd0ff"), open_pick.bind("online"), "online")
 
 
 # ---- 熟練度獎勵：頭像框、卡背、桌布、喊話（清單在 meta.gd 的 MASTERY、LOOKS）
@@ -3227,17 +3203,17 @@ func render_special() -> void:
 	var cut_foot := "入場費 %d 金幣" % META.CUT_FEE
 	if c.on:
 		cut_foot = "挑戰中：第 %d 段，生命 %d／%d" % [int(c.act) + 1, int(c.hp), int(c.max_hp)]
-	mode_tile(Rect2(40, 132, 380, 430), "夜市黑白切", "sausage",
+	mode_tile(Rect2(40, 132, 380, 430), "夜市黑白切", "",
 		"隨機派一位攤販，兩張卡挑一張現場組牌，再挑三個加持，走過三段夜市地圖。三個頭目各給 %d／%d／%d 金幣。" % META.CUT_PRIZES, cut_foot, CUT_C, render_cut, "cut")
 	var wh: Dictionary = prof.wheel
 	var wheel_foot := "入場費 %s 金幣" % money(META.WHEEL_FEE)
 	if wh.on:
 		wheel_foot = "挑戰中：過了 %d 關，生命 %d／%d" % [int(wh.stage), int(wh.hp), int(wh.max_hp)]
-	mode_tile(Rect2(450, 132, 380, 430), "無盡夜市車輪戰", "champion",
+	mode_tile(Rect2(450, 132, 380, 430), "無盡夜市車輪戰", "",
 		"挑一位攤販，帶你自己排的牌組上場，一關一關打到倒下為止。每 %d 關是強力攤販，每 %d 關是夜市大魔王；每過 %d 關補給一次。過關的金幣當場入袋。" % [
 			META.WHEEL_STRONG, META.WHEEL_BOSS, META.WHEEL_SUPPLY], wheel_foot, WHEEL_C, render_wheel, "wheel")
 	var war1 := war_now()
-	mode_tile(Rect2(860, 132, 380, 430), "明星夜市戰役", str(STORY.WARS[war1].boss),
+	mode_tile(Rect2(860, 132, 380, 430), "明星夜市戰役", "",
 		"六位攤販一路往南，挑戰全台的明星夜市。一座夜市一章、每章八關，每關劇情指定一位攤販，牌組自己挑。還有只在這裡拿得到的限定卡。不用入場費。",
 		"第 %d 站 %s篇 %d／%d 關" % [int(STORY.WARS[war1].stop), STORY.WARS[war1].place, tale_done(war1), STORY.stages(war1).size()], STORY_C, _open_war, "story")
 
@@ -5194,8 +5170,8 @@ func ai_field(hid: String, deck: Array) -> Array:
 
 
 func render_online(msg: String = "") -> void:
-	screen_begin("online", "連線對戰", render_normal)
-	label(start_layer, Rect2(0, 86, W, 28), "出戰攤販：%s（到「夜市備攤」可以更換）" % DB.HEROES[my_hero].name, 18, CREAM)
+	screen_begin("online", "連線對戰", open_pick.bind("online"))
+	label(start_layer, Rect2(0, 86, W, 28), "出戰攤販：%s（按「返回」可以換攤販和牌組）" % DB.HEROES[my_hero].name, 18, CREAM)
 	var box := panel(start_layer, Rect2(240, 136, 800, 176), sb(Color(0, 0, 0, 0.4), Color(GOLD, 0.45), 2, 16))
 	label(box, Rect2(0, 12, 800, 30), "本局獎金", 22, MONEY, true)
 	wrap_label(box, Rect2(36, 46, 728, 120),
@@ -5241,21 +5217,79 @@ func hero_card(pos: Vector2, hid: String, picked: bool) -> Control:
 	return card
 
 
-## 夜市備攤：選出戰攤販，進去編排每位攤販的牌組。
+## 開打前（電腦對戰、連線對戰）：選出戰的攤販，和他要帶的那一副牌組。next：選好之後去哪（solo 選難度、online 開房間）。
+func open_pick(next: String) -> void:
+	pick_next = next
+	render_pick()
+
+
+func render_pick(msg: String = "") -> void:
+	screen_begin("pick", "選出戰攤販", render_normal)
+	label(start_layer, Rect2(0, 68, W, 26), "點攤販卡決定誰出戰，再挑他要帶的那一副牌組。", 16, Color("d8cfee"))
+	var ids: Array = DB.HEROES.keys()
+	for i in ids.size():
+		var hid: String = ids[i]
+		var card := hero_card(Vector2(pick_x(i, ids.size()), PICK_HERO_Y), hid, hid == my_hero)
+		card.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and my_hero != hid:
+				_pick_hero.call_deferred(hid))
+	var b := book(my_hero)
+	label(start_layer, Rect2(0, PICK_DECK_Y - 30, W, 26), "%s帶哪一副牌組" % DB.HEROES[my_hero].name, 17, CREAM, true)
+	for i in b.list.size():
+		var d: Dictionary = b.list[i]
+		var on: bool = i == int(b.at)
+		var n: int = d.deck.size()
+		var bt := mk_button(start_layer, Rect2(pick_x(i, b.list.size()), PICK_DECK_Y, HERO_CARD_W, 62), "", 16, _pick_deck.bind(i))
+		style_button(bt, Color("9be38a") if on else PAPER)
+		name_label(bt, Rect2(8, 5, HERO_CARD_W - 16, 28), str(d.name), 19, INK, HORIZONTAL_ALIGNMENT_CENTER)
+		label(bt, Rect2(0, 34, HERO_CARD_W, 22), "%d／%d 張%s" % [n, DB.DECK_SIZE, "　出戰" if on else ""], 13,
+			Color("1f7a3a") if n == DB.DECK_SIZE else Color("b3261e"), true)
+	var ok := deck_ready(my_hero)
+	label(start_layer, Rect2(0, PICK_DECK_Y + 68, W, 26), msg if msg != "" else ("" if ok else need_deck_msg()), 16, Color("ff8a8a"), true)
+	var go := mk_button(start_layer, Rect2(W / 2 - 190, PICK_GO_Y, 380, 70), "下一步：選難度" if pick_next != "online" else "下一步：開房間", 26, _pick_go)
+	style_button(go, COIN)
+	go.disabled = not ok
+	style_button(mk_button(start_layer, Rect2(W / 2 + 210, PICK_GO_Y + 10, 170, 50), "編排牌組", 18, open_editor.bind(my_hero, "pick")), Color("9be38a"))
+	label(start_layer, Rect2(0, PICK_GO_Y + 78, W, 22), "想多排幾副牌組、幫牌組取名字，到主畫面的「夜市備攤」。", 13, Color("d8cfee"))
+
+
+## 選攤販畫面第 i 個（一排 n 個置中）的 x。
+func pick_x(i: int, n: int) -> float:
+	return (W - n * HERO_CARD_W - (n - 1) * 12.0) / 2 + i * (HERO_CARD_W + 12.0)
+
+
+func _pick_hero(hid: String) -> void:
+	my_hero = hid
+	save_profile()
+	ui_snd("ui_tab")
+	render_pick()
+
+
+func _pick_deck(i: int) -> void:
+	book_use(my_hero, i)
+	ui_snd("ui_tab")
+	render_pick.call_deferred()
+
+
+func _pick_go() -> void:
+	if not deck_ready(my_hero):
+		render_pick(need_deck_msg())
+	elif pick_next == "online":
+		render_online()
+	else:
+		render_solo()
+
+
+## 夜市備攤：編排每位攤販的牌組（要派誰出戰，開打前在 render_pick 選）。
 func render_prep(msg: String = "") -> void:
 	screen_begin("prep", "夜市備攤", render_menu)
 	page_guide("prep")
-	label(start_layer, Rect2(0, 70, W, 26), "點攤販卡決定誰出戰；按下面的「編排牌組」調整他帶的 %d 張牌。" % DB.DECK_SIZE, 16, Color("d8cfee"))
+	label(start_layer, Rect2(0, 70, W, 26), "按「編排牌組」調整每位攤販帶的 %d 張牌。要派誰出戰、帶哪一副，開打前再選。" % DB.DECK_SIZE, 16, Color("d8cfee"))
 	var ids: Array = DB.HEROES.keys()
 	for i in ids.size():
 		var hid: String = ids[i]
 		var x := (W - ids.size() * HERO_CARD_W - (ids.size() - 1) * 12.0) / 2 + i * (HERO_CARD_W + 12.0)
-		var card := hero_card(Vector2(x, 118), hid, hid == my_hero)
-		card.gui_input.connect(func(ev: InputEvent) -> void:
-			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and my_hero != hid:
-				my_hero = hid
-				save_profile()
-				render_prep.call_deferred())
+		hero_card(Vector2(x, 118), hid, false)
 		var n: int = prof.decks[hid].size()
 		var dc: Color = GREEN if n == DB.DECK_SIZE else Color("ff8a8a")
 		name_label(start_layer, Rect2(x + 6, 454, 126, 26), deck_name(hid), 16, dc, HORIZONTAL_ALIGNMENT_CENTER)
@@ -5694,8 +5728,9 @@ func save_code(replace: bool) -> void:
 
 # ---- 牌組編輯 ----
 
-func open_editor(hid: String) -> void:
+func open_editor(hid: String, from: String = "prep") -> void:
 	edit_hero = hid
+	edit_from = from
 	pick_types.clear()
 	pick_costs.clear()
 	grid_find = ""
@@ -5705,7 +5740,7 @@ func open_editor(hid: String) -> void:
 
 
 func render_editor() -> void:
-	screen_begin("editor", "", render_prep, "完成")
+	screen_begin("editor", "", render_pick if edit_from == "pick" else render_prep, "完成")
 	page_guide("editor")
 	var h: Dictionary = DB.HEROES[edit_hero]
 	var nb := mk_button(start_layer, Rect2(152, 12, 336, 52), "", 18, open_decks.bind(edit_hero, "editor"))
@@ -15339,6 +15374,11 @@ func dev_mode() -> void:
 				await frames(3)
 				await dev_uitest_tut()
 				await dev_uitest_fun()
+			elif OS.get_cmdline_user_args().has("--only=pick"):   # 只跑開打前選攤販和牌組、主畫面和特殊模式拿掉的東西
+				sim = true
+				speed = 0.05
+				await frames(3)
+				await dev_uitest_pick()
 			elif OS.get_cmdline_user_args().has("--only=cutsave"):   # 只跑黑白切關掉重開那一段（不用開視窗）
 				sim = true
 				dev_uitest_cut_save()
@@ -17006,7 +17046,8 @@ func dev_uitest() -> void:
 	await dev_click(o + Vector2(640, MENU_Y + 2 * MENU_STEP + 35))
 	dev_check("主選單可以進夜市備攤", screen == "prep")
 	await dev_click(o + Vector2(328, 280))
-	dev_check("點攤販卡會換出戰攤販", my_hero == DB.HEROES.keys()[1])
+	dev_check("夜市備攤點攤販卡不會換出戰攤販（開打前才選）", my_hero == "chicken" and screen == "prep")
+	my_hero = str(DB.HEROES.keys()[1])   # 後面的測試沿用第二位攤販
 	await dev_click(o + Vector2(120, 512))
 	dev_check("可以打開牌組編輯", screen == "editor" and edit_hero == "chicken")
 	deck_remove("cat")
@@ -17060,7 +17101,9 @@ func dev_uitest() -> void:
 	await dev_click(o + Vector2(640, MENU_Y + 35))
 	dev_check("主選單的「一般對戰」打得開", screen == "normal")
 	await dev_click(o + Vector2(390, 347))
-	dev_check("按電腦對戰會先選難度", screen == "solo" and start_layer.visible)
+	dev_check("按電腦對戰會先選出戰的攤販和牌組", screen == "pick" and pick_next == "solo" and start_layer.visible)
+	await dev_click(o + Vector2(640, PICK_GO_Y + 35))
+	dev_check("選好攤販按下一步才選難度", screen == "solo" and start_layer.visible)
 	await dev_click(o + Vector2(64 + 292 * 3 + 138, 332))
 	dev_check("引趴斯波一開始是鎖住的", screen == "solo" and start_layer.visible and not level_open(LV_BOSS))
 	await dev_click(o + Vector2(64 + 292 * 2 + 138, 332))
@@ -17532,6 +17575,7 @@ func dev_uitest() -> void:
 	await dev_uitest_count()
 	await dev_uitest_show()
 	await dev_uitest_fun()
+	await dev_uitest_pick()
 	show_start()
 
 
@@ -17572,9 +17616,13 @@ func dev_uitest_cut() -> void:
 	dev_check("一般對戰：進得去", screen == "normal")
 	await shot(OS.get_user_data_dir() + "/uitest_normal.png")
 	await dev_click(o + Vector2(890, 347))
-	dev_check("一般對戰：連線對戰打得開，返回回到一般對戰", screen == "online")
+	dev_check("一般對戰：按連線對戰先選出戰的攤販和牌組", screen == "pick" and pick_next == "online")
+	await dev_click(o + Vector2(640, PICK_GO_Y + 35))
+	dev_check("一般對戰：選好攤販，連線對戰打得開", screen == "online")
 	await dev_click(o + Vector2(80, 39))
-	dev_check("連線對戰按返回回到一般對戰", screen == "normal")
+	dev_check("連線對戰按返回回到選攤販", screen == "pick")
+	await dev_click(o + Vector2(80, 39))
+	dev_check("選攤販按返回回到一般對戰", screen == "normal")
 	await dev_click(o + Vector2(80, 39))
 	await dev_click(o + Vector2(640, MENU_Y + MENU_STEP + 35))
 	await shot(OS.get_user_data_dir() + "/uitest_special.png")
@@ -18755,6 +18803,128 @@ func dev_uitest_fun() -> void:
 	show_start()
 	prof = keep
 	menu_note = keep_note
+
+
+## 畫面上所有看得到的字（標籤和按鈕），測試用。
+func dev_text_list(root: Node) -> Array:
+	var out: Array = []
+	var todo: Array = [root]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		if n is Label:
+			out.append((n as Label).text)
+		elif n is Button:
+			out.append((n as Button).text)
+		todo.append_array(n.get_children())
+	return out
+
+
+## 找畫面上字開頭是 head 的按鈕。
+func dev_button(root: Node, head: String) -> Button:
+	for n in root.get_children():
+		if n is Button and (n as Button).text.begins_with(head):
+			return n
+	return null
+
+
+## 開打前選攤販和牌組；主畫面拿掉出戰攤販那一塊；特殊模式拿掉小圖框（--uitest --only=pick）
+func dev_uitest_pick() -> void:
+	var o: Vector2 = stage.global_position
+	var keep: Dictionary = prof
+	var keep_hero := my_hero
+	prof = new_profile()
+	my_hero = "chicken"
+	G = {}
+	show_start()
+	render_menu()
+	await frames(2)
+	var seen: Array = dev_text_list(start_layer)
+	dev_check("主畫面：沒有「出戰攤販」那一塊、連勝那一行和稱號按鈕了，四個入口都還在", not seen.any(func(t: String) -> bool:
+		return t.contains("出戰攤販") or t.contains("更換攤販") or t == "選一個稱號") and seen.has("一般對戰") and seen.has("夜市備攤") and seen.has("夜市服務處"))
+	dev_check("新手教學：導覽不再介紹主畫面的出戰攤販", TUT_TOUR.size() == 3 and not TUT_TOUR.any(func(s: Array) -> bool: return str(s[2]).contains("出戰攤販")))
+	await shot(OS.get_user_data_dir() + "/uitest_pick_menu.png")
+	await dev_click(o + Vector2(640, MENU_Y + 35))
+	await dev_click(o + Vector2(390, 347))
+	dev_check("按電腦對戰：先到選攤販的畫面", screen == "pick" and pick_next == "solo" and dev_button(start_layer, "下一步：選難度") != null)
+	var ids: Array = DB.HEROES.keys()
+	await dev_click(o + Vector2(pick_x(2, ids.size()) + 98, PICK_HERO_Y + 165))
+	await frames(2)
+	var hid := str(ids[2])
+	dev_check("點攤販卡就換他出戰", my_hero == hid and screen == "pick")
+	book_add(hid, "第二副", DB.deck_of(hid))
+	book_add(hid, "沒排滿", DB.starter_of(hid).slice(0, 10))
+	render_pick()
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_pick.png")
+	var go := dev_button(start_layer, "下一步")
+	dev_check("這位攤販的每一副牌組都列出來；正在用的那副沒排滿就不能下一步，畫面有說", go != null and go.disabled
+		and dev_text_list(start_layer).any(func(t: String) -> bool: return t.contains("還沒排滿")) and dev_text_list(start_layer).has("10／%d 張　出戰" % DB.DECK_SIZE))
+	await dev_click(o + Vector2(640, PICK_GO_Y + 35))
+	dev_check("沒排滿的時候按下一步沒反應", screen == "pick")
+	await dev_click(o + Vector2(pick_x(0, 3) + 98, PICK_DECK_Y + 31))
+	await frames(2)
+	dev_check("點牌組就換成帶那一副", int(book(hid).at) == 0 and prof.decks[hid] == DB.starter_of(hid) and deck_ready(hid))
+	await dev_click(o + Vector2(pick_x(1, 3) + 98, PICK_DECK_Y + 31))
+	await frames(2)
+	dev_check("再點第二副：換成第二副", int(book(hid).at) == 1 and prof.decks[hid] == DB.deck_of(hid) and not dev_button(start_layer, "下一步").disabled)
+	await dev_click(o + Vector2(640, PICK_GO_Y + 35))
+	dev_check("按下一步進選難度", screen == "solo")
+	await dev_click(o + Vector2(80, 39))
+	dev_check("選難度按返回：回到選攤販", screen == "pick" and my_hero == hid)
+	await dev_click(o + Vector2(640, PICK_GO_Y + 35))
+	await dev_click(o + Vector2(64 + 292 + 138, 332))
+	var mine: Array = []
+	if not G.is_empty():
+		for c in P(0).deck + P(0).hand:
+			if str(c.id) != "coin":
+				mine.append(str(c.id))
+	var want: Array = DB.deck_of(hid)
+	mine.sort()
+	want.sort()
+	dev_check("開打：出戰的是剛才選的攤販，帶的是剛才選的那一副", not G.is_empty() and P(0).hero_id == hid and mine == want and game_level() == 1)
+	G = {}
+	show_start()
+	render_normal()
+	await frames(2)
+	await dev_click(o + Vector2(890, 347))
+	dev_check("按連線對戰：也先選攤販，下一步是開房間", screen == "pick" and pick_next == "online" and dev_button(start_layer, "下一步：開房間") != null)
+	await dev_click(o + Vector2(640, PICK_GO_Y + 35))
+	dev_check("連線對戰：下一步進開房間的畫面", screen == "online")
+	await dev_click(o + Vector2(80, 39))
+	dev_check("連線對戰按返回：回到選攤販", screen == "pick")
+	await dev_click(o + Vector2(W / 2 + 295, PICK_GO_Y + 35))
+	dev_check("選攤販畫面的「編排牌組」：進這位攤販的牌組", screen == "editor" and edit_hero == hid)
+	await dev_click(o + Vector2(80, 39))
+	dev_check("編排完按完成：回到選攤販，不是夜市備攤", screen == "pick")
+	await dev_click(o + Vector2(80, 39))
+	dev_check("選攤販按返回：回一般對戰", screen == "normal")
+	render_prep()
+	await frames(2)
+	await dev_click(o + Vector2(328, 280))
+	dev_check("夜市備攤：點攤販卡不會換出戰攤販", my_hero == hid and screen == "prep")
+	await dev_click(o + Vector2(120, 512))
+	await dev_click(o + Vector2(80, 39))
+	dev_check("夜市備攤進去編排牌組，完成還是回夜市備攤", screen == "prep")
+	# 特殊模式：三張大圖上的小圖框拿掉了
+	var frames_n := func() -> int:
+		var n := 0
+		for b in start_layer.get_children():
+			if b is Button:
+				for p in b.get_children():
+					if p is Panel and (p as Panel).size == Vector2(92, 92):
+						n += 1
+		return n
+	render_normal()
+	await frames(2)
+	var normal_n: int = frames_n.call()
+	render_special()
+	await frames(2)
+	await shot(OS.get_user_data_dir() + "/uitest_pick_special.png")
+	dev_check("特殊模式：三張大圖上沒有小圖框了（一般對戰的還在 %d 個）" % normal_n, int(frames_n.call()) == 0 and normal_n == 2
+		and dev_text_list(start_layer).has("夜市黑白切") and dev_text_list(start_layer).has("無盡夜市車輪戰") and dev_text_list(start_layer).has("明星夜市戰役"))
+	prof = keep
+	my_hero = keep_hero
+	show_start()
 
 
 ## 無盡夜市車輪戰（--uitest --only=wheel）：規則資料、挑攤販、選牌、招牌加持、對手和大魔王、補給三選一、牌組上限、存檔重開、收攤。
