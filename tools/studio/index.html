@@ -164,6 +164,7 @@ const OPS_UI = {
   discard_all: { label: "捨棄自己所有的手牌", args: {} },
   discard: { label: "隨機捨棄自己的手牌", args: { n: "張數" }, max: { n: 10 } },
   burn_deck: { label: "燒掉對手牌庫最上面的牌", args: { n: "張數" }, max: { n: 10 } },
+  curse: { label: "把【冥紙】洗進對手的牌庫（抽到扣 2 點生命）", args: { n: "張數" }, max: { n: 5 } },
   copy_deck: { label: "隨機複製對手牌庫裡的牌（對手的牌不會少）", args: { n: "張數" }, max: { n: 3 } },
   freeze_target: { label: "凍結指定的目標", args: {}, target: "enemy" },
   freeze_enemies: { label: "凍結所有敵人（英雄和手下）", args: {} },
@@ -355,6 +356,7 @@ function phrase(e, c) {
     case "give_card": return `把一張【${anyCard(e.id)?.name || "卡"}】放進你的手牌`;
     case "set_secret": return `從你的牌庫拿 ${e.n} 張暗招直接蓋上`;
     case "random_secret": return `隨機蓋下 ${e.n} 張暗招`;
+    case "curse": return `把 ${e.n} 張【冥紙】洗進對手的牌庫`;
     case "secret_buff": return `你每有一個暗招，自己 +${e.a}/+${e.h}`;
   }
   return "";
@@ -374,11 +376,12 @@ function phrases(c, key) {
     }
     // 數字用骰子的點數：把那個數字換成「等同點數」
     const text = rolled && e.dice ? phrase({ ...e, [e.dice]: 99 }, c).replace(/ ?99 ?點/, "等同點數的").replace(/ ?99 ?(個|張|次|枚)/, "（點數）$1") : phrase(e, c);
+    const nt = e.night ? "【深夜】" : "";   // 深夜才發動的效果：另起一句
     if (e.cnt) {   // 看本場紀錄的效果前後用分號隔開，才看得出哪一句是照次數算的
-      out += (!out ? "" : fresh ? sep : "；") + when + countText(e) + text + (!e.need && e.cap > 0 ? `（最多 ${e.cap} 次）` : ""); sep = "；"; fresh = false;
+      out += (!out ? "" : fresh ? sep : e.night ? "。" : "；") + when + nt + countText(e) + text + (!e.need && e.cap > 0 ? `（最多 ${e.cap} 次）` : ""); sep = "；"; fresh = false;
       continue;
     }
-    out += sep + when + text; sep = rolled ? "；" : "，"; fresh = false;
+    out += (e.night && out && !fresh ? "。" : sep) + when + nt + text; sep = rolled ? "；" : e.night ? "。" : "，"; fresh = false;
   }
   return out.replaceAll("擲骰子，手氣 ", "手氣 ");
 }
@@ -510,6 +513,7 @@ function stepHTML(c, key, e, i) {
   }
   if (canCount(e.op)) {                                          // 本場紀錄：每做過幾次多一份，或做過幾次以上才發動
     const at = `data-trg="${key}" data-i="${i}"`, R = B().cnt_range;
+    args += `<label class="arg" title="第 6 回合起才算深夜"><input type="checkbox" ${at} data-k="night" data-re="1" ${e.night ? "checked" : ""}>【深夜】才發動</label>`;
     args += `<label class="arg">本場紀錄<select ${at} data-k="cnt" data-re="1">${opt("", "（不看）", e.cnt || "")}${
       Object.entries(B().counts).map(([id, x]) => opt(id, x.label, e.cnt || "")).join("")}</select></label>`;
     if (e.cnt) {
@@ -727,6 +731,7 @@ function onEdit(ev) {
       const targeted = triggersOf(c).flatMap((key) => c[key] || []).filter((x) => B().ops[x.op].target).length;
       if (targeted <= 1) delete c.target;   // 換了效果：目標對象回到那個效果的預設
     }
+    else if (k === "night") { if (el.checked) e.night = true; else delete e.night; }   // 深夜才發動
     else if (k === "cnt" || k === "cmode") {             // 本場紀錄：換一項紀錄，或換用法
       if (k === "cnt" && !el.value) { delete e.cnt; delete e.per; delete e.cap; delete e.need; }
       else {

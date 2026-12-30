@@ -229,6 +229,8 @@ def clean(data, base):
                         step["hi"] = max(lo, hi)
                     if e.get("dice") in ("n", "count", "times") and e["dice"] in spec["args"]:
                         step["dice"] = e["dice"]
+                if e.get("night") is True and e["op"] not in base.get("no_cnt_ops", ()):   # 【深夜】（第 6 回合起）才發動
+                    step["night"] = True
                 if e.get("cnt"):   # 看本場紀錄：每做過 N 次多一份（per、cap），或做過 N 次以上才發動（need）
                     rng = base.get("cnt_range", {})
                     if e["cnt"] not in base.get("counts", {}) or e["op"] in base.get("no_cnt_ops", ()):

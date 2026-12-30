@@ -111,6 +111,7 @@ const W_SELF := 0.3     # 自己英雄每一點生命
 const W_HAND := 1.5     # 每一張手牌
 const W_BURN := 0.6
 const W_FORM := 4.0     # 對手牌庫的每一張（燒牌庫的效果用）：燒 3 張以上才比少一張手牌（W_HAND）划算
+const W_CURSE := 0.7    # 對手牌庫裡的每一張冥紙（抽到扣 2 點生命，但不知道什麼時候抽到，比直接打 2 點便宜一點）
 const W_LOADED := 1.2   # 灌鉛骰子每剩一次（兩次比一張手牌多一點，電腦才會用）
 const W_ENEMY := 1.1    # 對手的手下比自己的手下多算一點（清場優先）
 const STAKE_MIN := 100                                 # 連線對戰押注的範圍
@@ -8206,6 +8207,9 @@ func dud_reason(pi: int, eff, from_hand: bool) -> String:
 	for e in (eff if eff is Array else [eff]):
 		if not (e is Dictionary):
 			return ""
+		if e.get("night", false) and not is_night():
+			why = "還沒到【深夜】（第 %d 回合起），現在沒有效果" % DB.NIGHT_ROUND
+			continue
 		if e.has("cnt") and cnt_times(e, pi) <= 0:
 			why = "「%s」還不夠，現在沒有效果" % DB.COUNTS[e.cnt].label
 			continue
@@ -8456,12 +8460,14 @@ func steal(pi: int, from_deck: bool) -> bool:
 	var en := P(1 - pi)
 	var src: Array = en.deck if from_deck else en.hand
 	var place := "牌庫" if from_deck else "手牌"
+	if from_deck and G.get("jinx", false):   # 冥紙偷不走
+		src = src.filter(func(x: Dictionary) -> bool: return not DB.is_curse(str(x.id)))
 	if src.is_empty():
 		log_msg("%s想偷牌，但%s的%s是空的" % [who(pi), who(1 - pi), place])
 		float_text(en.hero.uid, "沒牌可偷", CREAM)
 		return false
 	var c = src.pick_random()
-	erase_uid(src, c.uid)
+	erase_uid(en.deck if from_deck else en.hand, c.uid)
 	float_text(en.hero.uid, "被偷走一張牌！", Color("c9a6ff"), "steal")   # 不寫是哪一張：對手不該看到
 	quest_tick(pi, "steal")
 	if my.hand.size() >= MAX_HAND:
@@ -8726,10 +8732,46 @@ func draw_card(pi: int) -> void:
 		damage(p.hero, p.fatigue)
 		return
 	var c = p.deck.pop_back()
+	if DB.is_curse(str(c.id)):   # 冥紙：抽到就發動，不進手牌，然後再抽一張
+		log_msg("%s抽到【%s】：受到 %d 點傷害，再抽一張" % [who(pi), DB.CARDS[c.id].name, DB.CURSE_DMG])
+		float_text(p.hero.uid, "抽到%s！" % DB.CARDS[c.id].name, Color("c9a6ff"), "burn")
+		toss_fx(pi, [str(c.id)], true)
+		damage(p.hero, DB.CURSE_DMG)
+		if p.hero.hp > 0:
+			draw_card(pi)
+		return
 	if p.hand.size() >= MAX_HAND:
 		log_msg("%s手牌滿了，【%s】被丟掉" % [who(pi), DB.CARDS[c.id].name])
 		return
 	p.hand.append(c)
+
+
+## 把 n 張冥紙洗進 pi 的牌庫（隨機的位置）。
+func curse_deck(pi: int, n: int) -> void:
+	var p := P(pi)
+	if n <= 0:
+		return
+	for i in n:
+		p.deck.insert(randi_range(0, p.deck.size()), {uid = next_uid(), id = DB.CURSE_CARD})
+	G["jinx"] = true
+	log_msg("%s的牌庫被塞進 %d 張【%s】" % [who(pi), n, DB.CARDS[DB.CURSE_CARD].name])
+	float_text(p.hero.uid, "牌庫被塞了 %d 張%s" % [n, DB.CARDS[DB.CURSE_CARD].name], Color("c9a6ff"), "steal")
+
+
+## pi 的牌庫裡有幾張冥紙。
+func curse_n(pi: int) -> int:
+	if not G.get("jinx", false):
+		return 0
+	var n := 0
+	for c in P(pi).deck:
+		if DB.is_curse(str(c.id)):
+			n += 1
+	return n
+
+
+## 現在是不是【深夜】（第 DB.NIGHT_ROUND 回合起，兩邊一起算）。
+func is_night() -> bool:
+	return not G.is_empty() and round_no() >= DB.NIGHT_ROUND
 
 
 ## 水池大亂：從對方的牌庫抽一張。對方的牌庫空了就照常抽自己的。
@@ -8816,7 +8858,7 @@ func pick_pool(pi: int, from: String) -> Array:
 	if from == "deck":
 		var mine: Array = []
 		for c in my.deck:
-			if not mine.has(c.id) and DB.CARDS[c.id].type != "quest":
+			if not mine.has(c.id) and DB.CARDS[c.id].type != "quest" and not DB.is_curse(str(c.id)):
 				mine.append(c.id)
 		return mine
 	var hid := str(my.hero_id)
@@ -9225,6 +9267,8 @@ func did_n(pi: int, k: String) -> int:
 
 ## 這個效果現在算幾份：沒寫 cnt 的固定 1 份；per 是每做過幾次算一份（cap 是上限）；need 是做過幾次以上才有 1 份。0 就是不發動。
 func cnt_times(e: Dictionary, pi: int) -> int:
+	if e.get("night", false) and not is_night():
+		return 0   # 【深夜】才發動的效果
 	if not e.has("cnt"):
 		return 1
 	var have := did_n(pi, str(e.cnt))
@@ -9244,6 +9288,8 @@ func cnt_chip(id: String, pi: int) -> Array:
 			if e.has("cnt"):
 				var text: String = ("%d/%d" % [mini(did_n(pi, str(e.cnt)), int(e.need)), int(e.need)]) if e.has("need") else "×%d" % cnt_times(e, pi)
 				return [text, cnt_times(e, pi) > 0]
+	if DB.has_night(d):   # 有【深夜】效果的卡：深夜了就亮起來
+		return ["深夜", is_night()]
 	return []
 
 
@@ -9391,6 +9437,8 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			continue
 		if not step_hits(e, roll):
 			continue
+		if e.get("night", false) and not is_night():
+			continue   # 【深夜】才發動的效果：還沒到
 		if e.has("cnt"):   # 看本場紀錄：算出幾份，數字乘上去；一份都沒有就跳過
 			var k := cnt_times(e, pi)
 			if not dry and (k > 0 or me == null) and not told.has(e.cnt):
@@ -9589,10 +9637,11 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 					if not steal(pi, true):
 						break
 			"copy_deck":
+				var real: Array = en.deck.filter(func(x: Dictionary) -> bool: return not DB.is_curse(str(x.id)))   # 冥紙複製不到
 				for i in n:
-					if en.deck.is_empty() or my.hand.size() >= MAX_HAND:
+					if real.is_empty() or my.hand.size() >= MAX_HAND:
 						break
-					my.hand.append({uid = next_uid(), id = en.deck.pick_random().id})
+					my.hand.append({uid = next_uid(), id = real.pick_random().id})
 					float_text(my.hero.uid, "撈到一張牌", Color("c9a6ff"), "steal")
 					quest_tick(pi, "steal")
 					log_msg("%s複製了%s牌庫裡的一張牌" % [who(pi), who(1 - pi)])
@@ -9602,6 +9651,8 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 				discard_cards(pi, n)
 			"burn_deck":
 				burn_deck(1 - pi, n)
+			"curse":
+				curse_deck(1 - pi, n)
 			"give_card":
 				var gid := str(e.get("id", ""))
 				if DB.CARDS.has(gid):
@@ -10105,6 +10156,16 @@ func use_power(pi: int, target) -> void:
 	await resolve_deaths()
 
 
+## 這一場有沒有人帶著【深夜】的卡（看雙方的手牌、牌庫和場上）。
+func night_in_play() -> bool:
+	for pi in 2:
+		var p := P(pi)
+		for c in p.hand + p.deck + p.board:
+			if DB.has_night(DB.CARDS[c.id]):
+				return true
+	return false
+
+
 func start_turn(pi: int) -> void:
 	G.active = pi
 	G.turn += 1
@@ -10114,6 +10175,9 @@ func start_turn(pi: int) -> void:
 	P(1)["rerolls"] = 0
 	if pi == 0 and story_clock():
 		return
+	if round_no() == DB.NIGHT_ROUND and pi == G.first and night_in_play():   # 有人帶著【深夜】的卡才報時
+		log_msg("深夜了：寫著【深夜】的效果開始發動")
+		float_text(P(0).hero.uid, "深夜了…", Color("b9a6ff"), "buff")
 	if srule("quiet") > 0 and round_no() == srule("quiet") and pi == G.first:
 		log_msg("十點了：雙方都不能再用攤販能力")
 		float_text(P(0).hero.uid, "十點了，不能叫賣！", Color("9fd8ff"), "buff")
@@ -10474,7 +10538,9 @@ func eval_state(pi: int) -> float:
 			if not is_frozen(m):
 				threat += m.atk
 	v += (my.hand.size() - en.hand.size()) * W_HAND
-	v -= en.deck.size() * W_BURN + (4.0 if en.deck.is_empty() else 0.0)   # 燒掉對手的牌庫；只算對手那邊，其他動作的比較不受影響
+	var jinx_en := curse_n(1 - pi)
+	v -= (en.deck.size() - jinx_en) * W_BURN + (4.0 if en.deck.is_empty() else 0.0)   # 燒掉對手的牌庫；只算對手那邊，其他動作的比較不受影響（冥紙不算牌）
+	v += (jinx_en - curse_n(pi)) * W_CURSE
 	v += (my.max_coins - en.max_coins) * 2.0 + my.coins * 0.15
 	var my_hp: int = my.hero.hp + heir_left(pi)        # 戰役的「一代傳一代」：後面還有人接手，就還沒到最後
 	var en_hp: int = en.hero.hp + heir_left(1 - pi)
@@ -11159,6 +11225,10 @@ func tips_for(d: Dictionary) -> Array:
 		out.append(DB.KW.luck)
 	if DB.has_dolls(d):
 		out.append(DB.KW.doll)
+	if DB.summons(d, "ghost"):
+		out.append(DB.KW.ghost)
+	if DB.has_night(d):
+		out.append(DB.KW.night)
 	for ck in DB.count_keys(d):   # 本場紀錄：對戰中順便寫出雙方現在各幾次
 		var info: Dictionary = DB.COUNTS[ck]
 		var live: bool = not G.is_empty() and G.get("phase", "") == "play" and not start_layer.visible   # 回到選單看圖鑑時不要寫上一場的數字
@@ -11391,6 +11461,9 @@ func render() -> void:
 		render_history()
 	var limit := maxi(srule("survive"), srule("deadline"))
 	turn_lbl.text = ("第 %d／%d 回合" % [round_no(), limit]) if limit > 0 else "第 %d 回合" % round_no()
+	if is_night() and (G.get("night_seen", false) or night_in_play()):   # 有【深夜】的卡在場：回合數後面掛一個「深夜」
+		G["night_seen"] = true
+		turn_lbl.text += "・深夜"
 	clock_show()
 	var mine := idle()
 	end_btn.disabled = not mine
@@ -11772,7 +11845,9 @@ func render_deck(pi: int) -> void:
 		var empty := sb(NO_COLOR, Color(1, 1, 1, 0.25), 2, 8)
 		empty.draw_center = false
 		panel(box, Rect2(14, 6, 58, 84), empty)
-	label(box, Rect2(82, 8, 80, 20), "牌庫", 13, Color(CREAM, 0.8), false, HORIZONTAL_ALIGNMENT_LEFT)
+	var jn := curse_n(pi)   # 牌庫裡被塞了幾張冥紙：兩邊都看得到
+	label(box, Rect2(82, 8, 96, 20), ("牌庫・%s %d" % [DB.CARDS[DB.CURSE_CARD].name, jn]) if jn > 0 else "牌庫", 12 if jn > 0 else 13, Color("c9a6ff") if jn > 0 else Color(CREAM, 0.8),
+		jn > 0, HORIZONTAL_ALIGNMENT_LEFT)
 	label(box, Rect2(82, 26, 80, 36), str(n), 28, CREAM, true, HORIZONTAL_ALIGNMENT_LEFT)
 	label(box, Rect2(82, 64, 84, 20), "手牌 %d 張" % p.hand.size(), 12, Color(CREAM, 0.7), false, HORIZONTAL_ALIGNMENT_LEFT)
 
@@ -15646,6 +15721,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_toss()
+			elif OS.get_cmdline_user_args().has("--only=ghost"):   # 只跑夜市怪談的機制：好兄弟、冥紙、深夜
+				sim = true
+				await frames(3)
+				await dev_uitest_ghost()
 			elif OS.get_cmdline_user_args().has("--only=count"):   # 只跑本場紀錄（依照這場做過幾次的效果）
 				sim = true
 				await frames(3)
@@ -17909,6 +17988,7 @@ func dev_uitest() -> void:
 	await dev_uitest_toss()
 	await dev_uitest_thief()
 	await dev_uitest_count()
+	await dev_uitest_ghost()
 	await dev_uitest_show()
 	await dev_uitest_fun()
 	await dev_uitest_pick()
@@ -23567,6 +23647,143 @@ func dev_uitest_toss() -> void:
 
 ## 本場紀錄（--uitest --only=count）：依照這場做過幾次來算的效果。十五項紀錄怎麼累積、每 N 次多一份、上限、門檻、
 ## 骰子點數再乘份數、打了沒效果會擋下來、電腦怎麼判斷、手牌上的小標和說明、連線的快照。
+## 夜市怪談的三個機制：好兄弟（衍生物）、冥紙（洗進對手牌庫，抽到扣血再抽）、深夜（第 6 回合起才發動的效果）。
+func dev_uitest_ghost() -> void:
+	DB.load_custom()
+	var keep_speed := speed
+	DB.add_custom({cards = [
+		{id = "c_gx_lamp", name = "測試提燈", type = "minion", cost = 1.0, atk = 1.0, hp = 1.0, rar = 0.0, text = "【收攤】召喚一個 1/1 的好兄弟。",
+			deathrattle = [{op = "summon", count = 1.0, id = "ghost"}]},
+		{id = "c_gx_clerk", name = "測試店員", type = "minion", cost = 2.0, atk = 2.0, hp = 2.0, rar = 0.0, text = "【登場】把 1 張【冥紙】洗進對手的牌庫。",
+			battlecry = [{op = "curse", n = 1.0}]},
+		{id = "c_gx_change", name = "測試找零", type = "spell", cost = 2.0, rar = 0.0, text = "把 2 張【冥紙】洗進對手的牌庫，抽 1 張牌。",
+			play = [{op = "curse", n = 2.0}, {op = "draw", n = 1.0}]},
+		{id = "c_gx_fire", name = "測試鬼火", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "造成 1 點傷害。【深夜】再造成 2 點傷害。",
+			play = [{op = "damage_target", n = 1.0}, {op = "damage_target", n = 2.0, night = true}]},
+		{id = "c_gx_moon", name = "測試月光", type = "spell", cost = 1.0, rar = 0.0, text = "【深夜】對敵方英雄造成 3 點傷害。",
+			play = [{op = "damage_enemy_hero", n = 3.0, night = true}]},
+		{id = "c_gx_stall", name = "測試空攤", type = "minion", cost = 5.0, atk = 0.0, hp = 7.0, rar = 0.0, text = "【打烊】召喚 1 個【好兄弟】。【深夜】再召喚 1 個。",
+			end_turn = [{op = "summon", count = 1.0, id = "ghost"}, {op = "summon", count = 1.0, id = "ghost", night = true}]},
+		{id = "c_gx_dice", name = "測試夜骰", type = "spell", cost = 1.0, rar = 0.0, text = "擲骰子。",
+			play = [{op = "roll", night = true}, {op = "draw", n = 1.0}]},
+	]})
+	var cards := DB.CARDS
+	dev_check("好兄弟是 1/1 的衍生物、冥紙是抽到就發動的壞牌：都不能放進牌組，圖和動畫都在", int(cards.ghost.atk) == 1 and int(cards.ghost.hp) == 1 and not cards.ghost.has("rar")
+		and DB.is_curse("joss") and not cards.joss.has("rar") and not DB.is_curse("ghost") and art_tex("ghost") != null and art_tex("joss") != null
+		and ResourceLoader.exists("res://art/anim/ghost.png") and ResourceLoader.exists("res://art/anim/joss.png"))
+	dev_check("自訂卡讀得進「洗冥紙」和【深夜】；骰子本身不能掛深夜", str(cards.c_gx_clerk.battlecry[0].op) == "curse" and int(cards.c_gx_change.play[0].n) == 2
+		and not cards.c_gx_fire.play[0].has("night") and cards.c_gx_fire.play[1].get("night", false) == true and not cards.c_gx_dice.play[0].has("night")
+		and DB.has_night(cards.c_gx_fire) and DB.has_night(cards.c_gx_stall) and not DB.has_night(cards.c_gx_clerk))
+	var tips := str(tips_for(cards.c_gx_stall)) + str(tips_for(cards.c_gx_clerk))
+	dev_check("卡片說明會解釋好兄弟、冥紙、深夜", tips.contains(str(DB.KW.ghost.tip)) and tips.contains(str(DB.KW.joss.tip)) and tips.contains(str(DB.KW.night.tip))
+		and str(tips_for(cards.c_gx_lamp)).contains(str(DB.KW.ghost.tip)) and tips_for(cards.c_gx_stall).count(DB.KW.ghost) == 1 and tips_for(cards.c_gx_stall).count(DB.KW.night) == 1)
+	# ---- 好兄弟
+	var me := dev_alley_game()
+	var foe_p := P(1)
+	me.hand = [{uid = next_uid(), id = "c_gx_lamp"}]
+	await play_card(0, me.hand[0].uid, null)
+	damage(me.board[0], 5)
+	await resolve_deaths()
+	dev_check("提燈的手下陣亡：留下一個 1/1 的好兄弟", me.board.size() == 1 and str(me.board[0].id) == "ghost" and int(me.board[0].atk) == 1 and int(me.board[0].hp) == 1)
+	# ---- 冥紙：洗進對手的牌庫
+	var deck0: int = foe_p.deck.size()
+	me.hand = [{uid = next_uid(), id = "c_gx_clerk"}, {uid = next_uid(), id = "c_gx_change"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("登場洗 1 張冥紙進對手的牌庫", foe_p.deck.size() == deck0 + 1 and curse_n(1) == 1 and curse_n(0) == 0)
+	var v0 := eval_state(0)
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("法術再洗 2 張：對手牌庫共 3 張冥紙，自己照樣抽 1 張牌", curse_n(1) == 3 and foe_p.deck.size() == deck0 + 3 and me.hand.size() == 1)
+	render()
+	await frames(2)
+	dev_check("牌庫旁邊寫著被塞了幾張冥紙", dev_text_list(deck_boxes[1]).any(func(t: String) -> bool: return t.contains("冥紙 3")) and not dev_text_list(deck_boxes[0]).any(func(t: String) -> bool: return t.contains("冥紙")))
+	foe_p.deck = foe_p.deck.filter(func(x: Dictionary) -> bool: return not DB.is_curse(str(x.id)))
+	var v_clean := eval_state(0)
+	curse_deck(1, 2)
+	dev_check("電腦知道對手牌庫裡有冥紙是好事（不會當成幫對手補牌）", eval_state(0) > v_clean + 1.0 and v0 > -99999.0)
+	# ---- 冥紙：抽到就發動
+	foe_p.deck = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "joss"}]
+	foe_p.hand = []
+	var hp0: int = foe_p.hero.hp
+	draw_card(1)
+	dev_check("抽到冥紙：受到 2 點傷害、再抽一張，冥紙不進手牌", foe_p.hero.hp == hp0 - DB.CURSE_DMG and foe_p.hand.size() == 1 and str(foe_p.hand[0].id) == "lil" and foe_p.deck.is_empty() and DB.CURSE_DMG == 2)
+	foe_p.deck = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "joss"}, {uid = next_uid(), id = "joss"}]
+	foe_p.hand = []
+	hp0 = foe_p.hero.hp
+	draw_card(1)
+	dev_check("連續兩張冥紙：扣 4 點，抽到第三張才是真的牌", foe_p.hero.hp == hp0 - 4 and foe_p.hand.size() == 1 and foe_p.deck.is_empty())
+	foe_p.deck = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "joss"}]
+	foe_p.hand = []
+	foe_p.hero.hp = 2
+	draw_card(1)
+	dev_check("冥紙剛好把攤販打倒：不再往下抽", foe_p.hero.hp <= 0 and foe_p.hand.is_empty() and foe_p.deck.size() == 1)
+	foe_p.hero.hp = 20
+	# ---- 冥紙偷不走、複製不到、三選一挑不到
+	foe_p.deck = [{uid = next_uid(), id = "joss"}, {uid = next_uid(), id = "joss"}]
+	G["jinx"] = true
+	me.hand = []
+	dev_check("對手牌庫只剩冥紙：偷不到牌，冥紙還在", not steal(0, true) and me.hand.is_empty() and foe_p.deck.size() == 2)
+	await run_effect([{op = "copy_deck", n = 2}], 0, null, null)
+	dev_check("複製對手牌庫的牌：複製不到冥紙", me.hand.is_empty())
+	foe_p.deck.append({uid = next_uid(), id = "lil"})
+	dev_check("牌庫裡有真的牌：偷到的一定是那一張", steal(0, true) and me.hand.size() == 1 and str(me.hand[0].id) == "lil" and curse_n(1) == 2)
+	me.deck = [{uid = next_uid(), id = "joss"}, {uid = next_uid(), id = "cat"}]
+	dev_check("從自己牌庫三選一：挑不到冥紙", pick_pool(0, "deck") == ["cat"])
+	# ---- 深夜
+	me = dev_alley_game()
+	foe_p = P(1)
+	G.turn = DB.NIGHT_ROUND * 2 - 2   # 第 5 回合的後手
+	me.hand = [{uid = next_uid(), id = "c_gx_fire"}, {uid = next_uid(), id = "c_gx_moon"}, {uid = next_uid(), id = "c_gx_fire"}, {uid = next_uid(), id = "c_gx_moon"}]
+	dev_check("第 5 回合還不是深夜：只有深夜效果的法術先擋下來並說明原因，小標是暗的", not is_night() and round_no() == 5 and why_unplayable(0, me.hand[1].uid).contains("深夜")
+		and why_unplayable(0, me.hand[0].uid) == "" and cnt_chip("c_gx_moon", 0) == ["深夜", false] and cnt_chip("c_gx_fire", 0) == ["深夜", false])
+	hp0 = foe_p.hero.hp
+	await play_card(0, me.hand[0].uid, foe_p.hero)
+	dev_check("深夜之前：鬼火只打 1 點", foe_p.hero.hp == hp0 - 1)
+	me.board = [mk_minion("c_gx_stall", 0)]
+	await run_effect(cards.c_gx_stall.end_turn, 0, me.board[0], null)
+	dev_check("深夜之前：打烊只召喚 1 個好兄弟", me.board.size() == 2 and str(me.board[1].id) == "ghost")
+	G.turn = DB.NIGHT_ROUND * 2 - 1   # 第 6 回合的先手
+	dev_check("第 6 回合起是深夜：法術可以打了，小標亮起來", is_night() and round_no() == DB.NIGHT_ROUND and DB.NIGHT_ROUND == 6 and why_unplayable(0, me.hand[0].uid) == ""
+		and cnt_chip("c_gx_moon", 0) == ["深夜", true])
+	hp0 = foe_p.hero.hp
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("深夜：月光打 3 點", foe_p.hero.hp == hp0 - 3)
+	hp0 = foe_p.hero.hp
+	await play_card(0, me.hand[0].uid, foe_p.hero)
+	dev_check("深夜：鬼火 1 點再加 2 點", foe_p.hero.hp == hp0 - 3)
+	await run_effect(cards.c_gx_stall.end_turn, 0, me.board[0], null)
+	dev_check("深夜：打烊召喚 2 個好兄弟", me.board.size() == 4 and me.board.filter(func(m: Dictionary) -> bool: return str(m.id) == "ghost").size() == 3)
+	render()
+	await frames(2)
+	dev_check("有深夜的卡在場：回合數後面掛「深夜」", turn_lbl.text.ends_with("・深夜") and night_in_play())
+	speed = 0.3
+	render()
+	await frames(3)
+	await shot(OS.get_user_data_dir() + "/uitest_ghost.png")
+	speed = keep_speed
+	# ---- 電腦：深夜之前不出只有深夜效果的法術，深夜就出
+	me = dev_alley_game()
+	foe_p = P(1)
+	G.active = 1
+	foe_p.power_used = true
+	foe_p.hand = [{uid = next_uid(), id = "c_gx_moon"}]
+	me.hero.hp = 3
+	G.turn = 8
+	dev_check("電腦：還沒深夜，只有深夜效果的法術不出", ai_pick_card(1) == null)
+	G.turn = DB.NIGHT_ROUND * 2
+	var act = await think(1)
+	dev_check("電腦：深夜了、剛好能贏就會打", act != null and act.k == "play" and act.u == foe_p.hand[0].uid)
+	foe_p.hand = [{uid = next_uid(), id = "c_gx_change"}]
+	me.hero.hp = 30
+	me.deck = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}]
+	foe_p.deck = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}]
+	act = await think(1)
+	dev_check("電腦：會把冥紙塞進玩家的牌庫", act != null and act.k == "play" and act.u == foe_p.hand[0].uid)
+	for id in ["c_gx_lamp", "c_gx_clerk", "c_gx_change", "c_gx_fire", "c_gx_moon", "c_gx_stall", "c_gx_dice"]:
+		DB.CARDS.erase(id)
+	DB.load_custom()
+	show_start()
+
+
 func dev_uitest_count() -> void:
 	DB.load_custom()
 	var keep_speed := speed

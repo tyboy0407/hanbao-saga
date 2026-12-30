@@ -24,6 +24,9 @@ const KW := {
 	secret = {name = "暗招", tip = "蓋著放，對手看不到是哪一張。對手的回合做了那件事就自動翻開。最多蓋 6 張，同名的只能蓋一張。"},
 	quest = {name = "任務", tip = "一副牌只能帶一張，開場一定在手上。打出後開始累積，完成就拿獎勵。"},
 	secret_now = {name = "暗招直接發動", tip = "它在場上時，你打出的暗招不用蓋，馬上發動效果（不佔暗招的位置）。要對象的效果隨機挑一個敵方手下，要複製的牌從對手的手牌隨機複製一張。"},
+	ghost = {name = "好兄弟", tip = "1/1 的小幽靈。不能放進牌組，只能靠別的卡召喚出來。"},
+	joss = {name = "冥紙", tip = "洗進牌庫的壞牌。抽到的人攤販受到 2 點傷害，然後再抽一張；冥紙不會進手牌，偷牌和三選一也拿不到。"},
+	night = {name = "深夜", tip = "第 6 回合起就是深夜（雙方各輪一次算一回合，兩邊同時進入深夜）。寫著【深夜】的效果，深夜才會發動。"},
 	count = {name = "本場紀錄", tip = "看這一局你做過幾次那件事。正在打出的這張牌自己不算。"},
 	hero = {name = "角色卡", tip = "打出後你變成這個角色：頭像、名字和英雄能力都換掉，生命和牌組不變。這場對戰一直有效。\n換上的能力這一回合就能用（原本的能力用過了也可以）。讓能力變便宜的招牌加持照樣有效，改原本能力效果的加持就沒有了。"},
 }
@@ -39,6 +42,11 @@ const RARITY := [
 	{name = "頂級憨包", color = "ff3b5c", rate = 2, limit = 1, dust = 400},
 ]
 const DECK_SIZE := 30
+## 夜市怪談的機制（2026-12-30）。【深夜】：第 NIGHT_ROUND 回合起，效果寫了 night = true 的要到深夜才發動。
+## 【冥紙】（卡片 joss，curse = true）：用 curse 效果洗進對手的牌庫，抽到的人受到 CURSE_DMG 點傷害、再抽一張。【好兄弟】是衍生物 ghost。
+const NIGHT_ROUND := 6
+const CURSE_DMG := 2
+const CURSE_CARD := "joss"
 
 const CLS_COLOR := {
 	neutral = "c9d6df",
@@ -57,6 +65,9 @@ static var CARDS: Dictionary = {
 	lil = {name = "鍋貼小弟", art = "🥟", cost = 1, type = "minion", atk = 1, hp = 1},
 	doll = {name = "小布偶", art = "🧸", cost = 1, type = "minion", atk = 1, hp = 1, doll = true},
 	big_doll = {name = "大布偶", art = "🧸", cost = 3, type = "minion", atk = 3, hp = 3, doll = true},
+	ghost = {name = "好兄弟", art = "👻", cost = 0, type = "minion", atk = 1, hp = 1},
+	joss = {name = "冥紙", art = "📜", cost = 0, type = "spell", curse = true, play = [],
+		text = "抽到時自動發動：你的攤販受到 2 點傷害，然後再抽 1 張牌。"},
 	coin = {name = "紅包", art = "🧧", cost = 0, type = "spell", text = "本回合多得到 1 枚銅板。",
 		play = {op = "gain_coin", n = 1}},
 
@@ -653,6 +664,7 @@ const OPS := {
 	set_secret = {args = ["n"]},
 	random_secret = {args = ["n"]},
 	secret_buff = {args = ["a", "h"]},
+	curse = {args = ["n"]},
 }
 ## 三選一（pick）可以從哪裡挑（順序就是工作室選單的順序）。候選名單在 main.gd 的 pick_pool()。
 const PICKS := {
@@ -739,6 +751,7 @@ const PER_ARGS := {
 	gain_coin = ["n"], summon = ["count"], buff_others = ["a", "h"], buff_all = ["a", "h"], buff_self = ["a", "h"],
 	damage_random_minion = ["n"], damage_own_others = ["n"], load_dice = ["n"], buff_dolls = ["a", "h"], destroy_random = ["n"],
 	steal_hand = ["n"], steal_deck = ["n"], copy_deck = ["n"], discard = ["n"], burn_deck = ["n"], set_secret = ["n"], random_secret = ["n"],
+	curse = ["n"],
 }
 const CNT_RANGE := {per = [1, 10], need = [1, 30], cap = [0, 30]}   # cap 0 是不設上限
 const NO_CNT_OPS := ["roll", "duel", "triple", "coin_if"]   # 骰子本身、已經有條件的效果，不能再看本場紀錄
@@ -1025,6 +1038,8 @@ static func _build_card(c: Dictionary):
 					var cap := _int(e.get("cap"), CNT_RANGE.cap[0], CNT_RANGE.cap[1], 0)
 					if cap > 0:
 						step.cap = cap
+			if e.get("night", false) == true and not NO_CNT_OPS.has(op):   # 【深夜】才發動
+				step.night = true
 			if rolled and not DICE_OPS.has(op):
 				var lo := _int(e.get("lo"), 1, 6, 1)
 				var hi := _int(e.get("hi"), 1, 6, 6)
@@ -1144,6 +1159,33 @@ static func has_pick(d: Dictionary) -> bool:
 			if e.op == "pick":
 				return true
 	return false
+
+
+## 這張卡有沒有【深夜】才發動的效果。
+static func has_night(d: Dictionary) -> bool:
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e is Dictionary and e.get("night", false):
+				return true
+	return false
+
+
+## 這張卡會不會召喚 id 這個手下（效果或領域）。
+static func summons(d: Dictionary, id: String) -> bool:
+	if d.get("field") is Dictionary and str(d.field.get("id", "")) == id:
+		return true
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e is Dictionary and str(e.get("op", "")) == "summon" and str(e.get("id", "")) == id:
+				return true
+	return false
+
+
+## 是不是冥紙這一類「抽到就發動」的壞牌。
+static func is_curse(id: String) -> bool:
+	return CARDS.has(id) and CARDS[id].get("curse", false)
 
 
 ## 這張卡看哪幾項本場紀錄（COUNTS 的代號，不重複）。
@@ -1274,7 +1316,7 @@ static func _up_card(id: String, kind: String):
 			if not d.has("play") or not d.has("text") or d.type == "quest":
 				return null
 			var list: Array = d.play if d.play is Array else [d.play]
-			if list.any(func(e: Dictionary) -> bool: return e.has("cnt")):
+			if list.any(func(e: Dictionary) -> bool: return e.has("cnt") or e.get("night", false)):
 				return null   # 看本場紀錄的卡：說明裡多了「每做過 1 次」的數字，會換錯地方，不提供「加量」
 			var text: String = d.text
 			var at := 0
