@@ -669,8 +669,13 @@ const OPS := {
 ## 三選一（pick）可以從哪裡挑（順序就是工作室選單的順序）。候選名單在 main.gd 的 pick_pool()。
 const PICKS := {
 	minion = "手下卡", spell = "法術卡", own = "你的攤販專用卡", foe = "對手的攤販專用卡", secret = "暗招卡",
-	cheap = "2 費以下的卡", big = "6 費以上的卡", rare = "罕見以上的卡", deck = "你牌庫裡的卡",
+	cheap = "2 費以下的卡", big = "6 費以上的卡", rare = "罕見以上的卡", deck = "你牌庫裡的卡", list = "指定的卡",
 }
+## 三選一「指定的卡」：那個效果自己帶一份名單（ids），可以取一個名字（pname，寫在說明和挑卡的畫面上）。
+## 名單裡的卡勾了「不放進卡包」，就是只有這個三選一才拿得到的特殊卡。
+const PICK_LIST_MAX := 12
+const PICK_NAME_MAX := 8
+const PICK_NAME := "特別的卡"
 ## 暗招：對手在他自己的回合做了什麼事，就自動翻開。trig：那件事是哪個手下或哪張牌做的（「那個手下」「那張牌」）；
 ## minion 可以對「那個手下」使用指定目標的效果，card 可以複製那張牌，stop 可以讓那件事失效。發動的地方在 main.gd，找 spring(" 就看得到。
 const SECRETS := {
@@ -855,7 +860,12 @@ static func add_custom(data: Dictionary) -> Array:
 		for key in TRIGGER_KEYS:
 			if not d.has(key):
 				continue
+			for e in d[key]:   # 三選一「指定的卡」：名單裡不存在的卡和任務卡先拿掉
+				if e.op == "pick" and e.has("ids"):
+					e.ids = e.ids.filter(func(x: String) -> bool: return CARDS.has(x) and CARDS[x].type != "quest")
 			var keep: Array = d[key].filter(func(e: Dictionary) -> bool:
+				if e.op == "pick" and e.has("ids"):
+					return not e.ids.is_empty()
 				if e.op == "give_card":
 					return CARDS.has(e.id) and e.id != id
 				return e.op != "summon" or (CARDS.has(e.id) and CARDS[e.id].type == "minion"))
@@ -1022,6 +1032,18 @@ static func _build_card(c: Dictionary):
 				step.from = str(e.get("from", ""))
 				if not PICKS.has(step.from):
 					step.from = str(PICKS.keys()[0])
+				if step.from == "list":   # 指定的卡：名單和名字跟著這個效果走（卡片存不存在，等全部讀完再檢查）
+					var ids: Array = []
+					var raw_ids = e.get("ids", [])
+					for x in (raw_ids if raw_ids is Array else []):
+						if x is String and _is_id(x) and x != str(c.get("id", "")) and not ids.has(x) and ids.size() < PICK_LIST_MAX:
+							ids.append(x)
+					if ids.is_empty():
+						continue
+					step.ids = ids
+					var pname := str(e.get("pname", "")).strip_edges().left(PICK_NAME_MAX)
+					if pname != "":
+						step.pname = pname
 			if spec.has("cond"):
 				step.cond = str(e.get("cond", ""))
 				if not CONDS.has(step.cond):
@@ -1159,6 +1181,17 @@ static func has_pick(d: Dictionary) -> bool:
 			if e.op == "pick":
 				return true
 	return false
+
+
+## 這張卡的三選一「指定的卡」：[{name, ids}, …]（沒有就是空的）。
+static func pick_lists(d: Dictionary) -> Array:
+	var out: Array = []
+	for key in TRIGGER_KEYS:
+		var eff = d.get(key, [])
+		for e in (eff if eff is Array else [eff]):
+			if e is Dictionary and str(e.get("op", "")) == "pick" and e.has("ids"):
+				out.append({name = str(e.get("pname", PICK_NAME)), ids = e.ids})
+	return out
 
 
 ## 這張卡有沒有【深夜】才發動的效果。

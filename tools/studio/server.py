@@ -217,6 +217,19 @@ def clean(data, base):
                     if e.get("from") not in base.get("picks", {}):
                         raise Invalid("%s的三選一沒有選要挑哪一種" % what)
                     step["from"] = e["from"]
+                    if e["from"] == "list":   # 指定的卡：名單（最多 12 張）和這組卡的名字
+                        picked = []
+                        for x in e.get("ids") if isinstance(e.get("ids"), list) else []:
+                            if not isinstance(x, str) or not re.match(r"^[a-z0-9_]{2,24}$", x) or x == cid:
+                                raise Invalid("%s三選一的名單裡有不認得的卡" % what)
+                            if x not in picked:
+                                picked.append(x)
+                        if not picked or len(picked) > 12:
+                            raise Invalid("%s的三選一選了「指定的卡」，名單要有 1～12 張" % what)
+                        step["ids"] = picked
+                        pname = as_text(e.get("pname", ""), 8, what + "三選一那組卡的名字")
+                        if pname:
+                            step["pname"] = pname
                 if spec.get("cond"):
                     if e.get("cond") not in base.get("conds", {}):
                         raise Invalid("%s的條件沒有選" % what)
@@ -256,6 +269,7 @@ def clean(data, base):
             out["target"] = c.get("target") if c.get("target") in base["targets"] else "any"
         cards.append(out)
     minions = {c["id"] for c in base["cards"] if c["type"] == "minion"} | {c["id"] for c in cards if c["type"] == "minion"}
+    quests = {c["id"] for c in base["cards"] if c["type"] == "quest"} | {c["id"] for c in cards if c["type"] == "quest"}
     for c in cards:
         if c.get("field", {}).get("id", "lil") not in minions:
             raise Invalid("領域「%s」要召喚的手下不存在" % c["name"])
@@ -265,6 +279,8 @@ def clean(data, base):
                     raise Invalid("卡片「%s」要召喚的手下不存在" % c["name"])
                 if e["op"] == "give_card" and e["id"] not in builtin | ids:
                     raise Invalid("卡片「%s」要拿的卡不存在" % c["name"])
+                if e["op"] == "pick" and any(x not in builtin | ids or x in quests for x in e.get("ids", [])):
+                    raise Invalid("卡片「%s」三選一的名單裡有不存在的卡或任務卡" % c["name"])
     return {"series": series, "cards": cards}
 
 

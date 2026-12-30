@@ -8853,8 +8853,10 @@ func roll_shots(list: Array, from: int, roll: int, pi: int, me, target) -> void:
 # ---- 三選一：亮出三張卡，挑一張放進手牌 ----
 
 ## 可以挑的卡（代號）。from 是 cards.gd 的 PICKS。任務卡開場就要在手上，挑不到。
-func pick_pool(pi: int, from: String) -> Array:
+func pick_pool(pi: int, from: String, list: Array = []) -> Array:
 	var my := P(pi)
+	if from == "list":   # 指定的卡：那個效果自己帶的名單
+		return list.filter(func(id) -> bool: return DB.CARDS.has(str(id)) and DB.CARDS[str(id)].type != "quest")
 	if from == "deck":
 		var mine: Array = []
 		for c in my.deck:
@@ -8905,9 +8907,9 @@ func pick_by_hand(pi: int) -> bool:
 	return net_mode == "host"
 
 
-func do_pick(pi: int, from: String) -> void:
+func do_pick(pi: int, from: String, list: Array = [], pname: String = "") -> void:
 	var my := P(pi)
-	var ids: Array = pick_pool(pi, from).duplicate()
+	var ids: Array = pick_pool(pi, from, list).duplicate()
 	if ids.is_empty() or my.hand.size() >= MAX_HAND:
 		float_text(my.hero.uid, "沒有卡可以挑" if ids.is_empty() else "手牌滿了", CREAM)
 		return
@@ -8916,7 +8918,7 @@ func do_pick(pi: int, from: String) -> void:
 		ids.shuffle()
 		ids = ids.slice(0, 3)
 		if ids.size() > 1 and pick_by_hand(pi):
-			got = await ask_pick(pi, ids, from)
+			got = await ask_pick(pi, ids, from, pname)
 		else:
 			got = ids[0]
 			for id in ids:
@@ -8968,13 +8970,15 @@ func put_secret(pi: int, from_deck: bool) -> void:
 
 
 ## 停下來等這一邊挑一張。對局被放棄的話，流程就停在這裡。
-func ask_pick(pi: int, ids: Array, from: String) -> String:
+func ask_pick(pi: int, ids: Array, from: String, pname: String = "") -> String:
 	var gid := game_id
 	pick_seq += 1
 	pick_got = ""
 	pick_peek = false
 	pick_left = NET_PICK_SEC if (net_mode == "host" and pi != int(G.active)) else -1.0
 	G["offer"] = {pi = pi, ids = ids, n = pick_seq, from = from}
+	if pname != "":
+		G.offer["pname"] = pname
 	render()
 	if pi == 0:
 		show_pick()
@@ -9033,7 +9037,7 @@ func show_pick() -> void:
 	if pick_peek:
 		return
 	label(pick_layer, Rect2(0, 92, W, 60), "三選一", 48, PICK, true)
-	label(pick_layer, Rect2(0, 152, W, 28), "%s：點一張放進手牌%s" % [DB.PICKS.get(str(of.get("from", "")), "挑一張卡"),
+	label(pick_layer, Rect2(0, 152, W, 28), "%s：點一張放進手牌%s" % [str(of.get("pname", DB.PICKS.get(str(of.get("from", "")), "挑一張卡"))),
 		"（對手的回合先停著等你）" if int(G.active) != 0 else ""], 18, CREAM)
 	pick_clock_lbl = label(pick_layer, Rect2(0, 178, W, 24), "", 15, Color("ff8a8a"))
 	clock_show()
@@ -9531,7 +9535,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 					if m.hp > 0:
 						destroy(m)
 			"pick":
-				await do_pick(pi, str(e.get("from", "minion")))
+				await do_pick(pi, str(e.get("from", "minion")), e.get("ids", []), str(e.get("pname", DB.PICK_NAME)) if e.has("ids") else "")
 				render()
 			"copy_trig":
 				if DB.CARDS.has(trig_card) and my.hand.size() < MAX_HAND:
@@ -11219,6 +11223,9 @@ func tips_for(d: Dictionary) -> Array:
 		out.append(DB.KW.secret_now)
 	if DB.has_pick(d):
 		out.append(DB.KW.pick)
+	for pl in DB.pick_lists(d):   # 指定的卡：把會出現哪幾張寫出來（那些卡多半不在圖鑑裡）
+		out.append({name = "%s（%d 張）" % [pl.name, pl.ids.size()],
+			tip = "每次從這幾張裡亮出三張：%s。" % "、".join(pl.ids.map(func(x: String) -> String: return str(DB.CARDS[x].name)))})
 	if DB.has_freeze(d):
 		out.append(DB.KW.freeze)
 	if DB.has_dice(d):
@@ -23778,7 +23785,97 @@ func dev_uitest_ghost() -> void:
 	foe_p.deck = [{uid = next_uid(), id = "lil"}, {uid = next_uid(), id = "lil"}]
 	act = await think(1)
 	dev_check("電腦：會把冥紙塞進玩家的牌庫", act != null and act.k == "play" and act.u == foe_p.hand[0].uid)
-	for id in ["c_gx_lamp", "c_gx_clerk", "c_gx_change", "c_gx_fire", "c_gx_moon", "c_gx_stall", "c_gx_dice"]:
+	# ---- 三選一「指定的卡」：名單跟著效果走，名單裡的卡可以是只有這裡才拿得到的特殊卡
+	var warn: Array = DB.add_custom({cards = [
+		{id = "c_gx_k1", name = "測試無頭將軍", type = "minion", cost = 7.0, atk = 7.0, hp = 7.0, rar = 3.0, token = true, text = ""},
+		{id = "c_gx_k2", name = "測試紅衣小孩", type = "minion", cost = 5.0, atk = 6.0, hp = 3.0, rar = 3.0, token = true, text = ""},
+		{id = "c_gx_k3", name = "測試水鬼", type = "minion", cost = 6.0, atk = 4.0, hp = 8.0, rar = 3.0, token = true, text = ""},
+		{id = "c_gx_k4", name = "測試大頭鬼", type = "minion", cost = 8.0, atk = 8.0, hp = 8.0, rar = 4.0, token = true, text = ""},
+		{id = "c_gx_q", name = "測試任務", type = "quest", cost = 0.0, rar = 3.0, text = "", quest = {k = "summon", n = 3.0}, play = [{op = "draw", n = 1.0}]},
+		{id = "c_gx_book", name = "測試怪談", type = "spell", cost = 2.0, rar = 1.0, text = "【三選一】怪談手下。",
+			play = [{op = "pick", from = "list", pname = "怪談手下", ids = ["c_gx_k1", "c_gx_k2", "c_gx_k3", "c_gx_k4", "c_gx_k1", "c_gx_nope", "c_gx_q", "c_gx_book"]}]},
+		{id = "c_gx_two", name = "測試兩張", type = "spell", cost = 1.0, rar = 1.0, text = "【三選一】特別的卡。",
+			play = [{op = "pick", from = "list", ids = ["c_gx_k1", "cat"]}]},
+		{id = "c_gx_none", name = "測試空名單", type = "spell", cost = 1.0, rar = 1.0, text = "抽 1 張牌。",
+			play = [{op = "pick", from = "list", ids = ["c_gx_nope"]}, {op = "draw", n = 1.0}]},
+		{id = "c_gx_king", name = "測試鬼王", type = "hero", cost = 3.0, rar = 4.0, token = true, text = "英雄能力變成「怪談大全」（2 費）：【三選一】怪談手下。",
+			power_name = "怪談大全", power_cost = 2.0, power_text = "【三選一】怪談手下。",
+			power = [{op = "pick", from = "list", pname = "怪談手下", ids = ["c_gx_k1", "c_gx_k2", "c_gx_k3", "c_gx_k4"]}]},
+	]})
+	var kings := ["c_gx_k1", "c_gx_k2", "c_gx_k3", "c_gx_k4"]
+	var book: Dictionary = cards.c_gx_book.play[0]
+	dev_check("指定的卡：名單讀得進來，重複的、不存在的、任務卡和自己都拿掉，名字留著", str(book.from) == "list" and book.ids == kings and str(book.pname) == "怪談手下"
+		and not cards.c_gx_two.play[0].has("pname") and cards.c_gx_two.play[0].ids == ["c_gx_k1", "cat"])
+	dev_check("名單全空的三選一整個拿掉（會提醒），其他效果留著", cards.c_gx_none.play.size() == 1 and str(cards.c_gx_none.play[0].op) == "draw" and not warn.is_empty())
+	dev_check("特殊卡不在卡包和一般的三選一裡，只有指定的名單挑得到", kings.all(func(id: String) -> bool: return not DB.pool().has(id))
+		and DB.PICKS.has("list") and DB.pick_lists(cards.c_gx_book).size() == 1 and DB.pick_lists(cards.c_gx_lamp).is_empty())
+	me = dev_alley_game()
+	foe_p = P(1)
+	dev_check("一般的手下三選一挑不到特殊卡，指定的名單就是那幾張", kings.all(func(id: String) -> bool: return not pick_pool(0, "minion").has(id) and not pick_pool(0, "big").has(id))
+		and pick_pool(0, "list", book.ids) == kings and pick_pool(0, "list", ["c_gx_k1", "c_gx_q", "nope_x"]) == ["c_gx_k1"] and pick_pool(0, "list").is_empty())
+	var ptip := str(tips_for(cards.c_gx_book))
+	dev_check("說明會列出這組卡有哪幾張", ptip.contains("怪談手下（4 張）") and ptip.contains("測試無頭將軍") and ptip.contains("測試大頭鬼") and ptip.contains(str(DB.KW.pick.tip))
+		and str(tips_for(cards.c_gx_two)).contains("%s（2 張）" % DB.PICK_NAME))
+	# 自己挑：畫面上寫這組卡的名字，亮出來的三張都在名單裡
+	speed = keep_speed
+	me.hand = []
+	do_pick.call(0, "list", book.ids, "怪談手下")   # 不等它：會停在三選一那裡等人挑
+	for i in 40:
+		await frames(1)
+		if G.has("offer"):
+			break
+	await frames(2)
+	var of: Dictionary = G.get("offer", {})
+	var offered: Array = of.get("ids", [])
+	dev_check("自己挑：跳出三選一，三張都是名單裡的卡，標題寫這組卡的名字", pick_layer.visible and offered.size() == 3 and offered.all(func(id) -> bool: return kings.has(str(id)))
+		and str(of.get("pname", "")) == "怪談手下" and dev_text_list(pick_layer).any(func(t: String) -> bool: return t.begins_with("怪談手下：點一張放進手牌")))
+	dev_check("連線：客人那邊收到的三選一也帶著名字", str(snapshot_for_guest().get("offer", {}).get("pname", "")) == "怪談手下" or net_mode == "")
+	speed = 0.3
+	await frames(3)
+	await shot(OS.get_user_data_dir() + "/uitest_ghost_pick.png")
+	speed = keep_speed
+	var want := str(offered[1]) if offered.size() > 1 else ""
+	choose_pick(1)
+	await frames(4)
+	dev_check("挑了就拿到那張特殊卡", me.hand.size() == 1 and str(me.hand[0].id) == want and not G.has("offer") and not pick_layer.visible)
+	# 從手牌打出那張法術（電腦幫忙挑）：效果會把名單帶進去
+	bot_turn = true
+	me.hand = [{uid = next_uid(), id = "c_gx_book"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("打出法術：手上換成名單裡的一張卡", me.hand.size() == 1 and kings.has(str(me.hand[0].id)))
+	# 名單只有兩張：亮兩張
+	me.hand = []
+	await do_pick(0, "list", ["c_gx_k1", "cat"], DB.PICK_NAME)
+	dev_check("名單只有兩張也能挑（電腦挑）", me.hand.size() == 1 and ["c_gx_k1", "cat"].has(str(me.hand[0].id)))
+	me.hand = []
+	await do_pick(0, "list", [], DB.PICK_NAME)
+	dev_check("名單是空的：沒有卡可以挑，不會出錯", me.hand.is_empty())
+	# 角色卡：能力是從指定的卡三選一
+	me.hand = [{uid = next_uid(), id = "c_gx_king"}]
+	me.power_used = true
+	await play_card(0, me.hand[0].uid, null)
+	var pw := power_of(0)
+	dev_check("打出角色卡：變身，能力換成「怪談大全」，這回合就能用", form_of(0) == "c_gx_king" and str(pw.name) == "怪談大全" and int(pw.cost) == 2 and str(pw.eff.from) == "list"
+		and pw.eff.ids == kings and me.hand.is_empty() and power_ready(0))
+	var coins0: int = me.coins
+	await use_power(0, null)
+	dev_check("用能力：花 2 枚銅板，從名單挑一張強力手下", me.coins == coins0 - 2 and me.hand.size() == 1 and kings.has(str(me.hand[0].id)) and did_n(0, "pick") >= 2)
+	me.hand = []
+	for i in MAX_HAND:
+		me.hand.append({uid = next_uid(), id = "lil"})
+	me.power_used = false
+	dev_check("手牌滿了：能力先擋下來", power_full(power_of(0), me))
+	me.hand = []
+	bot_turn = false
+	# 電腦：把角色卡和這張法術都當成值得出的牌
+	me = dev_alley_game()
+	foe_p = P(1)
+	G.active = 1
+	foe_p.power_used = true
+	foe_p.hand = [{uid = next_uid(), id = "c_gx_book"}]
+	dev_check("電腦：指定名單的三選一照樣會出", ai_pick_card(1) != null and ai_pick_card(1).uid == foe_p.hand[0].uid)
+	for id in ["c_gx_lamp", "c_gx_clerk", "c_gx_change", "c_gx_fire", "c_gx_moon", "c_gx_stall", "c_gx_dice",
+			"c_gx_k1", "c_gx_k2", "c_gx_k3", "c_gx_k4", "c_gx_q", "c_gx_book", "c_gx_two", "c_gx_none", "c_gx_king"]:
 		DB.CARDS.erase(id)
 	DB.load_custom()
 	show_start()

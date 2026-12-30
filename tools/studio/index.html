@@ -82,7 +82,11 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--coin); }
 .step { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .step select.op { flex: 1 1 240px; }
 .step .arg { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); font-weight: 800; }
-.step .arg input { width: 64px; } .step .arg select { width: 170px; } .step .arg select.wide { width: 210px; }
+.step .arg input { width: 64px; } .step .arg input.pname { width: 120px; }
+.picklist { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border: 2px dashed var(--line); border-radius: 8px; }
+.picklist .plhead { flex-basis: 100%; font-size: 13px; font-weight: 800; color: var(--muted); } .picklist .plhead small { display: block; font-weight: 600; }
+.plchip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border: 2px solid var(--gold); border-radius: 999px; background: rgba(8, 6, 22, .5); color: var(--cream); font-size: 13px; font-weight: 800; }
+.plchip.gone { border-color: var(--bad); color: var(--bad); } .step .arg select { width: 170px; } .step .arg select.wide { width: 210px; }
 .bar { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .tiles { display: flex; flex-wrap: wrap; gap: 22px 18px; padding: 12px 8px; }
 .tile { all: unset; cursor: pointer; border-radius: 14px; }
@@ -301,6 +305,10 @@ function countText(e) {
   const did = B().counts[e.cnt]?.did || "做過 {n} 次";
   return e.need ? `如果你這場${did.replace(" {n}", `至少 ${e.need}`)}，` : `你這場每${did.replace("{n}", e.per || 1)}，`;
 }
+const PICK_NAME = "特別的卡", PICK_LIST_MAX = 12;   // 三選一「指定的卡」：沒取名字時的叫法、名單最多幾張
+function pickChoices(selfId) {      // 可以放進名單的卡：任務卡以外都行
+  return cardChoices(selfId).filter((m) => m.type !== "quest");
+}
 function newStep(op) {
   const step = { op };
   for (const a of B().ops[op].args) step[a] = a === "times" ? 2 : 1;
@@ -349,7 +357,7 @@ function phrase(e, c) {
     case "buff_dolls": return `你場上的布偶 +${e.a}/+${e.h}`;
     case "destroy_random": return e.n > 1 ? `消滅 ${e.n} 個隨機敵方手下` : "消滅一個隨機敵方手下";
     case "destroy_enemies": return "消滅所有敵方手下";
-    case "pick": return `【三選一】${B().picks[e.from] || "卡片"}`;
+    case "pick": return `【三選一】${e.from === "list" ? (String(e.pname || "").trim() || PICK_NAME) : B().picks[e.from] || "卡片"}`;
     case "copy_trig": return "複製那張牌，放進你的手牌";
     case "negate": return c.secret?.k === "foe_spell" ? "讓那張法術失效" : "取消這次攻擊";
     case "coin_if": return `如果${B().conds[e.cond] || "達成條件"}，獲得 ${e.n} 枚銅板`;
@@ -434,6 +442,10 @@ function problems() {
     for (const key of triggersOf(c)) for (const e of c[key] || []) {
       if (e.op === "summon" && !minionChoices(c.id).some((m) => m.id === e.id)) out.push(`「${n}」要召喚的手下不存在了，請重新選`);
       if (e.op === "give_card" && !cardChoices(c.id).some((m) => m.id === e.id)) out.push(`「${n}」要拿的卡不存在了，請重新選`);
+      if (e.op === "pick" && e.from === "list") {
+        if (!(e.ids || []).length) out.push(`「${n}」的三選一選了「指定的卡」，名單還是空的`);
+        else if (e.ids.some((id) => !pickChoices(c.id).some((m) => m.id === id))) out.push(`「${n}」三選一的名單裡有卡不存在了，請拿掉`);
+      }
     }
   }
   return [...new Set(out)];
@@ -499,8 +511,19 @@ function stepHTML(c, key, e, i) {
       cardChoices(c.id).map((m) => opt(m.id, `${m.name}（${TYPE_NAME[m.type]}，${m.cost} 費）`, e.id)).join("")}</select></label>`;
   }
   if (spec.from) {
-    args += `<label class="arg">從<select data-trg="${key}" data-i="${i}" data-k="from">${
+    args += `<label class="arg">從<select data-trg="${key}" data-i="${i}" data-k="from" data-re="1">${
       Object.entries(B().picks).map(([id, text]) => opt(id, text, e.from)).join("")}</select>裡挑</label>`;
+    if (e.from === "list") {                                     // 指定的卡：自己列名單，取一個名字
+      const at = `data-trg="${key}" data-i="${i}"`, all = pickChoices(c.id), ids = e.ids || [];
+      const left = all.filter((m) => !ids.includes(m.id));
+      args += `<label class="arg">這組卡叫<input type="text" class="pname" maxlength="8" placeholder="${PICK_NAME}" value="${esc(e.pname || "")}" ${at} data-k="pname"></label>`;
+      args += `<div class="picklist"><div class="plhead">名單（${ids.length}／${PICK_LIST_MAX} 張，每次亮出其中三張）<small>想做成「只有這個三選一才拿得到」的特殊卡：到那張卡勾「不放進卡包」</small></div>${
+        ids.map((id, j) => {
+          const m = all.find((x) => x.id === id);
+          return `<span class="plchip ${m ? "" : "gone"}">${m ? `${esc(m.name)}（${TYPE_NAME[m.type]}，${m.cost} 費${m.token ? "，不進卡包" : ""}）` : "這張卡不見了"}<button class="btn small grey" data-act="delPick" ${at} data-j="${j}" aria-label="從名單拿掉">✕</button></span>`;
+        }).join("")}${ids.length < PICK_LIST_MAX && left.length ? `<select class="wide" ${at} data-k="addid" data-re="1" aria-label="加一張卡到名單"><option value="">＋加一張卡…</option>${
+          left.map((m) => opt(m.id, `${m.name}（${TYPE_NAME[m.type]}，${m.cost} 費${m.token ? "，不進卡包" : ""}）`, "")).join("")}</select>` : ""}</div>`;
+    }
   }
   if (spec.cond) {
     args = `<label class="arg">條件<select class="wide" data-trg="${key}" data-i="${i}" data-k="cond">${
@@ -544,7 +567,7 @@ function cardForm(c) {
     <label class="f w2">誰能用<select data-f="cls">${cls}</select></label>
     <label class="f w2">卡包系列<select data-f="series" data-re="1">${series}</select></label>
   </div>
-  <div class="checks"><label><input type="checkbox" data-f="token" ${c.token ? "checked" : ""}>不放進卡包 <small>抽卡、圖鑑和三選一都不會出現，只能用「把一張指定的卡放進手牌」拿到</small></label></div>`;
+  <div class="checks"><label><input type="checkbox" data-f="token" ${c.token ? "checked" : ""}>不放進卡包 <small>抽卡、圖鑑和一般的三選一都不會出現，只能用「把一張指定的卡放進手牌」或三選一的「指定的卡」拿到</small></label></div>`;
   if (minion) {
     html += `<p class="hint" id="budget"></p><h3>關鍵字</h3><div class="checks">
       ${minionKw().map((k) => `<label><input type="checkbox" data-kw="${k}" ${c.kw.includes(k) ? "checked" : ""}>${B().kw[k].name} <small>${B().kw[k].tip}</small></label>`).join("")}
@@ -732,6 +755,15 @@ function onEdit(ev) {
       if (targeted <= 1) delete c.target;   // 換了效果：目標對象回到那個效果的預設
     }
     else if (k === "night") { if (el.checked) e.night = true; else delete e.night; }   // 深夜才發動
+    else if (k === "from") {                             // 三選一從哪裡挑：換成「指定的卡」就準備一份空名單
+      e.from = el.value;
+      if (e.from === "list") e.ids = e.ids || []; else { delete e.ids; delete e.pname; }
+    }
+    else if (k === "pname") { if (el.value.trim()) e.pname = el.value.trim().slice(0, 8); else delete e.pname; }
+    else if (k === "addid") {                            // 名單加一張
+      e.ids = e.ids || [];
+      if (el.value && !e.ids.includes(el.value) && e.ids.length < PICK_LIST_MAX) e.ids.push(el.value);
+    }
     else if (k === "cnt" || k === "cmode") {             // 本場紀錄：換一項紀錄，或換用法
       if (k === "cnt" && !el.value) { delete e.cnt; delete e.per; delete e.cap; delete e.need; }
       else {
@@ -740,7 +772,7 @@ function onEdit(ev) {
         if (need) { e.need = e.need || 3; delete e.per; delete e.cap; } else { e.per = e.per || 1; delete e.need; }
       }
     }
-    else if (k === "id" || k === "cond" || k === "dice" || k === "from") e[k] = el.value;
+    else if (k === "id" || k === "cond" || k === "dice") e[k] = el.value;
     else if (ev.type === "change" || el.value !== "") e[k] = num(el);
   } else if (el.dataset.f) {
     const f = el.dataset.f;
@@ -821,6 +853,11 @@ const ACT = {
     const c = curCard(), key = d.trg;
     const first = Object.keys(OPS_UI).find((op) => !B().ops[op].target && opFits(c, op, key));
     (c[key] ||= []).push(newStep(first)); touch(c); setDirty(); renderAll();
+  },
+  delPick(d) {                    // 三選一的名單拿掉一張
+    const c = curCard(), e = c[d.trg][+d.i];
+    (e.ids || []).splice(+d.j, 1);
+    touch(c); setDirty(); renderAll();
   },
   delStep(d) {
     const c = curCard();

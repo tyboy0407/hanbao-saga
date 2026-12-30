@@ -2014,6 +2014,26 @@ def build():
     a("joss", move([6, 7, 8], [(0, 0), (0, -1), (1, -1), (0, 0), (-1, 0), (0, -1), (0, 0), (0, 0)] * 4),  # 冥紙：兩縷鬼火一前一後晃，金箔掃過一道光
       move([9, 10], [(0, 0), (0, 0), (0, -1), (-1, -1), (0, 0), (1, 0), (0, -1), (0, 0)] * 4),
       fx("glint", rect=(9, 15, 18, 19), at=12, span=6))
+    # ---- 夜市怪談（使用者做的卡，2026-12-30）
+    a("c_mya82u6ums", bob(period=16, still=[13, 14]), blink([5, 6], hide=[7, 8]), wag([11, 12], (16, 19), deg=8, period=8),  # 燈籠鬼：整盞上下飄、舌頭甩、鬼火燒
+      flame([13], seed=2), fx("ember", rect=(24, 18, 30, 24), n=2))
+    a("c_mya87z0g2q", wag([3, 4, 5, 6, 7, 8, 9, 10], (16, 21), deg=4, period=16), fx("glint", rect=(21, 24, 25, 26), at=10, span=6),  # 紙紮店員：頭慢慢歪過來歪過去
+      fx("sparkle", pts=[(5, 6, 8), (27, 9, 22)], small=True))
+    a("c_mya89yb4hh", wag([0, 1, 2, 3, 4, 5, 6], (14, 18), deg=4, period=16), bob([12, 13], period=8), bob([14], period=8, phase=4),  # 找您靈鈔：鈔票抖、銅板跳
+      show([15], [f for f in range(32) if f % 8 < 4]), fx("sparkle", pts=[(27, 16, 6), (5, 12, 20)], small=True))
+    a("c_mya8bgiwzh", bob(period=16, still=[14, 15, 16]), wag([0, 1], (21, 17), deg=12, period=8), blink([6, 7, 8], hide=[9, 10, 11]),  # 三眼金魚：游、甩尾、三顆眼一起眨
+      fx("bubble", rect=(2, 2, 8, 10), n=2, period=16, life=10))
+    a("c_mya8tk6mys", move([12, 15], rep((0, 0), 4) + rep((1, 1), 4) + rep((0, 2), 4) + rep((1, 3), 4) + rep((2, 4), 4) + rep((1, 5), 4) + rep((2, 6), 4) + rep((0, 0), 4)),  # 半夜的彈珠台：彈珠自己滾、鬼火燒
+      move([13, 16], rep((0, 0), 8) + rep((-1, 1), 4) + rep((-2, 2), 4) + rep((-1, 3), 4) + rep((-2, 4), 4) + rep((-1, 5), 4) + rep((0, 0), 4)),
+      move([14, 17], rep((0, 0), 12) + rep((-1, 0), 4) + rep((-2, 1), 4) + rep((-3, 0), 4) + rep((0, 0), 8)),
+      flame([18], seed=1), flame([21], seed=3), fx("ember", rect=(11, 0, 21, 5), n=2))
+    a("c_mya8y17us1", fx("steam", x=16, y=2, n=2, gap=6), fx("steam", x=13, y=4, n=1, phase=8), show([7], [f for f in range(32) if f % 16 < 12]),  # 中元普渡：香的煙往上飄、香頭一明一滅
+      fx("glint", rect=(3, 22, 28, 28), at=14, span=8))
+    a("c_mya97993m1", breathe(21, still=[0, 3, 4, 18]), blink([13], hide=[14]), fx("glint", rect=(10, 1, 22, 7), at=10, span=6),  # 鬼王亞齊：呼吸、眨眼、金冠閃一下
+      fx("ember", rect=(2, 10, 8, 20), n=1), fx("ember", rect=(24, 10, 30, 20), n=1, phase=8))
+    a("pw_c_mya97993m1", bob([1, 2, 3, 4, 5, 6, 7, 8, 9], period=16), show([10], [f for f in range(32) if f % 8 < 4]))  # 怪談大全：書浮著、星光閃
+    a("c_mya9dmh1n1", bob([6, 7, 8, 9, 10, 11], period=16), flame([12], seed=1), flame([14], seed=4),  # 鬼怪雜談：小鬼從書裡冒出來上下飄
+      fx("sparkle", pts=[(10, 5, 4), (22, 4, 18)], small=True))
 
 
 if __name__ == "__main__":
