@@ -9002,6 +9002,29 @@ def write_png(path, w, h, rows):
         f.write(chunk(b"IEND", b""))
 
 
+# ---- 無盡夜市車輪戰 ----
+
+@art("wh_endless")  # 卡背「無盡夜市」：一條路筆直通到月亮底下，兩排紅燈籠越遠越小，看不到盡頭
+def _(s):
+    s.e(15.5, 5, 3.6, 3.6, "yellow")
+    s.d([(14, 3), (13, 4)], "W")
+    s.p([(8, 30), (23, 30), (17, 11), (14, 11)], "dark")
+    s.d([(15, 13), (16, 13), (15, 16), (16, 16), (15, 17), (16, 17)], "yellow1")
+    s.r(15, 20, 16, 22, "yellow1", o=False)
+    s.r(14, 25, 17, 28, "yellow1", o=False)
+    for (cx, cy, r) in ((11.5, 10.5, 1.4), (19.5, 10.5, 1.4), (8.5, 15, 2.2), (22.5, 15, 2.2), (4.5, 21.5, 3.2), (26.5, 21.5, 3.2)):
+        s.e(cx, cy, r, r * 1.08, "red")
+        x, top, bot = int(cx), int(round(cy - r * 1.08 - 0.5)), int(round(cy + r * 1.08 - 0.5))
+        if r > 2:
+            s.d([(x, top - 1)], "K")
+            s.d([(x - 1, top), (x, top), (x + 1, top), (x - 1, bot), (x, bot), (x + 1, bot)], "yellow1")
+            s.d([(x, bot + 1), (x, bot + 2)], "yellow")
+            s.d([(x - int(r) + 1, int(cy) - 1)], "red2")
+        else:
+            s.d([(x, bot + 1)], "yellow1")
+    s.d([(3, 3), (27, 2), (24, 6), (7, 7), (29, 10), (1, 11)], "W")
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     out_dir = os.path.join(here, "..", "art")

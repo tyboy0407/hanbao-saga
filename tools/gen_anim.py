@@ -2007,6 +2007,8 @@ def build():
     a("ml_tung", move([19], PETAL_A), show([19, 20], ev(lambda f: f < 16 or f >= 24)),  # 桐花：兩片花瓣一前一後慢慢飄下來（卡背用的：每一格都離邊至少兩格），花心閃一下、花瓣掃過一道光
       move([21], PETAL_B), show([21, 22], ev(lambda f: f < 8 or f >= 14)),
       fx("sparkle", pts=[(15, 13, 8)], small=True), fx("glint", rect=(5, 3, 25, 22), at=20, span=8))
+    a("wh_endless", wag([20, 21, 22, 23, 24], (4, 17), deg=8, period=16), wag([25, 26, 27, 28, 29], (26, 17), deg=8, period=16, phase=8),  # 無盡夜市：最近的兩盞燈籠輪流晃，月亮掃過一道光，星星閃
+      fx("glint", rect=(12, 1, 18, 8), at=10, span=6), fx("sparkle", pts=[(3, 3, 2), (27, 2, 12), (24, 6, 20)], small=True))
 
 
 if __name__ == "__main__":

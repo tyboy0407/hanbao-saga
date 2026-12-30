@@ -3363,6 +3363,10 @@ func load_wheel(d) -> void:
 
 func render_wheel() -> void:
 	var w: Dictionary = prof.wheel
+	if wheel_back_give():   # 加這個獎勵之前就打倒過第 30 關大魔王的人：補發
+		if wheel_note == "":
+			wheel_note = "你打倒過第 %d 關的大魔王：補送卡背「%s」，到夜市備攤就能換上！" % [META.WHEEL_BACK_AT, META.WHEEL_BACK.name]
+		save_profile()
 	screen_begin("wheel", "無盡夜市車輪戰", render_special)
 	if not w.on:
 		draw_wheel_intro()
@@ -3419,11 +3423,15 @@ func draw_wheel_intro() -> void:
 		label(hb, Rect2(0, 80, 182, 22), "就用這位　✓" if hid == wheel_hero else "點一下換這位", 13, INK, hid == wheel_hero)
 	label(start_layer, Rect2(0, 442, W, 24), "過一關 +%d 金幣　強力攤販 +%d　夜市大魔王 +%s 金幣和 %d 屑屑　　過關的金幣當場入袋，輸了也不會收回" % [int(META.WHEEL_PAY.small),
 		int(META.WHEEL_PAY.strong), money(int(META.WHEEL_PAY.boss)), META.WHEEL_BOSS_CRUMBS], 16, MONEY, true)
-	label(start_layer, Rect2(0, 472, W, 22), "最遠過了 %d 關　　挑戰過 %d 次　　打倒大魔王 %d 次" % [int(prof.stats.wheel_best), int(prof.stats.wheel_runs), int(prof.stats.wheel_bosses)],
-		15, Color("d8cfee"))
+	var plus: Array = []
+	for k in [5, 10, 20, 30]:
+		plus.append("第 %d 關 %s" % [k, wheel_bonus_full(k)])
+	label(start_layer, Rect2(0, 467, W, 22), "過關加碼　" + "　".join(plus) + "　再往後還有更多", 14, Color("ffe08a"), true)
+	label(start_layer, Rect2(0, 490, W, 22), "最遠過了 %d 關　　挑戰過 %d 次　　打倒大魔王 %d 次" % [int(prof.stats.wheel_best), int(prof.stats.wheel_runs), int(prof.stats.wheel_bosses)],
+		14, Color("d8cfee"))
 	var enough: bool = prof.coins >= META.WHEEL_FEE
 	var ready: bool = deck_ready(wheel_hero)
-	label(start_layer, Rect2(0, 506, W, 24), ("帶%s的牌組「%s」上場（%d 張）。想換牌，先到主畫面的「夜市備攤」排好。" % [DB.HEROES[wheel_hero].name, deck_name(wheel_hero), DB.DECK_SIZE]) if ready
+	label(start_layer, Rect2(0, 516, W, 24), ("帶%s的牌組「%s」上場（%d 張）。想換牌，先到主畫面的「夜市備攤」排好。" % [DB.HEROES[wheel_hero].name, deck_name(wheel_hero), DB.DECK_SIZE]) if ready
 		else "%s的牌組還沒排滿 %d 張：先到主畫面的「夜市備攤」排好，或換一位攤販。" % [DB.HEROES[wheel_hero].name, DB.DECK_SIZE], 16, CREAM if ready else Color("ff8a8a"), true)
 	var b := mk_button(start_layer, Rect2(W / 2 - 290, 552, 580, 70),
 		"牌組還沒排滿，不能開始" if not ready else ("付 %s 金幣，用%s開始挑戰" % [money(META.WHEEL_FEE), DB.HEROES[wheel_hero].name]) if enough else "金幣不夠：入場費要 %s 金幣" % money(META.WHEEL_FEE), 25, wheel_begin)
@@ -3860,11 +3868,18 @@ func draw_wheel_road() -> void:
 	if boss:
 		pay += "，再加 %d 屑屑" % META.WHEEL_BOSS_CRUMBS
 	label(box, Rect2(314, 4, 282, 28), pay, 18, Color("a85a00"), true)
+	var plus := wheel_bonus_full(n)
+	var top := 32.0
+	if plus != "":   # 這一關有加碼：一條金色的布條
+		var tag := label(box, Rect2(318, 31, 276, 22), "過關加碼　" + plus, 13, INK, true)
+		tag.add_theme_stylebox_override("normal", sb(Color("ffd23f"), INK, 2, 8))
+		top = 55.0
 	if not info.rule.is_empty():
-		wrap_label(box, Rect2(316, 32, 280, 64), "【%s】%s" % info.rule, 12, Color("b3261e"))
+		wrap_label(box, Rect2(316, top, 280, 96 - top), "【%s】%s" % info.rule, 12 if plus == "" else 11, Color("b3261e"))
 	else:
-		wrap_label(box, Rect2(316, 36, 280, 56), ("打贏之後有補給站。" if n % META.WHEEL_SUPPLY == 0 else "再過 %d 關有補給站。" % (META.WHEEL_SUPPLY - int(w.stage) % META.WHEEL_SUPPLY))
-			+ "\n生命一路帶著走，打贏回 %d 點。" % META.WHEEL_WIN_HEAL, 13, Color(INK, 0.8))
+		var nxt := META.wheel_bonus_next(n)
+		wrap_label(box, Rect2(316, top + 4, 280, 92 - top), ("打贏之後有補給站。" if n % META.WHEEL_SUPPLY == 0 else "再過 %d 關有補給站。" % (META.WHEEL_SUPPLY - int(w.stage) % META.WHEEL_SUPPLY))
+			+ (("\n下一個加碼在第 %d 關：%s。" % [nxt, wheel_bonus_full(nxt)]) if plus == "" and nxt > 0 else "\n生命一路帶著走，打贏回 %d 點。" % META.WHEEL_WIN_HEAL), 13, Color(INK, 0.8))
 	var go := mk_button(start_layer, Rect2(420, 528, 400, 60), "第 %d 關，開打！" % n, 24, wheel_fight)
 	style_button(go, WHEEL_C)
 	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
@@ -4071,7 +4086,9 @@ func wheel_after_fight(result: String, hp: int, lines: Array) -> int:
 		return 0
 	var n := wheel_n()
 	var kind := META.wheel_kind(n)
-	var pay := META.wheel_pay(n)
+	var bonus: Dictionary = META.wheel_bonus(n)
+	var base := META.wheel_pay(n)
+	var pay := base + int(bonus.get("coins", 0))   # 加碼的金幣跟過關獎金一起入袋
 	w.stage = n
 	w.earned = int(w.earned) + pay
 	w.hp = clampi(hp + META.WHEEL_WIN_HEAL, 1, int(w.max_hp))
@@ -4084,6 +4101,12 @@ func wheel_after_fight(result: String, hp: int, lines: Array) -> int:
 		prof.stats.wheel_bosses = int(prof.stats.wheel_bosses) + 1
 		result_note = "打倒夜市大魔王！+%s 金幣" % money(pay)
 		lines.append(["第 %d 關的大魔王倒了！　再加 %d 食物屑屑" % [n, META.WHEEL_BOSS_CRUMBS], PICK])
+	if not bonus.is_empty():   # 過關加碼：卡包券、屑屑當場給，金幣已經算在 pay 裡
+		prof.tickets = int(prof.tickets) + int(bonus.get("tickets", 0))
+		prof.crumbs = int(prof.crumbs) + int(bonus.get("crumbs", 0))
+		lines.append(["第 %d 關過關加碼：%s" % [n, wheel_bonus_text(bonus)], MONEY])
+	if wheel_back_give():
+		lines.append(["第一次打倒第 %d 關的大魔王：拿到卡背「%s」（到夜市備攤換上）" % [META.WHEEL_BACK_AT, META.WHEEL_BACK.name], PICK])
 	lines.append(["生命 %d／%d%s　這一趟已經拿到 %s 金幣" % [int(w.hp), int(w.max_hp), ("（打贏回 %d 點）" % META.WHEEL_WIN_HEAL) if META.WHEEL_WIN_HEAL > 0 else "",
 		money(int(w.earned))], GREEN])
 	if n % META.WHEEL_SUPPLY == 0:
@@ -4093,6 +4116,40 @@ func wheel_after_fight(result: String, hp: int, lines: Array) -> int:
 		w.phase = "road"
 	wheel_fix()
 	return pay
+
+
+## 加碼寫成一行字：「1,000 金幣＋3 張卡包券＋200 屑屑」。
+func wheel_bonus_text(bonus: Dictionary) -> String:
+	var parts: Array = []
+	if int(bonus.get("coins", 0)) > 0:
+		parts.append("%s 金幣" % money(int(bonus.coins)))
+	if int(bonus.get("tickets", 0)) > 0:
+		parts.append("%d 張卡包券" % int(bonus.tickets))
+	if int(bonus.get("crumbs", 0)) > 0:
+		parts.append("%d 屑屑" % int(bonus.crumbs))
+	return "＋".join(parts)
+
+
+## 第 n 關的加碼連同只送一次的東西（還沒拿到才寫）：「5 張卡包券＋200 屑屑＋卡背」。沒有加碼就是空字串。
+func wheel_bonus_full(n: int) -> String:
+	var t := wheel_bonus_text(META.wheel_bonus(n))
+	if t == "":
+		return ""
+	if n == META.WHEEL_BACK_AT and not prof.extras.has("back:%d" % META.WHEEL_BACK_N):
+		t += "＋卡背"
+	var tt: Dictionary = META.title("wheel%d" % n)
+	if n >= 50 and not tt.is_empty() and not title_have(tt):
+		t += "＋稱號"
+	return t
+
+
+## 最遠打倒過第 WHEEL_BACK_AT 關的大魔王、還沒拿卡背：發給他。回傳這一次有沒有發（加這個獎勵之前就打到的人，進車輪戰畫面時補發）。
+func wheel_back_give() -> bool:
+	var key := "back:%d" % META.WHEEL_BACK_N
+	if wheel_sim or int(prof.stats.wheel_best) < META.WHEEL_BACK_AT or prof.extras.has(key):
+		return false
+	prof.extras[key] = true
+	return true
 
 
 func wheel_settle(lines: Array) -> int:
@@ -19499,6 +19556,7 @@ func dev_uitest_wheel() -> void:
 		and boss_act.get_index() >= boss_act.get_parent().get_child_count() - 3)
 	sim = true
 	await shot(dir + "/uitest_wheel_boss.png")
+	dev_check("第 10 關的菜單紙寫著過關加碼：3 張卡包券", dev_text_list(start_layer).any(func(t: String) -> bool: return t.contains("過關加碼") and t.contains("3 張卡包券")))
 	wheel_fight()
 	dev_check("大魔王開打：名字是頭目的，規則帶進對戰，說明列在上面", str(G.mode) == "wheel" and hero_name(1) == str(STORY.CAST.nx_chef.name) and str(G.sr.get("wave", "")) == "egg"
 		and mode_note().contains("千歲宴") and P(1).deck.size() + P(1).hand.size() >= DB.DECK_SIZE - 1)
@@ -19509,10 +19567,12 @@ func dev_uitest_wheel() -> void:
 	await dev_wait_idle()
 	var crumbs0 := int(prof.crumbs)
 	var bosses0 := int(prof.stats.wheel_bosses)
+	var tickets0 := int(prof.tickets)
 	coins0 = int(prof.coins)
 	P(0).hero.hp = 20
 	P(1).hero.hp = 0
 	check_over()
+	dev_check("打倒第 10 關的大魔王：另外加碼 3 張卡包券", int(prof.tickets) == tickets0 + 3 and int(META.wheel_bonus(10).tickets) == 3)
 	dev_check("打倒大魔王：+1000 金幣、+40 屑屑，記一次，雙數關有補給，拿到稱號「車輪戰好手」", int(w.stage) == 10 and int(prof.coins) - coins0 >= 1000
 		and int(prof.crumbs) - crumbs0 >= META.WHEEL_BOSS_CRUMBS and int(prof.stats.wheel_bosses) == bosses0 + 1 and str(w.phase) == "supply"
 		and int(prof.stats.wheel_best) >= 10 and title_have(META.title("wheel10")))
@@ -19520,6 +19580,53 @@ func dev_uitest_wheel() -> void:
 	await shot(dir + "/uitest_wheel_boss_win.png")
 	back_to_wheel()
 	wheel_supply("heal")
+	# 過關加碼
+	dev_check("加碼表：第 5 關 1 張券、第 20 關 1,000 金幣、第 30 關 5 張券＋200 屑屑、第 40／50 關更多；第 60 關起每個大魔王 1,000 金幣＋3 張券", int(META.wheel_bonus(5).tickets) == 1
+		and int(META.wheel_bonus(20).coins) == 1000 and int(META.wheel_bonus(30).tickets) == 5 and int(META.wheel_bonus(30).crumbs) == 200
+		and int(META.wheel_bonus(40).coins) == 2000 and int(META.wheel_bonus(40).tickets) == 5 and int(META.wheel_bonus(50).tickets) == 10 and int(META.wheel_bonus(50).crumbs) == 500
+		and META.wheel_bonus(60) == META.WHEEL_BONUS_LOOP and META.wheel_bonus(90) == META.WHEEL_BONUS_LOOP and int(META.WHEEL_BONUS_LOOP.coins) == 1000
+		and META.wheel_bonus(7).is_empty() and META.wheel_bonus(15).is_empty() and META.wheel_bonus(55).is_empty() and META.wheel_bonus_next(1) == 5 and META.wheel_bonus_next(10) == 20
+		and wheel_bonus_text(META.wheel_bonus(40)) == "2,000 金幣＋5 張卡包券")
+	var bkeep: Dictionary = prof.duplicate(true)
+	var bl: Array = []
+	prof.extras.erase("back:%d" % META.WHEEL_BACK_N)
+	prof.wheel.stage = 4
+	prof.wheel.phase = "road"
+	tickets0 = int(prof.tickets)
+	var bgain := wheel_after_fight("win", 20, bl)
+	dev_check("過第 5 關：照樣 100 金幣，另外送 1 張卡包券，結算有寫", bgain == 100 and int(prof.tickets) == tickets0 + 1 and int(prof.wheel.stage) == 5
+		and bl.any(func(ln: Array) -> bool: return str(ln[0]).contains("加碼") and str(ln[0]).contains("1 張卡包券")))
+	prof.wheel.stage = 19
+	prof.wheel.phase = "road"
+	prof.wheel.foe = ""
+	wheel_fix()
+	var earned0 := int(prof.wheel.earned)
+	tickets0 = int(prof.tickets)
+	bgain = wheel_after_fight("win", 20, bl)
+	dev_check("打倒第 20 關的大魔王：1,000 獎金再加碼 1,000 金幣，一起入袋", bgain == 2000 and int(prof.wheel.earned) == earned0 + 2000 and int(prof.tickets) == tickets0)
+	prof.wheel.stage = 29
+	prof.wheel.phase = "road"
+	prof.wheel.foe = ""
+	wheel_fix()
+	render_wheel()
+	dev_check("第 30 關的菜單紙：加碼寫到卡背", dev_text_list(start_layer).any(func(t: String) -> bool: return t.contains("5 張卡包券＋200 屑屑＋卡背")))
+	crumbs0 = int(prof.crumbs)
+	tickets0 = int(prof.tickets)
+	bl = []
+	bgain = wheel_after_fight("win", 20, bl)
+	dev_check("第一次打倒第 30 關的大魔王：5 張券、200 屑屑（加大魔王的 40），拿到卡背「無盡夜市」", bgain == 1000 and int(prof.tickets) == tickets0 + 5
+		and int(prof.crumbs) == crumbs0 + 200 + META.WHEEL_BOSS_CRUMBS and look_open("ice", "back", META.WHEEL_BACK_N) and str(META.look_extra("back", META.WHEEL_BACK_N).name) == "無盡夜市"
+		and art_tex(str(META.WHEEL_BACK.img)) != null and bl.any(func(ln: Array) -> bool: return str(ln[0]).contains("卡背「無盡夜市」")))
+	dev_check("卡背只送一次：拿過之後第 30 關的加碼不再寫卡背", not wheel_back_give() and wheel_bonus_full(30) == "5 張卡包券＋200 屑屑")
+	prof.extras.erase("back:%d" % META.WHEEL_BACK_N)
+	wheel_note = ""
+	render_wheel()
+	dev_check("以前就打倒過第 30 關的人：進車輪戰畫面補發卡背", prof.extras.has("back:%d" % META.WHEEL_BACK_N))
+	dev_check("第 50 關的稱號「夜市傳說」", str(META.title("wheel50").name) == "夜市傳說" and int(META.title("wheel50").goal) == 50 and not title_have(META.title("wheel50"))
+		and wheel_bonus_full(50) == "10 張卡包券＋500 屑屑＋稱號" and art_tex(str(META.title("wheel50").show.img)) != null)
+	prof = bkeep
+	w = prof.wheel
+	wheel_note = ""
 	# 第 11 關：第二輪
 	dev_check("第 11 關進第二輪：對手至少是困難，生命比第 1 關多 8 點，強力攤販改用完整牌組", wheel_n() == 11 and int(wheel_fight_opts().level) >= 2
 		and int(wheel_fight_opts().foe_hp) == int(META.WHEEL_STAGES[0].hp) + META.WHEEL_LAP_HP and not META.wheel_stage(13).has("pow") and int(META.wheel_stage(3).pow) < 15

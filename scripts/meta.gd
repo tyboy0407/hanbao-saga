@@ -153,6 +153,22 @@ const WHEEL_STRONG := 3           # 每幾關是強力攤販
 const WHEEL_BOSS := 10            # 每幾關是夜市大魔王
 const WHEEL_PAY := {small = 100, strong = 300, boss = 1000}
 const WHEEL_BOSS_CRUMBS := 40     # 打倒大魔王另外給的屑屑
+## 過關加碼（2026-12-30 使用者定第 10、20 關，其他照我列的表）：過了這一關另外再給，每一趟都給。
+## coins 金幣、tickets 卡包券、crumbs 屑屑。第 WHEEL_BONUS_LOOP_FROM 關起每個大魔王都給 WHEEL_BONUS_LOOP，不再往上加。
+const WHEEL_BONUS := {
+	5: {tickets = 1},
+	10: {tickets = 3},
+	20: {coins = 1000},
+	30: {tickets = 5, crumbs = 200},
+	40: {coins = 2000, tickets = 5},
+	50: {tickets = 10, crumbs = 500},
+}
+const WHEEL_BONUS_LOOP := {coins = 1000, tickets = 3}
+const WHEEL_BONUS_LOOP_FROM := 60
+## 第一次打倒第 WHEEL_BACK_AT 關的大魔王送的卡背（外觀編號 WHEEL_BACK_N）。第 50 關的稱號「夜市傳說」在 TITLES（wheel50）。
+const WHEEL_BACK_AT := 30
+const WHEEL_BACK_N := 400
+const WHEEL_BACK := {name = "無盡夜市", a = "2a1a52", b = "ffd23f", img = "wh_endless"}
 const WHEEL_NOCAP := ["hp", "heal", "sturdy", "redpack"]   # 在車輪戰裡沒有數量上限的招牌加持
 const WHEEL_NOCAP_MAX := 99
 const WHEEL_KINDS := {
@@ -206,6 +222,23 @@ static func wheel_kind(n: int) -> String:
 
 static func wheel_pay(n: int) -> int:
 	return int(WHEEL_PAY[wheel_kind(n)])
+
+
+## 第 n 關的過關加碼：{coins, tickets, crumbs}（沒有就是空的）。
+static func wheel_bonus(n: int) -> Dictionary:
+	if WHEEL_BONUS.has(n):
+		return WHEEL_BONUS[n]
+	if n >= WHEEL_BONUS_LOOP_FROM and n % WHEEL_BOSS == 0:
+		return WHEEL_BONUS_LOOP
+	return {}
+
+
+## 第 n 關之後（不含）最近的一個有加碼的關卡。
+static func wheel_bonus_next(n: int) -> int:
+	for k in range(n + 1, n + WHEEL_BOSS * 2 + 1):
+		if not wheel_bonus(k).is_empty():
+			return k
+	return 0
 
 
 ## 第 n 關（1 起算）的對手：{kind, level, hp, cards, coin}。
@@ -416,7 +449,8 @@ static func season_left(day: String = "") -> int:
 	return int((Time.get_unix_time_from_datetime_string("%04d-%02d-01" % [ny, nm]) - t0) / 86400)
 
 
-# ---- 外觀的編號：0 沒有、1～3 熟練度、100＋月份 夜市季、MASTER_N 全收藏的框、WAR_N 起 明星夜市戰役的卡背、1000 以上 集滿某個系列的卡背
+# ---- 外觀的編號：0 沒有、1～3 熟練度、100＋月份 夜市季、MASTER_N 全收藏的框、WAR_N 起 明星夜市戰役的卡背、WHEEL_BACK_N 車輪戰的卡背、
+#      1000 以上 集滿某個系列的卡背
 const MASTER_N := 200
 ## 明星夜市戰役的限定卡背（編號 WAR_N＋第幾款；哪一關送寫在 story.gd 的 prize.back）。
 const WAR_N := 300
@@ -466,6 +500,8 @@ static func look_extra(kind: String, n: int) -> Dictionary:
 		return MASTER_FRAME
 	if n >= WAR_N and n < WAR_N + WAR_BACKS.size() and kind == "back":
 		return WAR_BACKS[n - WAR_N]
+	if n == WHEEL_BACK_N and kind == "back":
+		return WHEEL_BACK
 	if n >= 1000 and kind == "back":
 		for s in DB.SERIES:
 			if col_n(str(s.id)) == n:
@@ -521,6 +557,8 @@ const TITLES := [
 		show = {move = "dash", img = "champion", cols = ["ff8fb0", "ffd23f", "ffffff"]}},
 	{id = "wheel30", name = "無盡夜市之王", how = "無盡夜市車輪戰打倒第 30 關的大魔王", stat = "wheel_best", goal = 30, say = "這條夜市沒有盡頭，我也沒有。",
 		show = {move = "burst", img = "champion", cols = ["ff5a8a", "ffd23f", "7bd0ff"]}},
+	{id = "wheel50", name = "夜市傳說", how = "無盡夜市車輪戰打倒第 50 關的大魔王", stat = "wheel_best", goal = 50, say = "逛了五十攤，才剛熱身。",
+		show = {move = "rise", img = "wh_endless", cols = ["ffd23f", "ff5a2a", "b06bff"]}},
 	{id = "h_chicken", name = "油鍋宗師", hero = "chicken", say = "油溫到了，客官小心。", show = {move = "rise", img = "cutlet", cols = ["ffb03a", "ff6a2a", "ffe08a"]}},
 	{id = "h_boba", name = "珍珠女皇", hero = "boba", say = "珍珠聽令，全軍出動！", show = {move = "rain", img = "pearl", cols = ["d9a878", "b08aff", "ffffff"]}},
 	{id = "h_tofu", name = "手路菜國寶", hero = "tofu", say = "六十年的手藝，慢慢來。", show = {move = "swirl", img = "douhua", cols = ["ffd0e0", "fff5e0", "9be38a"]}},
