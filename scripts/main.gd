@@ -408,6 +408,14 @@ var wheel_view := ""             # 車輪戰畫面上暫時打開的東西（"de
 var wheel_quit_b: Button
 var wheel_quit_ms := 0
 var wheel_sim := false           # --simwheel 正在跑：車輪戰不存檔、不畫畫面
+var wheel_actor: Control          # 路上那一格裡對手的頭像（走出攤位的那一個）
+var wheel_seen := ""             # 上一次畫的是車輪戰的哪一站（"road:3"、"supply:2"）：換站的那一次才演走過來的動畫
+const WHEEL_SCENE := Rect2(316, 132, 608, 280)     # 路上：中間那一格夜市街景
+const WHEEL_INFO := Rect2(316, 420, 608, 100)      # 街景下面：這一關的對手和獎金
+const WHEEL_STATION := Rect2(316, 132, 608, 400)   # 夜市補給站整張圖
+const WHEEL_WALK := 700.0                           # 走到下一攤：街景捲多遠
+const WHEEL_BOOTH := Rect2(306, 28, 288, 248)      # 對手的攤位在街景裡的位置（圖是 tools/gen_wheel.py 畫的，一格 4 px）
+const WHEEL_GATE := Rect2(262, 14, 336, 264)       # 夜市大魔王的牌樓
 var mode_lbl: Label               # 對戰畫面左上：這一局的特別規則／招牌加持
 var coach_lbl: Label              # 對戰畫面左下：新手提示（每一種動作做過一次就不再出現）
 var deck_tip: Control             # 滑鼠移到自己的牌庫上：列出牌庫裡還剩哪些牌
@@ -3493,12 +3501,36 @@ func draw_wheel_boons() -> void:
 	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
 
 
+## 補給站三個窗口下面的選項。
+func wheel_supply_slot(i: int) -> Rect2:
+	return Rect2(WHEEL_STATION.position + Vector2(10.0 + i * 202.0, 244), Vector2(184, 148))
+
+
 func draw_wheel_supply() -> void:
 	var w: Dictionary = prof.wheel
-	var hd := label(start_layer, Rect2(0, 78, W, 36), "過了第 %d 關！補給站：三樣挑一樣" % int(w.stage), 23, GOLD, true)
+	var hd := label(start_layer, Rect2(0, 78, W, 36), "過了第 %d 關！走進夜市補給站：三樣挑一樣" % int(w.stage), 23, GOLD, true)
 	hd.add_theme_constant_override("outline_size", 6)
 	hd.add_theme_color_override("font_outline_color", INK)
 	draw_wheel_hero(Rect2(30, 122, 270, 470))
+	# 整座補給站：一進來從右邊滑進畫面（像走到它面前）
+	var live := wheel_live("supply:%d" % int(w.stage))
+	var sc := plain(start_layer, WHEEL_STATION)
+	sc.clip_contents = true
+	var street := wheel_street(sc, int(w.stage) + 3)
+	var hold := plain(sc, Rect2(Vector2.ZERO, WHEEL_STATION.size))
+	wheel_pic(hold, Vector2.ZERO, "supply")
+	var sign := label(hold, Rect2(160, 6, 288, 50), "夜市補給站", 30, GOLD, true)
+	sign.add_theme_constant_override("outline_size", 6)
+	sign.add_theme_color_override("font_outline_color", Color("2a0b12"))
+	wheel_frame(WHEEL_STATION)
+	if live:
+		var x1 := street.position.x
+		street.position.x = x1 + WHEEL_WALK
+		hold.position.x = WHEEL_WALK
+		var tw := sc.create_tween().set_parallel(true)
+		tw.tween_property(street, "position:x", x1, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(hold, "position:x", 0.0, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		snd("ui_open")
 	var full: bool = int(w.hp) >= int(w.max_hp)
 	var opts := [
 		["heal", "生命回滿", "power_bowl", "攤販的生命回到滿。現在 %d／%d。" % [int(w.hp), int(w.max_hp)], "生命已經是滿的" if full else "回復 %d 點" % (int(w.max_hp) - int(w.hp)), not full],
@@ -3506,14 +3538,21 @@ func draw_wheel_supply() -> void:
 		["boon", "招牌加持", "bigger", "三個招牌加持挑一個，整趟都有效。有些加持在這裡沒有上限。", "現在 %d 個" % cut_boon_n_of(w.boons), true],
 	]
 	for i in opts.size():
-		var btn := mk_button(start_layer, wheel_slot(i), "", 20, wheel_supply.bind(str(opts[i][0])))
+		var r := wheel_supply_slot(i)
+		var btn := mk_button(hold, Rect2(r.position - WHEEL_STATION.position, r.size), "", 20, wheel_supply.bind(str(opts[i][0])))
 		style_button(btn, PAPER if opts[i][5] else Color("8a8296"))
 		btn.disabled = not opts[i][5]
-		panel(btn, Rect2(49, 22, 100, 100), sb(WHEEL_C, INK, 4, 18))
-		art_node(btn, Rect2(61, 34, 76, 76), str(opts[i][2]), "", 34, "plain")
-		label(btn, Rect2(0, 132, 198, 34), str(opts[i][1]), 24, INK, true)
-		wrap_label(btn, Rect2(14, 170, 170, 130), str(opts[i][3]), 15, INK)
-		label(btn, Rect2(0, 334, 198, 22), str(opts[i][4]), 14, Color("b3261e"), true)
+		label(btn, Rect2(0, 8, r.size.x, 30), str(opts[i][1]), 22, INK, true)
+		wrap_label(btn, Rect2(12, 40, r.size.x - 24, 76), str(opts[i][3]), 13, INK)
+		label(btn, Rect2(0, 120, r.size.x, 22), str(opts[i][4]), 14, Color("b3261e"), true)
+		if live:   # 三張選項跟著補給站到了才一張一張掉下來
+			var y1 := btn.position.y
+			btn.position.y = y1 - 40.0
+			btn.modulate.a = 0.0
+			var bt := btn.create_tween()
+			bt.tween_interval(0.75 + i * 0.12)
+			bt.tween_property(btn, "modulate:a", 1.0, 0.12)
+			bt.parallel().tween_property(btn, "position:y", y1, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
 	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
 	label(start_layer, Rect2(220, 618, 700, 30), "選了就不能反悔。下一關：第 %d 關 %s" % [wheel_n(), META.WHEEL_KINDS[META.wheel_kind(wheel_n())].name], 14, Color("d8cfee"), false, HORIZONTAL_ALIGNMENT_LEFT)
@@ -3558,40 +3597,275 @@ func draw_wheel_strip(n: int) -> void:
 		chip.tooltip_text = "第 %d 關：%s，打贏 +%s 金幣" % [k, kd.name, money(META.wheel_pay(k))]
 
 
-## 兩關之間：下一關的對手是誰、強在哪裡、打贏拿多少。
+## 車輪戰場景的圖（res://art/wheel/，tools/gen_wheel.py 畫的）。
+func wheel_tex(name_: String) -> Texture2D:
+	var key := "wheel:" + name_
+	if not ui_tex_cache.has(key):
+		var path := "res://art/wheel/%s.png" % name_
+		ui_tex_cache[key] = load(path) if ResourceLoader.exists(path) else null
+	return ui_tex_cache[key]
+
+
+func wheel_pic(parent: Node, pos: Vector2, name_: String) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = wheel_tex(name_)
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(t)
+	t.position = pos
+	if t.texture != null:
+		t.size = t.texture.get_size()
+	return t
+
+
+## 捲動的夜市街景（左右接得起來）。seed：每一站停在街上不一樣的地方。
+func wheel_street(parent: Node, seed: int) -> TextureRect:
+	var t := wheel_pic(parent, Vector2.ZERO, "street")
+	t.stretch_mode = TextureRect.STRETCH_TILE
+	if t.texture != null:
+		t.size = Vector2(t.texture.get_width() * 2.0, t.texture.get_height())
+	t.position = Vector2(-WHEEL_WALK - float((seed * 173) % 500), parent.size.y - t.size.y)
+	return t
+
+
+## 場景外面那一圈木框，上緣一排跑馬燈的燈泡。
+## （不用九宮格的 sign：它的中間會留下一條一條很淡的接縫，蓋在街景上看得出來。）
+func wheel_frame(rect: Rect2) -> void:
+	var fr := plain(start_layer, rect.grow_individual(12, 18, 12, 12))
+	var sz := fr.size
+	for it in [[Rect2(Vector2.ZERO, sz), Color("3a2416"), 3], [Rect2(3, 3, sz.x - 6, sz.y - 6), Color("a0683a"), 9],
+			[Rect2(3, 3, sz.x - 6, sz.y - 6), Color("d9a066"), 2], [Rect2(9, 15, sz.x - 18, sz.y - 24), Color("3a2416"), 3]]:
+		var st := sb(NO_COLOR, it[1], int(it[2]), 0)
+		st.draw_center = false
+		panel(fr, it[0], st, true)
+	panel(fr, Rect2(3, 5, sz.x - 6, 10), sb(Color("a0683a")), true)   # 上緣比較厚：放燈泡
+	panel(fr, Rect2(3, 3, sz.x - 6, 2), sb(Color("d9a066")), true)
+	var n := int((sz.x - 24.0) / 46.0)
+	var step := (sz.x - 24.0) / float(n)
+	for g in 2:
+		var row := plain(fr, Rect2(Vector2.ZERO, sz))
+		row.add_to_group("ui_bulbs_" + "ab"[g])
+		row.modulate.a = bulb_alpha(g, row)
+		for i in range(g, n + 1, 2):
+			var x := 12.0 + i * step
+			panel(row, Rect2(x - 8, 1, 16, 16), sb(Color(1.0, 0.82, 0.25, 0.28), NO_COLOR, 0, 8), true)
+			panel(row, Rect2(x - 4, 5, 8, 8), sb(Color("fff6c0"), Color("d9a441"), 1, 4), true)
+	for i in n + 1:   # 沒亮的燈泡
+		var socket := panel(fr, Rect2(12.0 + i * step - 4, 5, 8, 8), sb(Color("a8782a"), Color("3a2416"), 1, 4), true)
+		fr.move_child(socket, 6)
+
+
+## 這一站是不是剛走到（換站之後第一次畫）：是的話演走過來的動畫。關掉動態、測試、模擬都直接畫演完的樣子。
+func wheel_live(key: String) -> bool:
+	var fresh := key != wheel_seen
+	wheel_seen = key
+	return fresh and not sim and not wheel_sim and not quiet() and bool(prof.opt.anim)
+
+
+## 對手從攤位裡走出來的路線（攤位自己的座標）：t 0～1。先在櫃台後面往左走，繞出攤位，再往前走到攤位前面。
+func wheel_walk_out(foe: Control, t: float) -> void:
+	var a := Vector2(100, 104)
+	var b := Vector2(-96, 110)
+	var c := Vector2(-128, 132)
+	var k := clampf(t / 0.5, 0.0, 1.0)
+	var k2 := clampf((t - 0.5) / 0.5, 0.0, 1.0)
+	var s := lerpf(84.0, 104.0, k2)
+	foe.size = Vector2(s, s)
+	foe.position = (a.lerp(b, k) if t < 0.5 else b.lerp(c, k2)) - Vector2(0, absf(sin(t * PI * 7.0)) * 5.0 * (1.0 if t < 1.0 else 0.0))
+
+
+## 路上那一格：夜市街景、對手的攤位（大魔王是牌樓）、站在左邊的自己。live：演走過來、對手走出攤位（大魔王另外有登場特效）。
+func draw_wheel_scene(n: int, stg: Dictionary, info: Dictionary, live: bool) -> void:
+	var w: Dictionary = prof.wheel
+	var boss := str(stg.kind) == "boss"
+	var kd: Dictionary = META.WHEEL_KINDS[str(stg.kind)]
+	var sc := plain(start_layer, WHEEL_SCENE)
+	sc.clip_contents = true
+	var street := wheel_street(sc, n)
+	var veil := ColorRect.new()   # 大魔王登場：四周暗下來
+	veil.color = Color(0.03, 0.0, 0.06, 0.34 if boss else 0.0)
+	veil.size = WHEEL_SCENE.size
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sc.add_child(veil)
+	var me := art_node(sc, Rect2(30, 168, 96, 96), "hero_" + str(w.hero), DB.HEROES[str(w.hero)].art, 50)
+	var spot := WHEEL_GATE if boss else WHEEL_BOOTH
+	var booth := plain(sc, spot)
+	var rays: FX.Rays = null
+	wheel_pic(booth, Vector2.ZERO, "gate_back" if boss else "stall_%s_back" % str(info.hero))
+	if boss:
+		rays = FX.Rays.new()
+		rays.color = Color(1.0, 0.45, 0.15, 0.55)
+		rays.count = 12
+		rays.length = 250.0
+		rays.spin = 0.35 if prof.opt.anim else 0.0
+		booth.add_child(rays)
+		rays.position = Vector2(166, 150)
+	var foe := art_node(booth, Rect2(118, 128, 96, 96) if boss else Rect2(100, 104, 84, 84), str(info.img), DB.HEROES[str(info.hero)].art, 50)
+	wheel_actor = foe
+	wheel_pic(booth, Vector2.ZERO, "gate_front" if boss else "stall_%s_front" % str(info.hero))
+	var fires: Array = []
+	if boss:
+		for fx0 in [0.0, 284.0]:
+			var fl := wheel_pic(booth, Vector2(fx0, 112), "fire_a")
+			fl.pivot_offset = Vector2(24, 64)
+			fires.append(fl)
+			if prof.opt.anim and not sim:   # 火一直跳
+				var ft := fl.create_tween().set_loops()
+				ft.tween_callback(func() -> void: fl.texture = wheel_tex("fire_b")).set_delay(0.13)
+				ft.tween_callback(func() -> void: fl.texture = wheel_tex("fire_a")).set_delay(0.13)
+	var tag := label(sc, Rect2(12, 12, 220, 32), "第 %d 關　%s" % [n, kd.name], 18, INK, true)
+	tag.add_theme_stylebox_override("normal", sb(Color(kd.col), INK, 3, 12))
+	wheel_frame(WHEEL_SCENE)
+	var out_rect := Rect2(-112, 112, 120, 120) if boss else Rect2(-128, 132, 104, 104)
+	if not live:   # 已經走到了：對手站在攤位前面
+		booth.move_child(foe, booth.get_child_count() - 1)
+		foe.position = out_rect.position
+		foe.size = out_rect.size
+		return
+	# 走過去：街景和攤位一起從右邊捲進來，自己一顛一顛地走
+	var x1 := street.position.x
+	var me_y := me.position.y
+	street.position.x = x1 + WHEEL_WALK
+	booth.position.x = spot.position.x + WHEEL_WALK
+	if boss:
+		veil.color.a = 0.0
+		rays.modulate.a = 0.0
+		foe.modulate = Color(0, 0, 0, 0)
+	var tw := sc.create_tween()
+	tw.tween_property(street, "position:x", x1, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(booth, "position:x", spot.position.x, 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_method(func(t: float) -> void: me.position.y = me_y - absf(sin(t * PI * 6.0)) * 6.0, 0.0, 1.0, 1.1)
+	if not boss:   # 一般攤販：從櫃台後面繞出來，走到攤位前面
+		tw.tween_interval(0.2)
+		tw.tween_callback(func() -> void: snd("card_pick", 0.7))
+		tw.tween_method(func(t: float) -> void:
+			if t >= 0.5 and foe.get_index() != booth.get_child_count() - 1:
+				booth.move_child(foe, booth.get_child_count() - 1)
+			wheel_walk_out(foe, t), 0.0, 1.0, 1.0)
+		tw.tween_callback(func() -> void:
+			foe.position = out_rect.position
+			snd("minion_land", 0.8)
+			burst(WHEEL_BOOTH.position + out_rect.position + Vector2(52, 104), Color("d8cfee"), 8, 90.0, 0.35, 5.0, 300.0, sc))
+		if str(stg.kind) == "strong":   # 強力攤販：站定之後亮一下
+			tw.tween_callback(func() -> void:
+				snd("buff", 0.8)
+				wheel_ring(sc, WHEEL_BOOTH.position + out_rect.get_center(), Color("ffd23f"), 90.0))
+		return
+	# 夜市大魔王：四周暗下來、鼓聲、門裡透出紅光，黑影走下台階，落地一震才看清楚是誰
+	var center := spot.position + out_rect.get_center()
+	tw.tween_property(veil, "color:a", 0.62, 0.3)
+	for k in 2:
+		tw.tween_callback(func() -> void:
+			snd("hit_big", 0.9, 0.62 + k * 0.08)
+			wheel_quake(sc)
+			for fl in fires:
+				fl.scale = Vector2(1.5, 1.7)
+				fl.create_tween().tween_property(fl, "scale", Vector2.ONE, 0.3))
+		tw.tween_interval(0.38)
+	tw.tween_property(rays, "modulate:a", 1.0, 0.35)
+	tw.parallel().tween_property(foe, "modulate", Color(0, 0, 0, 1), 0.35)
+	tw.tween_callback(func() -> void:
+		booth.move_child(foe, booth.get_child_count() - 1)
+		snd("minion_land_big", 0.9, 0.8))
+	tw.tween_method(func(t: float) -> void:
+		var s := lerpf(96.0, out_rect.size.x, t)
+		foe.size = Vector2(s, s)
+		foe.position = Vector2(118, 128).lerp(out_rect.position, t) - Vector2(0, absf(sin(t * PI * 3.0)) * 10.0 * (1.0 - t)), 0.0, 1.0, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func() -> void:
+		snd("top_enter")
+		flash(Color("ff5a2a"), 0.3, 0.4)
+		wheel_quake(sc)
+		wheel_ring(sc, center + Vector2(0, 40), Color("ffd23f"), 210.0)
+		wheel_ring(sc, center + Vector2(0, 40), Color("ff5a2a"), 150.0)
+		burst(center + Vector2(0, 50), Color("ffb03a"), 26, 320.0, 0.7, 7.0, 420.0, sc)
+		burst(center + Vector2(0, 50), Color("ff5a2a"), 16, 220.0, 0.6, 6.0, 300.0, sc))
+	tw.tween_property(foe, "modulate", Color(2.2, 1.6, 1.2, 1), 0.08)
+	tw.tween_property(foe, "modulate", Color.WHITE, 0.3)
+	tw.parallel().tween_property(veil, "color:a", 0.34, 0.5)
+	tw.parallel().tween_property(rays, "modulate:a", 0.75, 0.5)
+	tw.tween_callback(func() -> void: wheel_embers(booth))
+
+
+## 擴散的光圈。
+func wheel_ring(parent: Node, pos: Vector2, col: Color, to: float) -> void:
+	var r := FX.Ring.new()
+	r.color = col
+	r.radius = 12.0
+	r.width = 10.0
+	parent.add_child(r)
+	r.position = pos
+	var tw := r.create_tween().set_parallel(true)
+	tw.tween_property(r, "radius", to, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(r, "width", 0.5, 0.5)
+	tw.tween_property(r, "modulate:a", 0.0, 0.5)
+	tw.chain().tween_callback(r.queue_free)
+
+
+## 整格街景震一下。
+func wheel_quake(c: Control) -> void:
+	var p := WHEEL_SCENE.position
+	var tw := c.create_tween()
+	for d in [Vector2(-7, 3), Vector2(6, -4), Vector2(-4, 2), Vector2(2, -1)]:
+		tw.tween_property(c, "position", p + d, 0.04)
+	tw.tween_property(c, "position", p, 0.04)
+
+
+## 火盆飄起來的火星（大魔王站定之後一直飄）。
+func wheel_embers(booth: Control) -> void:
+	for x in [24.0, 308.0]:
+		var p := CPUParticles2D.new()
+		p.position = Vector2(x, 150)
+		p.amount = 10
+		p.lifetime = 1.4
+		p.direction = Vector2(0, -1)
+		p.spread = 24.0
+		p.gravity = Vector2(0, -30)
+		p.initial_velocity_min = 30.0
+		p.initial_velocity_max = 70.0
+		p.scale_amount_min = 3.0
+		p.scale_amount_max = 5.0
+		p.color = Color("ffb03a")
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(1, 0.8, 0.3, 1))
+		ramp.set_color(1, Color(1, 0.3, 0.1, 0))
+		p.color_ramp = ramp
+		booth.add_child(p)
+
+
+## 兩關之間：逛到下一攤。中間是夜市街景和對手的攤位，下面寫他強在哪裡、打贏拿多少。
 func draw_wheel_road() -> void:
 	var w: Dictionary = prof.wheel
 	var n := wheel_n()
 	var stg: Dictionary = META.wheel_stage(n)
 	var info := wheel_foe_info()
-	var kd: Dictionary = META.WHEEL_KINDS[str(stg.kind)]
+	var boss := str(stg.kind) == "boss"
 	draw_wheel_strip(n)
 	draw_wheel_hero(Rect2(30, 122, 270, 470))
-	var box := plain(start_layer, Rect2(316, 122, 608, 400))
-	panel(box, Rect2(0, 0, 608, 400), sb(PAPER, INK, 4, 18, Color(0, 0, 0, 0.5), 6))
-	var tag := label(box, Rect2(184, 14, 240, 34), "第 %d 關　%s" % [n, kd.name], 19, INK, true)
-	tag.add_theme_stylebox_override("normal", sb(Color(kd.col), INK, 3, 12))
-	panel(box, Rect2(240, 58, 128, 128), sb(Color(DB.CLS_COLOR[str(info.hero)]), INK, 4, 20))
-	art_node(box, Rect2(248, 66, 112, 112), str(info.img), DB.HEROES[str(info.hero)].art, 60)
-	label(box, Rect2(0, 190, 608, 36), str(info.name), 28, INK, true)
+	draw_wheel_scene(n, stg, info, wheel_live("road:%d" % n))
+	# 街景下面：一張菜單紙。左邊是誰、多強；右邊打贏拿多少、大魔王的規則
+	var box := plain(start_layer, WHEEL_INFO)
+	panel(box, Rect2(Vector2.ZERO, WHEEL_INFO.size), sb(PAPER, INK, 4, 14, Color(0, 0, 0, 0.5), 6))
+	label(box, Rect2(12, 4, 290, 34), str(info.name), 25, INK, true)
 	var hname: String = DB.HEROES[str(info.hero)].name
 	var sub := "隨機遇到的攤販"
-	if str(stg.kind) == "boss":
+	if boss:
 		sub = "%s的頭目，用的是%s的完整牌組" % [info.place, hname]
 	elif str(stg.kind) == "strong":
 		sub = "牌組裡的強卡比一般攤販多" if int(stg.get("pow", 99)) < 15 else "用的是整副完整牌組"
-	label(box, Rect2(0, 226, 608, 22), sub, 15, Color(INK, 0.75))
+	label(box, Rect2(12, 38, 290, 20), sub, 13, Color(INK, 0.75))
 	var edge: Array = wheel_edge_text(stg)
-	label(box, Rect2(0, 252, 608, 24), "電腦：%s%s" % [LEVELS[clampi(int(stg.level), 0, LEVELS.size() - 1)].name, ("　　對手 " + "、".join(edge)) if not edge.is_empty() else ""], 16, INK, true)
-	if not info.rule.is_empty():
-		wrap_label(box, Rect2(30, 280, 548, 72), "【%s】%s" % info.rule, 14, Color("b3261e"))
+	wrap_label(box, Rect2(12, 58, 290, 38), "電腦：%s%s" % [LEVELS[clampi(int(stg.level), 0, LEVELS.size() - 1)].name, ("　對手 " + "、".join(edge)) if not edge.is_empty() else ""], 14, INK)
+	panel(box, Rect2(306, 10, 2, WHEEL_INFO.size.y - 20), sb(Color(INK, 0.25)))
 	var pay := "打贏 +%s 金幣" % money(META.wheel_pay(n))
-	if str(stg.kind) == "boss":
+	if boss:
 		pay += "，再加 %d 屑屑" % META.WHEEL_BOSS_CRUMBS
-	if n % META.WHEEL_SUPPLY == 0:
-		pay += "　　打贏之後有補給"
-	label(box, Rect2(0, 358, 608, 30), pay, 19, Color("a85a00"), true)
-	var go := mk_button(start_layer, Rect2(420, 532, 400, 60), "第 %d 關，開打！" % n, 24, wheel_fight)
+	label(box, Rect2(314, 4, 282, 28), pay, 18, Color("a85a00"), true)
+	if not info.rule.is_empty():
+		wrap_label(box, Rect2(316, 32, 280, 64), "【%s】%s" % info.rule, 12, Color("b3261e"))
+	else:
+		wrap_label(box, Rect2(316, 36, 280, 56), ("打贏之後有補給站。" if n % META.WHEEL_SUPPLY == 0 else "再過 %d 關有補給站。" % (META.WHEEL_SUPPLY - int(w.stage) % META.WHEEL_SUPPLY))
+			+ "\n生命一路帶著走，打贏回 %d 點。" % META.WHEEL_WIN_HEAL, 13, Color(INK, 0.8))
+	var go := mk_button(start_layer, Rect2(420, 528, 400, 60), "第 %d 關，開打！" % n, 24, wheel_fight)
 	style_button(go, WHEEL_C)
 	draw_cut_deck(Rect2(940, 122, 310, 470), w.deck, META.WHEEL_DECK_MAX)
 	wheel_quit_btn(start_layer, Rect2(30, 610, 170, 46))
@@ -15242,6 +15516,10 @@ func dev_mode() -> void:
 			await dev_shots_tut(a.get_slice("=", 1))
 			get_tree().quit()
 			return
+		if a.begins_with("--shotswheel="):   # 車輪戰逛夜市的動畫：一般攤販、強力攤販、大魔王、補給站各截幾格
+			await dev_shots_wheel(a.get_slice("=", 1))
+			get_tree().quit()
+			return
 		if a.begins_with("--shotsacts="):   # 頂級憨包的登場動畫，每一段各截六格
 			sim = true
 			await frames(3)
@@ -18828,6 +19106,17 @@ func dev_button_at(pos: Vector2) -> Button:
 	return null
 
 
+## 畫面上這個位置（視窗座標）的按鈕，包在別的容器裡的也找得到。
+func dev_button_deep(root: Node, pos: Vector2) -> Button:
+	for n in root.get_children():
+		if n is Button and (n as Button).get_global_rect().has_point(pos):
+			return n
+		var got := dev_button_deep(n, pos)
+		if got != null:
+			return got
+	return null
+
+
 ## 找畫面上字開頭是 head 的按鈕。
 func dev_button(root: Node, head: String) -> Button:
 	for n in root.get_children():
@@ -19036,6 +19325,33 @@ func dev_uitest_wheel() -> void:
 	dev_check("挑了加持就上路：第 1 關是一般攤販，對手不是自己", cut_boon_n_of(w.boons) == 1 and str(w.phase) == "road" and DB.HEROES.has(str(w.foe)) and str(w.foe) != hid
 		and wheel_n() == 1 and str(wheel_foe_info().kind) == "small")
 	await frames(2)
+	var art_ok := true
+	for nm in ["street", "supply", "gate_back", "gate_front", "fire_a", "fire_b"]:
+		art_ok = art_ok and wheel_tex(nm) != null
+	for h in DB.HEROES:
+		art_ok = art_ok and wheel_tex("stall_%s_back" % h) != null and wheel_tex("stall_%s_front" % h) != null
+	dev_check("逛夜市的圖都在：街景、補給站、大魔王牌樓、每位攤販的攤位（前後兩層）", art_ok)
+	sim = false   # 測試平常不演動畫：這幾步照玩家看到的樣子演一次
+	wheel_seen = ""
+	render_wheel()
+	var act := wheel_actor
+	dev_check("剛走到第 1 關：對手還在攤位的櫃台後面（要走出來）", wheel_seen == "road:1" and is_instance_valid(act) and act.get_index() < act.get_parent().get_child_count() - 1
+		and act.position.x > 0.0)
+	await get_tree().create_timer(2.7).timeout
+	dev_check("對手從攤位裡走出來，站到攤位前面", is_instance_valid(act) and act.get_index() == act.get_parent().get_child_count() - 1
+		and act.position.is_equal_approx(Vector2(-128, 132)) and act.size.is_equal_approx(Vector2(104, 104)))
+	render_wheel()
+	sim = true
+	dev_check("同一關重畫不再演一次：對手直接站在攤位前面", wheel_actor != act and wheel_actor.position.is_equal_approx(Vector2(-128, 132))
+		and wheel_actor.get_index() == wheel_actor.get_parent().get_child_count() - 1)
+	prof.opt.anim = false
+	sim = false
+	wheel_seen = ""
+	render_wheel()
+	sim = true
+	dev_check("關掉動態：不演走過來的動畫", wheel_seen == "road:1" and wheel_actor.position.is_equal_approx(Vector2(-128, 132)))
+	prof.opt.anim = true
+	await frames(2)
 	await shot(dir + "/uitest_wheel_road.png")
 	# 存檔重開：進度原封不動
 	var saved: String = JSON.stringify(prof.wheel)
@@ -19079,10 +19395,15 @@ func dev_uitest_wheel() -> void:
 	var lines: Array = []
 	var gain := wheel_after_fight("win", 9, lines)
 	dev_check("過了第 2 關：進補給站（打贏回 3 點生命）", gain == 100 and int(w.stage) == 2 and str(w.phase) == "supply" and int(w.hp) == 9 + META.WHEEL_WIN_HEAL and META.WHEEL_WIN_HEAL == 3)
+	sim = false
 	render_wheel()
-	await frames(2)
+	sim = true
+	dev_check("剛走進補給站：補給站還在畫面外，正要滑進來", dev_button_deep(start_layer, o + wheel_supply_slot(0).get_center()) == null)
+	await get_tree().create_timer(1.6).timeout   # 補給站滑進來、三張選項掉下來
+	dev_check("走進補給站：整座補給站和三個選項都在畫面裡", wheel_seen == "supply:2" and dev_button_deep(start_layer, o + wheel_supply_slot(0).get_center()) != null
+		and dev_button_deep(start_layer, o + wheel_supply_slot(2).get_center()) != null and WHEEL_STATION.encloses(wheel_supply_slot(2)))
 	await shot(dir + "/uitest_wheel_supply.png")
-	await dev_click(o + Vector2(415, 320))
+	await dev_click(o + wheel_supply_slot(0).get_center())
 	dev_check("補給挑「生命回滿」", int(w.hp) == int(w.max_hp) and str(w.phase) == "road")
 	gain = wheel_after_fight("win", int(w.max_hp), lines)
 	dev_check("第 3 關是強力攤販：+300 金幣，單數關沒有補給", gain == 300 and int(w.stage) == 3 and str(w.phase) == "road")
@@ -19165,8 +19486,18 @@ func dev_uitest_wheel() -> void:
 	var bo := wheel_fight_opts()
 	dev_check("第 10 關：寧夏的總舖師帶著千歲宴的規則", str(info.kind) == "boss" and str(info.name) == str(STORY.CAST.nx_chef.name) and not info.rule.is_empty()
 		and str(w.foe) == STORY.foe_hero(wheel_boss(10).st, hid) and bo.get("big", false) == true and bo.has("alias") and str(bo.sr.get("wave", "")) == "egg")
+	sim = false
 	render_wheel()
+	var boss_act := wheel_actor
 	await frames(2)
+	dev_check("大魔王登場：一開始是門裡的黑影", wheel_seen == "road:10" and boss_act.modulate.r < 0.1 and boss_act.get_index() < boss_act.get_parent().get_child_count() - 1)
+	await get_tree().create_timer(1.9).timeout
+	await shot(dir + "/uitest_wheel_boss_enter.png")
+	await get_tree().create_timer(2.6).timeout
+	dev_check("大魔王登場演完：走下台階、現出本尊，比一般攤販大", is_instance_valid(boss_act) and boss_act.modulate.is_equal_approx(Color.WHITE)
+		and boss_act.position.is_equal_approx(Vector2(-112, 112)) and boss_act.size.is_equal_approx(Vector2(120, 120))
+		and boss_act.get_index() >= boss_act.get_parent().get_child_count() - 3)
+	sim = true
 	await shot(dir + "/uitest_wheel_boss.png")
 	wheel_fight()
 	dev_check("大魔王開打：名字是頭目的，規則帶進對戰，說明列在上面", str(G.mode) == "wheel" and hero_name(1) == str(STORY.CAST.nx_chef.name) and str(G.sr.get("wave", "")) == "egg"
@@ -23518,6 +23849,34 @@ func dev_shots_tops(dir: String) -> void:
 		page += 1
 	print("TOPS OK")
 	get_tree().quit()
+
+
+## 車輪戰逛夜市的動畫各截幾格，檢查畫面用：--shotswheel=資料夾。
+func dev_shots_wheel(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	await frames(3)
+	prof = new_profile()
+	prof.opt.anim = true
+	speed = 1.0
+	G = {}
+	show_start()
+	prof.wheel = wheel_blank("wok")
+	var w: Dictionary = prof.wheel
+	w.phase = "road"
+	for it in [["stall", 0, "goldfish", [0.5, 1.5, 1.9, 2.6]], ["strong", 2, "ice", [2.7]], ["boss", 9, "", [1.4, 2.1, 2.6, 2.9, 3.3, 4.2]], ["supply", 2, "", [0.4, 1.4]]]:
+		w.stage = int(it[1])
+		w.phase = "supply" if str(it[0]) == "supply" else "road"
+		w.foe = str(it[2])
+		w.last = ""
+		w.hp = 17
+		wheel_fix()
+		wheel_seen = ""
+		render_wheel()
+		var t0 := Time.get_ticks_msec()
+		for k in it[3].size():
+			while (Time.get_ticks_msec() - t0) / 1000.0 < float(it[3][k]):
+				await get_tree().process_frame
+			await shot("%s/wheel_%s_%d.png" % [dir, it[0], k])
 
 
 ## 把每一張頂級憨包的登場動畫各截六格（第 10%、27%…93% 的地方），檢查畫面用：--shotsacts=資料夾，加 --acts=fortune,koi 只截指定的幾段，
