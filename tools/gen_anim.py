@@ -2034,6 +2034,26 @@ def build():
     a("pw_c_mya97993m1", bob([1, 2, 3, 4, 5, 6, 7, 8, 9], period=16), show([10], [f for f in range(32) if f % 8 < 4]))  # 怪談大全：書浮著、星光閃
     a("c_mya9dmh1n1", bob([6, 7, 8, 9, 10, 11], period=16), flame([12], seed=1), flame([14], seed=4),  # 鬼怪雜談：小鬼從書裡冒出來上下飄
       fx("sparkle", pts=[(10, 5, 4), (22, 4, 18)], small=True))
+    # ---- 鬼王亞齊的專屬手下「鄉野怪談」（2026-12-31）
+    DRIFT = [(0, 0), (0, 0), (1, 0), (1, 0), (2, 0), (2, 0), (3, 0), (3, 0), (3, 0), (3, 0), (2, 0), (2, 0), (1, 0), (1, 0), (0, 0), (0, 0)] * 2
+    UPDOWN = rep((0, 0), 8) + rep((0, -1), 8) + rep((0, 0), 8) + rep((0, -1), 8)
+    a("c_gt_rider", blink([9], hide=[10]), wag([12, 13, 14], (21, 26), deg=6, period=16),  # 隧道口的乘客：遞錢的手晃、隧道的燈一閃一閃
+      show([2, 3], [f for f in range(32) if f % 16 < 13]), fx("glint", rect=(21, 24, 28, 28), at=20, span=6))
+    a("c_gt_yellow", move([10], DRIFT), move([11], DRIFT, phase=6), move([12], DRIFT, phase=11),  # 黃色小飛俠：山霧飄過去、帽子底下的兩點光忽明忽暗
+      show([8, 9], [f for f in range(32) if f % 16 < 12]), breathe(15, still=[0, 4, 10, 11, 12]))
+    a("c_gt_chair", bob([7, 8, 9, 10, 11, 12, 13, 14], period=16), show([15], [f for f in range(32) if f % 8 < 4]),  # 椅仔姑：小女孩的靈在竹椅上飄
+      fx("sparkle", pts=[(26, 9, 6), (5, 14, 20)], small=True))
+    a("c_gt_redgirl", wag([8, 9, 10, 11, 12, 13, 14, 15, 16], (16, 16), deg=5, period=16), show([13], [f for f in range(32) if f % 16 < 10]),  # 紅衣小女孩：頭慢慢歪、眼睛的紅光忽明忽暗
+      fx("ember", rect=(5, 4, 9, 12), n=1))
+    a("c_gt_lintou", bob([4, 5, 6, 7, 8, 9, 10, 11], period=16), wag([12, 13, 14, 15, 16], (26, 19), deg=8, period=8),  # 林投姐：整個人飄著、手上的肉粽晃
+      fx("sparkle", pts=[(4, 8, 10), (3, 22, 24)], small=True))
+    a("c_gt_water", bob([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], period=16), wag([10, 11, 12], (21, 20), deg=10, period=8),  # 水鬼：在水裡載浮載沉、伸出來的手招啊招
+      move([14, 16], [(0, 0), (0, 0), (1, 0), (1, 0), (0, 0), (0, 0), (-1, 0), (-1, 0)] * 4), fx("bubble", rect=(1, 14, 6, 22), n=2, period=16, life=10))
+    a("c_gt_bamboo", breathe(27, period=16, still=[0, 1, 2, 3, 13]), show([3], [f for f in range(32) if f % 16 < 13]),  # 竹篙鬼：一下一下抽高、路燈閃
+      show([13], [f for f in range(32) if f % 8 < 4]))
+    a("c_gt_ox", move([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], UPDOWN), move([17], rep((0, 0), 8) + rep((-1, -1), 4) + rep((-2, -2), 4) + rep((0, 0), 16)),  # 地牛：頭一拱一拱、鼻孔噴氣、土屑跳
+      move([18], rep((0, 0), 8) + rep((1, -1), 4) + rep((2, -2), 4) + rep((0, 0), 16)), show([17, 18], [f for f in range(32) if 8 <= f < 16]),
+      show([19], [f for f in range(32) if f % 16 >= 8]))
 
 
 if __name__ == "__main__":

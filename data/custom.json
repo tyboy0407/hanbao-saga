@@ -45,6 +45,13 @@
 			"color": "2e3a59",
 			"base_commons": true,
 			"cover": "thief"
+		},
+		{
+			"id": "s_mya821oixi",
+			"name": "夜市怪談",
+			"desc": "充滿各種民俗傳說的夜市怪談包，嗚嗚~",
+			"color": "000000",
+			"base_commons": false
 		}
 	],
 	"cards": [
@@ -3863,6 +3870,392 @@
 				{
 					"op": "steal_hand",
 					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mya82u6ums",
+			"series": "s_mya821oixi",
+			"name": "燈籠鬼",
+			"type": "minion",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【收攤】召喚一個 1/1 的好兄弟。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 1,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "ghost"
+				}
+			]
+		},
+		{
+			"id": "c_mya87z0g2q",
+			"series": "s_mya821oixi",
+			"name": "紙紮店員",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】把 1 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 2,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "curse",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mya89yb4hh",
+			"series": "s_mya821oixi",
+			"name": "找您靈鈔",
+			"type": "spell",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "抽 1 張牌，把 2 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "draw",
+					"n": 1
+				},
+				{
+					"op": "curse",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_mya8bgiwzh",
+			"series": "s_mya821oixi",
+			"name": "三眼金魚",
+			"type": "minion",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【收攤】抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 3,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_mya8tk6mys",
+			"series": "s_mya821oixi",
+			"name": "半夜的彈珠台",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【打烊】【深夜】隨機對敵人造成 1 點傷害，共 4 次。",
+			"auto_text": true,
+			"art_desc": "",
+			"atk": 2,
+			"hp": 6,
+			"kw": [],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "damage_random_enemy",
+					"n": 1,
+					"times": 4,
+					"night": true
+				}
+			]
+		},
+		{
+			"id": "c_mya8y17us1",
+			"series": "s_mya821oixi",
+			"name": "中元普渡",
+			"type": "quest",
+			"cost": 0,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "讓 12 個手下上場。\n獎勵：把一張【鬼王亞齊】放進你的手牌。",
+			"auto_text": true,
+			"art_desc": "",
+			"quest": {
+				"k": "summon",
+				"n": 12
+			},
+			"play": [
+				{
+					"op": "give_card",
+					"id": "c_mya97993m1"
+				}
+			]
+		},
+		{
+			"id": "c_mya97993m1",
+			"series": "s_mya821oixi",
+			"name": "鬼王亞齊",
+			"type": "hero",
+			"cost": 3,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "英雄能力變成「怪談大全」（2 費）：【三選一】鄉野怪談。",
+			"auto_text": true,
+			"art_desc": "",
+			"token": true,
+			"power_name": "怪談大全",
+			"power_cost": 2,
+			"power_text": "【三選一】鄉野怪談。",
+			"power": [
+				{
+					"op": "pick",
+					"from": "list",
+					"ids": [
+						"c_gt_rider",
+						"c_gt_yellow",
+						"c_gt_chair",
+						"c_gt_redgirl",
+						"c_gt_lintou",
+						"c_gt_water",
+						"c_gt_bamboo",
+						"c_gt_ox"
+					],
+					"pname": "鄉野怪談"
+				}
+			]
+		},
+		{
+			"id": "c_mya9dmh1n1",
+			"series": "s_mya821oixi",
+			"name": "鬼怪雜談",
+			"type": "spell",
+			"cost": 3,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "燒掉對手牌庫最上面的一張牌，把 2 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "",
+			"play": [
+				{
+					"op": "burn_deck",
+					"n": 1
+				},
+				{
+					"op": "curse",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_gt_rider",
+			"series": "s_mya821oixi",
+			"name": "隧道口的乘客",
+			"type": "minion",
+			"cost": 3,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】把 3 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "坐在計程車後座、臉色發白的長髮乘客，手上捏著紙鈔",
+			"token": true,
+			"atk": 3,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "curse",
+					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_gt_yellow",
+			"series": "s_mya821oixi",
+			"name": "黃色小飛俠",
+			"type": "minion",
+			"cost": 4,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】凍結所有敵人。",
+			"auto_text": true,
+			"art_desc": "穿黃色雨衣、戴斗笠、看不到臉的人影，站在山霧裡",
+			"token": true,
+			"atk": 3,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "freeze_enemies"
+				}
+			]
+		},
+		{
+			"id": "c_gt_chair",
+			"series": "s_mya821oixi",
+			"name": "椅仔姑",
+			"type": "minion",
+			"cost": 4,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】召喚 2 個 1/1 的好兄弟，抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "一張小竹椅，上面浮著綁兩條辮子的小女孩的靈",
+			"token": true,
+			"atk": 3,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "ghost"
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_gt_redgirl",
+			"series": "s_mya821oixi",
+			"name": "紅衣小女孩",
+			"type": "minion",
+			"cost": 5,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【打烊】對一個隨機敵人造成 2 點傷害。",
+			"auto_text": true,
+			"art_desc": "穿紅衣服的小女孩，臉色發青、黑眼圈，站在山路的樹影下",
+			"token": true,
+			"atk": 4,
+			"hp": 4,
+			"kw": [
+				"stealth"
+			],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "damage_random_enemy",
+					"n": 2,
+					"times": 1
+				}
+			]
+		},
+		{
+			"id": "c_gt_lintou",
+			"series": "s_mya821oixi",
+			"name": "林投姐",
+			"type": "minion",
+			"cost": 5,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【收攤】把 3 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "披著長髮、穿白衣的女鬼，站在林投樹下，手上拿著一串肉粽",
+			"token": true,
+			"atk": 3,
+			"hp": 6,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "curse",
+					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_gt_water",
+			"series": "s_mya821oixi",
+			"name": "水鬼",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】偷走對手一個攻擊力 4 以下的隨機手下。",
+			"auto_text": true,
+			"art_desc": "從水裡冒出半個身子的青綠色水鬼，頭上掛著水草，伸出一隻手",
+			"token": true,
+			"atk": 5,
+			"hp": 5,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "steal_minion",
+					"n": 4
+				}
+			]
+		},
+		{
+			"id": "c_gt_bamboo",
+			"series": "s_mya821oixi",
+			"name": "竹篙鬼",
+			"type": "minion",
+			"cost": 7,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【打烊】自己 +2/+2。",
+			"auto_text": true,
+			"art_desc": "又細又高、像竹竿一樣的黑影，頂端一張小臉往下看",
+			"token": true,
+			"atk": 4,
+			"hp": 8,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "buff_self",
+					"a": 2,
+					"h": 2
+				}
+			]
+		},
+		{
+			"id": "c_gt_ox",
+			"series": "s_mya821oixi",
+			"name": "地牛",
+			"type": "minion",
+			"cost": 8,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "【登場】對所有敵方手下造成 3 點傷害。",
+			"auto_text": true,
+			"art_desc": "埋在土裡的大水牛，背上的地面裂開，鼻子噴氣",
+			"token": true,
+			"atk": 6,
+			"hp": 8,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "damage_enemy_minions",
+					"n": 3
 				}
 			]
 		}
