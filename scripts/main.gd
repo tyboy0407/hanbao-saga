@@ -16674,6 +16674,10 @@ func dev_shots_new(dir: String) -> void:
 	page_guide("shop")
 	draw_shelf(shot_many)
 	await shot(dir + "/33e_shop_pages.png")
+	shop_series = DB.open_series().size() - 1   # 最後一個系列（最新的卡包）：貨架翻到它那一排
+	shop_say = clerk_intro(DB.open_series()[shop_series])
+	render_shop()
+	await shot(dir + "/33f_shop_last.png")
 	shop_series = 0
 	render_shop()
 	# 對戰中的演出

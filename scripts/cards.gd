@@ -564,9 +564,10 @@ const PACK_COVERS := [
 	{id = "lantern", name = "憨燈籠"}, {id = "stall", name = "小吃攤"}, {id = "goldfish", name = "金魚池"},
 	{id = "ice", name = "剉冰山"}, {id = "wok", name = "快炒鍋"}, {id = "firework", name = "夜空煙火"},
 	{id = "animals", name = "動物幫"}, {id = "game", name = "遊戲攤"}, {id = "alley", name = "暗巷"},
-	{id = "thief", name = "神偷幫"},
+	{id = "thief", name = "神偷幫"}, {id = "ghost", name = "怪談"},
 ]
 const COVER_WORDS := [
+	["ghost", "鬼怪談魂靈"],
 	["thief", "偷盜賊"],
 	["alley", "巷暗密"],
 	["game", "戲骰獎"],

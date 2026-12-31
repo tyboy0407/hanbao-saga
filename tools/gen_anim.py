@@ -2054,6 +2054,55 @@ def build():
     a("c_gt_ox", move([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], UPDOWN), move([17], rep((0, 0), 8) + rep((-1, -1), 4) + rep((-2, -2), 4) + rep((0, 0), 16)),  # 地牛：頭一拱一拱、鼻孔噴氣、土屑跳
       move([18], rep((0, 0), 8) + rep((1, -1), 4) + rep((2, -2), 4) + rep((0, 0), 16)), show([17, 18], [f for f in range(32) if 8 <= f < 16]),
       show([19], [f for f in range(32) if f % 16 >= 8]))
+    # ---- 夜市怪談第二批 24 張（2026-12-31）
+    FLICK = [f for f in range(32) if f % 16 < 12]
+    a("c_gs_offer", show([10, 12, 14], FLICK), fx("steam", x=23, y=2, n=2, gap=4),  # 拜拜的供品：香頭一明一滅、煙往上飄、橘子掃過一道光
+      fx("glint", rect=(5, 6, 15, 16), at=12, span=6))
+    a("c_gs_fire", bob([0, 1, 2, 3, 4], period=16), blink([2]), flame([5], seed=1), flame([7], seed=3),  # 鬼火：大火團上下飄、眨眼，兩點小火星竄
+      fx("sparkle", pts=[(27, 17, 6), (3, 21, 20)], small=True, c="teal2"))
+    a("c_gs_whistle", bob([0, 1, 2], period=16), bob([11, 12], period=8), bob([13, 14], period=8, phase=4),  # 吹口哨的小孩：音符一跳一跳、背後的白影慢慢飄
+      breathe(22, still=[0, 1, 2, 11, 12, 13, 14]))
+    a("c_gs_student", wag([3, 4, 5, 6, 7, 8, 9, 10, 11], (16, 20), deg=4, period=16),  # 夜遊學生：頭慢慢歪、手電筒的光閃一下
+      show([2], [f for f in range(32) if f not in (13, 14, 17)]), fx("sparkle", pts=[(4, 8, 6), (28, 12, 22)], small=True))
+    a("c_gs_car", move([0, 1, 2, 3, 4, 5, 6, 7, 8, 13], [(0, 0), (0, 0), (0, -1), (0, 0)] * 8),  # 紙紮跑車：車身一顛一顛、車燈閃、金紙掃過一道光
+      show([7], [f for f in range(32) if f % 8 < 5]), fx("glint", rect=(11, 13, 24, 21), at=10, span=8))
+    a("c_gs_granny", breathe(21, still=[10, 11, 12, 13, 14, 15]), wag([10, 11, 12, 13, 14, 15], (27, 21), deg=7, period=16),  # 收驚阿嬤：拿香的手一下一下拜、香頭一明一滅
+      show([13], FLICK))
+    a("c_gs_guard", breathe(21, still=[0, 1, 13, 14, 15]), show([0], [f for f in range(32) if f not in (5, 6, 9)]),  # 巡夜保全：手電筒閃、光裡的手影後半段才出現、冒冷汗
+      show([1], [f for f in range(32) if f >= 14]), show([12], [f for f in range(32) if f >= 16 and f % 8 < 6]))
+    a("c_gs_monkey", flame([13], seed=2), wag([0, 1], (21, 27), deg=10, period=8), blink([8]),  # 燈猴：頭上的燈火燒、尾巴甩、眨眼
+      fx("ember", rect=(12, 0, 19, 5), n=1))
+    a("c_gs_burner", flame([0], seed=2), flame([1], seed=5), bob([16, 18], period=8), bob([17, 19], period=8, phase=4),  # 燒金桶：火舌竄、紙灰飄、透氣孔裡的火光閃
+      show([6, 8, 10, 12], [f for f in range(32) if f % 8 < 5]), fx("ember", rect=(8, 0, 24, 10), n=3))
+    a("c_gs_laundry", sway([2, 3, 4, 5, 6, 9, 10], 8, k=0.1, period=16, down=True), show([6], FLICK))  # 半夜晾的衣服：整件襯衫在竹竿下晃、領口裡的兩點光忽明忽暗
+    a("c_gs_ouija", move([17, 18, 19], rep((0, 0), 4) + rep((-2, 0), 4) + rep((-4, -1), 4) + rep((-6, 0), 4) + rep((-5, 2), 4) + rep((-3, 3), 4) + rep((-1, 2), 4) + rep((0, 1), 4)),  # 碟仙：碟子自己繞一圈、蠟燭的火晃
+      flame([22], seed=3))
+    a("c_gs_dog", wag([4, 5, 6, 7, 8, 9], (14, 16), deg=5, period=16), wag([2], (7, 28), deg=12, period=8),  # 吹狗螺的黑狗：仰頭長嚎、聲波一圈一圈出去、尾巴甩
+      show([13], [f for f in range(32) if f % 8 >= 4]), show([14], [f for f in range(32) if f % 8 >= 2]), show([15], [f for f in range(32) if f % 8 < 6]),
+      fx("glint", rect=(1, 2, 8, 9), at=20, span=6))
+    a("c_gs_dontlook", move([6, 7, 8, 9, 10, 11, 12], rep((0, 0), 10) + rep((0, -1), 2) + rep((0, 0), 2) + rep((0, -1), 2) + rep((0, 0), 16)),  # 別回頭：肩膀上的手拍兩下、人抖一下、冒冷汗
+      move([0, 1, 2, 3, 4, 5], rep((0, 0), 16) + [(1, 0), (0, 0), (-1, 0), (0, 0)] + rep((0, 0), 12)), show([13], [f for f in range(32) if f >= 14]))
+    a("c_gs_redpacket", sway([4, 5, 6, 7], 9, k=0.18, period=16), wag([2, 3], (23, 10), deg=6, period=16),  # 路邊的紅包：袋口的頭髮晃、紙錢抖、金字掃過一道光
+      fx("glint", rect=(13, 17, 18, 23), at=12, span=6))
+    a("c_gs_moshina", breathe(27, lag=[18, 19, 20, 21], still=[2, 3]), wag([0], (5, 21), deg=12, period=8), wag([1], (26, 21), deg=12, period=8, phase=4),  # 魔神仔：呼吸、兩隻手輪流招、眼睛的紅光忽明忽暗
+      show([14, 15], [f for f in range(32) if f % 16 < 13]))
+    a("c_gs_bride", bob(period=16), fx("sparkle", pts=[(3, 9, 6), (28, 12, 20)], small=True, c="red2"))  # 鬼新娘：整個人慢慢飄
+    a("c_gs_fish", wag([10], (25, 13), deg=8, period=8), show([19, 20], [f for f in range(32) if f % 8 < 5]),  # 人面魚：嘴巴一張一合、尾巴拍、炭火一明一滅
+      show([9], [f for f in range(32) if f % 8 < 5]), fx("steam", x=16, y=5, n=2, gap=9))
+    a("c_gs_maze", move([10], DRIFT), move([11], DRIFT, phase=8), move([12], DRIFT, phase=4),  # 鬼打牆：霧飄過去、路上的腳印忽隱忽現、路牌晃
+      show([5], FLICK), wag([6, 7, 8, 9], (27, 17), deg=3, period=16))
+    a("c_gs_grudge", bob([5, 6, 7], period=8), bob([8, 9, 10], period=8, phase=2), bob([11, 12, 13], period=8, phase=4), bob([14, 15, 16], period=8, phase=6),  # 怨氣沖天：氣柱裡的哭臉一個接一個浮動、兩邊的黑氣竄
+      flame([0], seed=1), flame([1], seed=4))
+    a("c_gs_parade", bob([2, 3, 4, 5, 6, 7, 8, 9, 10, 11], period=16), bob([12, 13, 14, 15, 16, 17, 18, 19, 20, 21], period=16, phase=5),  # 百鬼夜行：三個好兄弟一前一後上下飄、月亮掃過一道光
+      bob([22, 23, 24, 25, 26, 27, 28, 29, 30, 31], period=16, phase=10), fx("glint", rect=(20, 1, 29, 9), at=8, span=6))
+    a("c_gs_tiger", breathe(21, still=[0, 1, 2]), wag([0, 1, 2], (24, 28), deg=10, period=8), blink([8, 9], hide=[10]),  # 虎姑婆：呼吸、尾巴甩、眨眼、耳朵抖一下
+      move([17], rep((0, 0), 12) + rep((0, 1), 2) + rep((0, 0), 18)))
+    a("c_gs_snake", breathe(22, still=[0, 1, 2, 3, 4]), wag([0], (25, 25), deg=12, period=8), blink([13]),  # 蛇郎君：呼吸、尾巴尖甩、眨眼、偶爾吐一下舌
+      show([15], [f for f in range(32) if f % 16 < 3]))
+    a("c_gs_gate", bob([10, 11, 12, 13, 14], period=16), show([4], FLICK), fx("glint", rect=(11, 2, 20, 4), at=18, span=6),  # 鬼門開：門縫裡的好兄弟上下飄、綠光忽明忽暗、門匾閃一下
+      fx("sparkle", pts=[(15, 9, 4), (16, 28, 18)], small=True, c="W"))
+    a("c_gs_banyan", sway([0, 1, 2, 3, 4, 5], 11, k=0.12, period=16, down=True), wag([21], (19, 25), deg=10, period=8), blink([16]),  # 千年老榕樹：氣根晃、紅布條飄、眨眼、落葉
+      fx("snow", rect=(2, 14, 29, 30), n=3, c="green2"))
 
 
 if __name__ == "__main__":

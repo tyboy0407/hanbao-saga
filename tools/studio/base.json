@@ -2764,6 +2764,10 @@
 		{
 			"id": "thief",
 			"name": "神偷幫"
+		},
+		{
+			"id": "ghost",
+			"name": "怪談"
 		}
 	],
 	"pack_cost": 500,

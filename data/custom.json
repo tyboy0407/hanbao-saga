@@ -51,7 +51,8 @@
 			"name": "夜市怪談",
 			"desc": "充滿各種民俗傳說的夜市怪談包，嗚嗚~",
 			"color": "000000",
-			"base_commons": false
+			"base_commons": false,
+			"cover": "ghost"
 		}
 	],
 	"cards": [
@@ -4256,6 +4257,555 @@
 				{
 					"op": "damage_enemy_minions",
 					"n": 3
+				}
+			]
+		},
+		{
+			"id": "c_gs_offer",
+			"series": "s_mya821oixi",
+			"name": "拜拜的供品",
+			"type": "spell",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "召喚 2 個 1/1 的好兄弟。",
+			"auto_text": true,
+			"art_desc": "供桌上的一盤水果和一碗插著香的飯，旁邊兩隻好兄弟探頭",
+			"play": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "ghost"
+				}
+			]
+		},
+		{
+			"id": "c_gs_fire",
+			"series": "s_mya821oixi",
+			"name": "鬼火",
+			"type": "spell",
+			"cost": 1,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "對一個敵人造成 1 點傷害。【深夜】對一個敵人造成 2 點傷害。",
+			"auto_text": true,
+			"art_desc": "夜裡飄在草叢上的一團藍綠色火焰，中間有一張小臉",
+			"play": [
+				{
+					"op": "damage_target",
+					"n": 1
+				},
+				{
+					"op": "damage_target",
+					"n": 2,
+					"night": true
+				}
+			],
+			"target": "enemy"
+		},
+		{
+			"id": "c_gs_whistle",
+			"series": "s_mya821oixi",
+			"name": "吹口哨的小孩",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】召喚一個 1/1 的好兄弟。",
+			"auto_text": true,
+			"art_desc": "半夜嘟著嘴吹口哨的小男孩，背後飄來一縷白影",
+			"atk": 2,
+			"hp": 1,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "ghost"
+				}
+			]
+		},
+		{
+			"id": "c_gs_student",
+			"series": "s_mya821oixi",
+			"name": "夜遊學生",
+			"type": "minion",
+			"cost": 2,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】【深夜】抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "拿手電筒照著自己下巴講鬼故事的學生",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "draw",
+					"n": 1,
+					"night": true
+				}
+			]
+		},
+		{
+			"id": "c_gs_car",
+			"series": "s_mya821oixi",
+			"name": "紙紮跑車",
+			"type": "minion",
+			"cost": 3,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【收攤】把 1 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "紙糊的紅色跑車，車身貼著金紙，輪子是紙圈",
+			"atk": 3,
+			"hp": 2,
+			"kw": [
+				"charge"
+			],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "curse",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_gs_granny",
+			"series": "s_mya821oixi",
+			"name": "收驚阿嬤",
+			"type": "minion",
+			"cost": 3,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】你的英雄回復 3 點生命。【深夜】你的英雄回復 3 點生命。",
+			"auto_text": true,
+			"art_desc": "包頭巾的阿嬤，手上拿著三炷香和一件衣服在收驚",
+			"atk": 2,
+			"hp": 4,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "heal_hero",
+					"n": 3
+				},
+				{
+					"op": "heal_hero",
+					"n": 3,
+					"night": true
+				}
+			]
+		},
+		{
+			"id": "c_gs_guard",
+			"series": "s_mya821oixi",
+			"name": "巡夜保全",
+			"type": "minion",
+			"cost": 3,
+			"rar": 0,
+			"cls": "neutral",
+			"text": "【登場】【深夜】自己 +1/+2。",
+			"auto_text": true,
+			"art_desc": "戴帽子的夜班保全，提著手電筒，光圈裡有一隻手的影子",
+			"atk": 2,
+			"hp": 4,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "buff_self",
+					"a": 1,
+					"h": 2,
+					"night": true
+				}
+			]
+		},
+		{
+			"id": "c_gs_monkey",
+			"series": "s_mya821oixi",
+			"name": "燈猴",
+			"type": "minion",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【收攤】把 2 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "竹編燈座變成的小猴子精，頭上頂著一盞油燈",
+			"atk": 2,
+			"hp": 2,
+			"kw": [],
+			"spell_power": 0,
+			"deathrattle": [
+				{
+					"op": "curse",
+					"n": 2
+				}
+			]
+		},
+		{
+			"id": "c_gs_burner",
+			"series": "s_mya821oixi",
+			"name": "燒金桶",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【打烊】把 1 張【冥紙】洗進對手的牌庫。",
+			"auto_text": true,
+			"art_desc": "燒金紙的紅色鐵桶，桶口冒著火和飛起來的紙灰",
+			"atk": 1,
+			"hp": 5,
+			"kw": [],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "curse",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_gs_laundry",
+			"series": "s_mya821oixi",
+			"name": "半夜晾的衣服",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【打烊】【深夜】召喚一個 1/1 的好兄弟。",
+			"auto_text": true,
+			"art_desc": "竹竿上晾著的一件白襯衫，自己鼓起來像有人穿著",
+			"atk": 1,
+			"hp": 5,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "ghost",
+					"night": true
+				}
+			]
+		},
+		{
+			"id": "c_gs_ouija",
+			"series": "s_mya821oixi",
+			"name": "碟仙",
+			"type": "minion",
+			"cost": 3,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】手氣 3：抽 2 張牌。",
+			"auto_text": true,
+			"art_desc": "畫滿字的紙上一個倒扣的小碟子，自己在動",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "roll"
+				},
+				{
+					"op": "draw",
+					"n": 2,
+					"lo": 3
+				}
+			]
+		},
+		{
+			"id": "c_gs_dog",
+			"series": "s_mya821oixi",
+			"name": "吹狗螺的黑狗",
+			"type": "minion",
+			"cost": 4,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "【登場】場上每有一個其他友方手下，自己 +1/+1。",
+			"auto_text": true,
+			"art_desc": "仰頭對著月亮長嚎的黑狗",
+			"atk": 2,
+			"hp": 3,
+			"kw": [],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "buff_self_per_other"
+				}
+			]
+		},
+		{
+			"id": "c_gs_dontlook",
+			"series": "s_mya821oixi",
+			"name": "別回頭",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手攻擊你的英雄時，取消這次攻擊，凍結那個手下，抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "肩膀上搭著一隻蒼白的手，前面的人冒冷汗",
+			"secret": {
+				"k": "atk_hero"
+			},
+			"play": [
+				{
+					"op": "negate"
+				},
+				{
+					"op": "freeze_target"
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_gs_redpacket",
+			"series": "s_mya821oixi",
+			"name": "路邊的紅包",
+			"type": "secret",
+			"cost": 2,
+			"rar": 1,
+			"cls": "neutral",
+			"text": "對手打出手下時，把 2 張【冥紙】洗進對手的牌庫，召喚一個 1/1 的好兄弟。",
+			"auto_text": true,
+			"art_desc": "馬路上的一個紅包袋，露出一撮頭髮和紙錢",
+			"secret": {
+				"k": "foe_minion"
+			},
+			"play": [
+				{
+					"op": "curse",
+					"n": 2
+				},
+				{
+					"op": "summon",
+					"count": 1,
+					"id": "ghost"
+				}
+			]
+		},
+		{
+			"id": "c_gs_moshina",
+			"series": "s_mya821oixi",
+			"name": "魔神仔",
+			"type": "minion",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "【登場】把一個敵方手下的攻擊力變成 1。",
+			"auto_text": true,
+			"art_desc": "山裡矮矮的、全身長毛的紅眼小精怪，戴著樹葉帽",
+			"atk": 3,
+			"hp": 4,
+			"kw": [
+				"stealth"
+			],
+			"spell_power": 0,
+			"battlecry": [
+				{
+					"op": "set_atk_target",
+					"n": 1
+				}
+			],
+			"target": "enemy_minion"
+		},
+		{
+			"id": "c_gs_bride",
+			"series": "s_mya821oixi",
+			"name": "鬼新娘",
+			"type": "minion",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "蓋著紅蓋頭、穿紅嫁衣的新娘，臉色慘白",
+			"atk": 3,
+			"hp": 4,
+			"kw": [
+				"lifesteal",
+				"reborn"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_gs_fish",
+			"series": "s_mya821oixi",
+			"name": "人面魚",
+			"type": "minion",
+			"cost": 5,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "烤架上的一條魚，長著一張人的臉，嘴巴張開",
+			"atk": 3,
+			"hp": 6,
+			"kw": [
+				"poison"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_gs_maze",
+			"series": "s_mya821oixi",
+			"name": "鬼打牆",
+			"type": "spell",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "凍結所有敵人，抽 1 張牌。",
+			"auto_text": true,
+			"art_desc": "繞成一圈回到原點的山路，路牌指向同一邊",
+			"play": [
+				{
+					"op": "freeze_enemies"
+				},
+				{
+					"op": "draw",
+					"n": 1
+				}
+			]
+		},
+		{
+			"id": "c_gs_grudge",
+			"series": "s_mya821oixi",
+			"name": "怨氣沖天",
+			"type": "spell",
+			"cost": 4,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "你這場每有 2 個友方手下陣亡，對所有敵人造成 1 點傷害（最多 4 次）。",
+			"auto_text": true,
+			"art_desc": "一道紫黑色的氣柱衝上天，裡面有好幾張哭臉",
+			"play": [
+				{
+					"op": "damage_all_enemies",
+					"n": 1,
+					"cnt": "died",
+					"per": 2,
+					"cap": 4
+				}
+			]
+		},
+		{
+			"id": "c_gs_parade",
+			"series": "s_mya821oixi",
+			"name": "百鬼夜行",
+			"type": "spell",
+			"cost": 6,
+			"rar": 2,
+			"cls": "neutral",
+			"text": "召喚 4 個 1/1 的好兄弟，你的所有手下 +1/+1。",
+			"auto_text": true,
+			"art_desc": "月亮下一整排提著燈籠的好兄弟排隊走過",
+			"play": [
+				{
+					"op": "summon",
+					"count": 4,
+					"id": "ghost"
+				},
+				{
+					"op": "buff_all",
+					"a": 1,
+					"h": 1
+				}
+			]
+		},
+		{
+			"id": "c_gs_tiger",
+			"series": "s_mya821oixi",
+			"name": "虎姑婆",
+			"type": "minion",
+			"cost": 5,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "包著頭巾假扮成阿婆的老虎，露出尖牙和尾巴",
+			"atk": 5,
+			"hp": 4,
+			"kw": [
+				"stealth",
+				"lifesteal"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_gs_snake",
+			"series": "s_mya821oixi",
+			"name": "蛇郎君",
+			"type": "minion",
+			"cost": 6,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "",
+			"auto_text": true,
+			"art_desc": "穿古裝的俊俏公子，下半身是盤起來的青蛇",
+			"atk": 5,
+			"hp": 5,
+			"kw": [
+				"shield",
+				"poison"
+			],
+			"spell_power": 0
+		},
+		{
+			"id": "c_gs_gate",
+			"series": "s_mya821oixi",
+			"name": "鬼門開",
+			"type": "field",
+			"cost": 3,
+			"rar": 3,
+			"cls": "neutral",
+			"text": "雙方在自己的回合結束時，召喚 1 個 1/1 的好兄弟。",
+			"auto_text": true,
+			"art_desc": "半開的大紅門，門縫透出綠光，好兄弟一個個飄出來",
+			"field": {
+				"k": "spawn",
+				"n": 1,
+				"id": "ghost"
+			}
+		},
+		{
+			"id": "c_gs_banyan",
+			"series": "s_mya821oixi",
+			"name": "千年老榕樹",
+			"type": "minion",
+			"cost": 8,
+			"rar": 4,
+			"cls": "neutral",
+			"text": "【打烊】召喚 2 個 1/1 的好兄弟，你的其他手下 +1/+1。",
+			"auto_text": true,
+			"art_desc": "掛滿氣根的大榕樹，樹幹上一張老臉，樹下綁著紅布條",
+			"atk": 5,
+			"hp": 9,
+			"kw": [
+				"taunt"
+			],
+			"spell_power": 0,
+			"end_turn": [
+				{
+					"op": "summon",
+					"count": 2,
+					"id": "ghost"
+				},
+				{
+					"op": "buff_others",
+					"a": 1,
+					"h": 1
 				}
 			]
 		}

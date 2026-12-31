@@ -318,6 +318,51 @@ def bg_thief(s, f):
     stars(s, f, [(18, 22), (27, 17), (38, 25), (14, 32)], "yellow2")
 
 
+def bg_ghost(s, f):
+    # 怪談：發青的大月亮、飄過去的烏雲、收攤後的攤位剪影和兩團鬼火（徽章裡是提著燈籠的好兄弟）
+    fill(s, DISC, "#141030")
+    fill(s, {(x, y) for (x, y) in DISC if y >= 40}, "#1e1642")
+    fill(s, GA.E(24, 30, 6.5, 6.5), "#d6efb8")
+    fill(s, GA.E(24, 30, 5.5, 5.5), "#eaf8cc")
+    fill(s, {(22, 28), (23, 28), (26, 32), (25, 33), (21, 32)}, "#b4d498")
+    drift = (f // 2) % 16
+    for (cx, cy, w) in ((14 + drift * 2, 27, 5), (2 + drift * 2, 33, 7), (30 + drift * 2, 31, 4)):
+        cx = 14 + (cx - 14) % 38
+        fill(s, GA.E(cx, cy, w, 1.6), "#2c2458")
+    stars(s, f, [(38, 24), (44, 30), (34, 27), (41, 37), (19, 38)], "#c8f0d8")
+    # 收攤後的攤位：兩頂棚子和一根電線桿的剪影
+    fill(s, GA.Pg([(15, 55), (15, 49), (19, 46), (26, 46), (29, 49), (29, 55)]), "#0a0818")
+    fill(s, GA.Pg([(34, 55), (34, 50), (38, 47), (46, 47), (49, 50), (49, 55)]), "#0a0818")
+    fill(s, GA.R(31, 42, 31, 55), "#0a0818")
+    fill(s, GA.R(28, 43, 34, 43), "#0a0818")
+    fill(s, {(x, y) for (x, y) in DISC if y >= 53}, "#0a0818")
+    # 鬼火：兩團一高一低，輪流竄
+    for i, (fx0, fy0) in enumerate(((19, 44), (45, 40))):
+        k = (f // 2 + i * 2) % 4
+        up = (0, 1, 2, 1)[k]
+        fill(s, GA.E(fx0, fy0, 1.8, 2.2), "#58e0c0")
+        fill(s, {(fx0, fy0 - 3 - j) for j in range(up + 1)} | {(fx0 + (1 if k % 2 else -1), fy0 - 2)}, "#58e0c0")
+        fill(s, {(fx0, fy0), (fx0, fy0 + 1)}, "#e0fff0")
+
+
+def fg_ghost(s, f):
+    # 前面飄著幾張冥紙，底下一層薄霧
+    for i, (x0, y0) in enumerate(((20, 22), (41, 26), (30, 20))):
+        t = (f + i * 11) % 32
+        x = x0 + (1, 0, -1, 0)[(t // 4) % 4]
+        y = y0 + t
+        tilt = (t // 4) % 2
+        paper = {(x, y), (x + 1, y), (x + 2, y), (x + tilt, y + 1), (x + 1 + tilt, y + 1), (x + 2 + tilt, y + 1)}
+        s.shape(paper & DISC, "tan2", o=False)
+        s.shape({(x + 1, y)} & DISC, "yellow1", o=False)
+    w = (f // 4) % 4
+    for (x, y) in DISC:
+        if y >= 51 and ((x + w * 2 + (y % 2) * 3) % 9) < 6 and (y > 51 or (x + w * 2) % 9 in (2, 3)):
+            p = s.px[y][x]
+            if p is not None and p != GA.K:
+                s.px[y][x] = tuple(int(p[i] + ((150, 200, 215)[i] - p[i]) * 0.3) for i in range(3)) + (255,)
+
+
 THEMES = {
     # 款式: (背景, 徽章裡的角色（動態卡面的圖名）, 角色的左上角, 前景)
     "lantern":  (bg_lantern, None, None, None),
@@ -330,6 +375,7 @@ THEMES = {
     "game":     (bg_game, "c_game_hot", (16, 22), None),
     "alley":    (bg_alley, "c_al_market", (16, 23), None),
     "thief":    (bg_thief, "c_th_thief", (16, 22), None),
+    "ghost":    (bg_ghost, "ghost", (16, 23), fg_ghost),
 }
 
 
@@ -419,7 +465,7 @@ def write_all(body, covers):
 def write_preview(out_dir, body, covers, z=4):
     from PIL import Image
     os.makedirs(out_dir, exist_ok=True)
-    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0", "game": "e8458b", "alley": "5b3a94", "thief": "2e3a59"}
+    tints = {"lantern": "b3261e", "stall": "d77070", "goldfish": "f0881c", "ice": "3e80e2", "wok": "403a54", "firework": "8050c2", "animals": "34a8a0", "game": "e8458b", "alley": "5b3a94", "thief": "2e3a59", "ghost": "241a3a"}
     bgc = (38, 30, 58)
 
     def comp(theme, f):
