@@ -104,9 +104,9 @@ static var CARDS: Dictionary = {
 		text = "【登場】召喚一個 1/1 的鍋貼小弟。", battlecry = {op = "summon", id = "lil", count = 1}},
 	sausage = {name = "香腸伯", art = "🌭", rar = 1, cost = 3, type = "minion", atk = 3, hp = 2,
 		text = "【登場】造成 1 點傷害。", target = "any", ai = {kind = "damage", n = 1},
-		battlecry = {op = "damage_target", n = 1}},
+		battlecry = {op = "damage_target", n = 1, shot = "sausage"}},
 	teppan = {name = "鐵板燒師傅", art = "🥘", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4,
-		text = "【打烊】對敵方英雄造成 1 點傷害。", end_turn = {op = "damage_enemy_hero", n = 1}},
+		text = "【打烊】對敵方英雄造成 1 點傷害。", end_turn = {op = "damage_enemy_hero", n = 1, shot = "fire"}},
 	stick = {name = "糖葫蘆刺客", art = "🍡", rar = 0, cost = 3, type = "minion", atk = 3, hp = 1, kw = ["charge"]},
 	mochi = {name = "麻糬力士", art = "🍙", rar = 0, cost = 4, type = "minion", atk = 4, hp = 5},
 	ring = {name = "套圈圈老闆", art = "🎯", rar = 1, cost = 4, type = "minion", atk = 3, hp = 5, kw = ["taunt"]},
@@ -116,7 +116,7 @@ static var CARDS: Dictionary = {
 	steak = {name = "牛排大胃王", art = "🥩", rar = 1, cost = 6, type = "minion", atk = 6, hp = 7},
 	bao = {name = "巨無霸割包", art = "🍔", rar = 2, cost = 7, type = "minion", atk = 6, hp = 8, kw = ["taunt"]},
 	dragon = {name = "舞龍舞獅", art = "🐲", rar = 3, cost = 8, type = "minion", atk = 7, hp = 7,
-		text = "【登場】對所有敵方手下造成 2 點傷害。", battlecry = {op = "damage_enemy_minions", n = 2}},
+		text = "【登場】對所有敵方手下造成 2 點傷害。", battlecry = {op = "damage_enemy_minions", n = 2, shot = "wave_quake"}},
 
 	stinky = {name = "臭豆腐小兵", art = "🧈", rar = 0, cost = 2, type = "minion", atk = 2, hp = 3},
 	eggcake = {name = "雞蛋糕寶寶", art = "🧁", rar = 0, cost = 1, type = "minion", atk = 2, hp = 1},
@@ -126,7 +126,7 @@ static var CARDS: Dictionary = {
 		text = "【打烊】抽一張牌。", end_turn = {op = "draw", n = 1}},
 	squid = {name = "烤魷魚船長", art = "🦑", rar = 2, cost = 5, type = "minion", atk = 5, hp = 4, kw = ["charge"]},
 	elder = {name = "臭豆腐長老", art = "🧙", rar = 3, cost = 6, type = "minion", atk = 4, hp = 6, kw = ["taunt"],
-		text = "【打烊】對所有敵人造成 1 點傷害。", end_turn = {op = "damage_all_enemies", n = 1}},
+		text = "【打烊】對所有敵人造成 1 點傷害。", end_turn = {op = "damage_all_enemies", n = 1, shot = "wave_stink"}},
 	fortune = {name = "財神爺", art = "🤑", rar = 4, cost = 7, type = "minion", atk = 5, hp = 7,
 		text = "【登場】你的銅板上限變成 10，並抽 2 張牌。", battlecry = [{op = "max_coins", n = 10}, {op = "draw", n = 2}]},
 
@@ -175,7 +175,7 @@ static var CARDS: Dictionary = {
 	# 新竹城隍廟篇
 	hc_gongwan = {name = "摔貢丸", art = "🍡", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, series = "war", only = "hsinchu",
 		text = "【登場】用力摔：造成 1 點傷害。", target = "any", ai = {kind = "damage", n = 1},
-		battlecry = {op = "damage_target", n = 1}},
+		battlecry = {op = "damage_target", n = 1, shot = "meatball"}},
 	hc_persimmon = {name = "風乾柿餅", art = "🍊", rar = 2, cost = 3, type = "minion", atk = 2, hp = 4, series = "war", only = "hsinchu",
 		text = "【打烊】越曬越甜：自己的攻擊力 +1。", end_turn = {op = "buff_self", a = 1, h = 0}},
 	hc_mifen = {name = "米粉當家", art = "🌬", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "hsinchu",
@@ -202,7 +202,7 @@ static var CARDS: Dictionary = {
 		text = "【登場】成雙成對：再召喚一艘 2/2 的天鵝船。", battlecry = {op = "summon", id = "bt_boat", count = 1}},
 	bt_ferryman = {name = "擺渡人", art = "🚣", rar = 4, cost = 6, type = "minion", atk = 4, hp = 5, series = "war", only = "bitan",
 		text = "【登場】送你過河：把一個敵方手下送回對手的手牌。", target = "enemy_minion", ai = {kind = "bounce"},
-		battlecry = {op = "bounce_target"}},
+		battlecry = {op = "bounce_target", shot = "wind"}},
 	# 景美夜市篇
 	jm_girl = {name = "米粉湯孫女", art = "👧", cost = 2, type = "minion", atk = 2, hp = 2},
 	jm_dad = {name = "米粉湯阿爸", art = "👨", cost = 3, type = "minion", atk = 3, hp = 3,
@@ -210,7 +210,7 @@ static var CARDS: Dictionary = {
 	jm_bao = {name = "生煎包", art = "🥟", rar = 1, cost = 2, type = "minion", atk = 2, hp = 2, kw = ["shield"], series = "war", only = "jingmei"},
 	jm_skewer = {name = "炭烤雞腿串", art = "🍢", rar = 2, cost = 3, type = "minion", atk = 2, hp = 3, series = "war", only = "jingmei",
 		text = "【登場】炭火噴濺：造成 2 點傷害。", target = "any", ai = {kind = "damage", n = 2},
-		battlecry = {op = "damage_target", n = 2}},
+		battlecry = {op = "damage_target", n = 2, shot = "fire"}},
 	jm_grandpa = {name = "米粉湯阿公", art = "👴", rar = 4, cost = 5, type = "minion", atk = 4, hp = 5, series = "war", only = "jingmei",
 		text = "【收攤】兒子接手：召喚 3/3 的米粉湯阿爸。阿爸收攤後，換 2/2 的孫女接手。", deathrattle = {op = "summon", id = "jm_dad", count = 1}},
 	# 戰役關卡用的領域（沒有 rar：不能收藏，只會出現在關卡裡）
@@ -241,32 +241,32 @@ static var CARDS: Dictionary = {
 	sale = {name = "跳樓大拍賣", art = "📢", rar = 2, cost = 4, type = "spell", text = "對所有敵方手下造成 2 點傷害。",
 		ai_cond = "enemy_min2", play = {op = "damage_enemy_minions", n = 2, spell = true}},
 	takeout = {name = "打包帶走", art = "🥡", rar = 2, cost = 5, type = "spell", text = "消滅一個手下。",
-		target = "minion", ai = {kind = "destroy"}, play = {op = "destroy_target"}},
+		target = "minion", ai = {kind = "destroy"}, play = {op = "destroy_target", shot = "@takeout"}},
 
 	fireworks = {name = "夜市煙火秀", art = "🎆", rar = 3, cost = 7, type = "spell", text = "對所有手下造成 4 點傷害。",
-		ai_cond = "fireworks", play = {op = "damage_all_minions", n = 4, spell = true}},
+		ai_cond = "fireworks", play = {op = "damage_all_minions", n = 4, spell = true, shot = "wave_boom"}},
 
 	# ---- 雞排阿伯 ----
 	pepper = {name = "撒胡椒", art = "🧂", rar = 0, cost = 1, type = "spell", cls = "chicken", text = "造成 2 點傷害。",
-		target = "any", ai = {kind = "damage", n = 2, spell = true}, play = {op = "damage_target", n = 2, spell = true}},
+		target = "any", ai = {kind = "damage", n = 2, spell = true}, play = {op = "damage_target", n = 2, spell = true, shot = "pepper"}},
 	apprentice = {name = "雞排學徒", art = "🐣", rar = 0, cost = 2, type = "minion", atk = 2, hp = 3, cls = "chicken",
 		text = "【重口味】你的法術傷害 +1。", spell_power = 1},
 	cutlet = {name = "爆漿雞排", art = "🍗", rar = 1, cost = 4, type = "spell", cls = "chicken", text = "造成 6 點傷害。",
-		target = "any", ai = {kind = "damage", n = 6, spell = true}, play = {op = "damage_target", n = 6, spell = true}},
+		target = "any", ai = {kind = "damage", n = 6, spell = true}, play = {op = "damage_target", n = 6, spell = true, shot = "@cutlet"}},
 	chili = {name = "噴火辣椒王", art = "🌶", rar = 1, cost = 4, type = "minion", atk = 4, hp = 4, cls = "chicken",
 		text = "【登場】造成 3 點傷害。", target = "any", ai = {kind = "damage", n = 3},
-		battlecry = {op = "damage_target", n = 3}},
+		battlecry = {op = "damage_target", n = 3, shot = "fire"}},
 	fryer = {name = "油鍋大爆炸", art = "💥", rar = 2, cost = 5, type = "spell", cls = "chicken", text = "對所有敵人造成 3 點傷害。",
-		ai_cond = "fryer", play = {op = "damage_all_enemies", n = 3, spell = true}},
+		ai_cond = "fryer", play = {op = "damage_all_enemies", n = 3, spell = true, shot = "wave_fire"}},
 
 	nugget = {name = "香雞塊小隊", art = "🍗", rar = 1, cost = 3, type = "minion", atk = 3, hp = 3, cls = "chicken",
-		text = "【登場】對敵方英雄造成 2 點傷害。", battlecry = {op = "damage_enemy_hero", n = 2}},
+		text = "【登場】對敵方英雄造成 2 點傷害。", battlecry = {op = "damage_enemy_hero", n = 2, shot = "ball"}},
 	sparks = {name = "油花四濺", art = "✨", rar = 2, cost = 2, type = "spell", cls = "chicken", text = "隨機對敵人造成 1 點傷害，共 4 次。",
 		play = {op = "damage_random_enemy", n = 1, times = 4, spell = true, shot = "oil"}},
 	master = {name = "鹹酥雞大師", art = "👨‍🍳", rar = 3, cost = 5, type = "minion", atk = 4, hp = 5, cls = "chicken",
 		text = "【重口味】你的法術傷害 +2。", spell_power = 2},
 	inferno = {name = "地獄辣雞排王", art = "👹", rar = 4, cost = 8, type = "minion", atk = 7, hp = 7, cls = "chicken",
-		text = "【登場】對所有敵人造成 3 點傷害。", battlecry = {op = "damage_all_enemies", n = 3}},
+		text = "【登場】對所有敵人造成 3 點傷害。", battlecry = {op = "damage_all_enemies", n = 3, shot = "wave_fire"}},
 
 	# ---- 珍奶女王 ----
 	shaker = {name = "搖搖杯店員", art = "🥤", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "boba",
@@ -299,7 +299,7 @@ static var CARDS: Dictionary = {
 	ginger = {name = "薑汁護衛", art = "🍵", rar = 1, cost = 4, type = "minion", atk = 3, hp = 5, cls = "tofu", kw = ["taunt"],
 		text = "【登場】你的英雄回復 2 點生命。", battlecry = {op = "heal_hero", n = 2}},
 	cane = {name = "阿嬤的藤條", art = "🎋", rar = 2, cost = 7, type = "spell", cls = "tofu", text = "消滅所有攻擊力 4 以上的手下。",
-		ai_cond = "cane", play = {op = "destroy_atk_ge", n = 4}},
+		ai_cond = "cane", play = {op = "destroy_atk_ge", n = 4, shot = "wave_slash"}},
 	redbean = {name = "紅豆湯圓", art = "🍡", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4, cls = "tofu", kw = ["taunt"],
 		text = "【收攤】你的英雄回復 3 點生命。", deathrattle = {op = "heal_hero", n = 3}},
 	jelly = {name = "仙草凍結界", art = "🛡", rar = 2, cost = 3, type = "spell", cls = "tofu", text = "你的所有手下獲得【鍋蓋】。",
@@ -311,36 +311,36 @@ static var CARDS: Dictionary = {
 
 	# ---- 剉冰小妹：凍住對手，再收拾動不了的敵人 ----
 	snowball = {name = "雪球", art = "⚪", rar = 0, cost = 1, type = "spell", cls = "ice", text = "造成 1 點傷害，並凍結目標。",
-		target = "enemy", ai = {kind = "freeze", min = 2}, play = [{op = "damage_target", n = 1, spell = true}, {op = "freeze_target"}]},
+		target = "enemy", ai = {kind = "freeze", min = 2}, play = [{op = "damage_target", n = 1, spell = true, shot = "snow"}, {op = "freeze_target"}]},
 	slushie = {name = "冰沙小弟", art = "🥤", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "ice",
-		text = "【登場】凍結一個敵方手下。", target = "enemy_minion", ai = {kind = "freeze"}, battlecry = {op = "freeze_target"}},
+		text = "【登場】凍結一個敵方手下。", target = "enemy_minion", ai = {kind = "freeze"}, battlecry = {op = "freeze_target", shot = "ice"}},
 	shatter = {name = "敲冰塊", art = "🔨", rar = 1, cost = 2, type = "spell", cls = "ice", text = "消滅一個被凍結的敵方手下。",
 		target = "frozen_enemy_minion", ai = {kind = "shatter"}, play = {op = "destroy_target"}},
 	popsicle = {name = "冰棒衛兵", art = "🍦", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4, cls = "ice", kw = ["taunt"],
 		text = "【收攤】凍結一個隨機敵方手下。", deathrattle = {op = "freeze_random"}},
 	coldwave = {name = "寒流來襲", art = "❄", rar = 2, cost = 4, type = "spell", cls = "ice", text = "對所有敵方手下造成 1 點傷害，然後凍結所有敵人。",
-		ai_cond = "freeze_all", play = [{op = "damage_enemy_minions", n = 1, spell = true}, {op = "freeze_enemies"}]},
+		ai_cond = "freeze_all", play = [{op = "damage_enemy_minions", n = 1, spell = true, shot = "wave_cold"}, {op = "freeze_enemies"}]},
 	mangoice = {name = "芒果冰騎士", art = "🥭", rar = 1, cost = 4, type = "minion", atk = 4, hp = 4, cls = "ice",
-		text = "【登場】對所有被凍結的敵人造成 2 點傷害。", battlecry = {op = "damage_frozen_enemies", n = 2}},
+		text = "【登場】對所有被凍結的敵人造成 2 點傷害。", battlecry = {op = "damage_frozen_enemies", n = 2, shot = "ice"}},
 	icemachine = {name = "剉冰機", art = "⚙", rar = 2, cost = 3, type = "minion", atk = 2, hp = 4, cls = "ice",
 		text = "【打烊】凍結一個隨機敵方手下。", end_turn = {op = "freeze_random"}},
 	snowgiant = {name = "雪花冰巨人", art = "⛄", rar = 3, cost = 6, type = "minion", atk = 5, hp = 6, cls = "ice", kw = ["taunt"],
 		text = "【登場】凍結所有敵人。抽一張牌。", battlecry = [{op = "freeze_enemies"}, {op = "draw", n = 1}]},
 	icelord = {name = "八寶冰大帝", art = "👑", rar = 4, cost = 8, type = "minion", atk = 6, hp = 7, cls = "ice",
 		text = "【登場】凍結所有敵人。\n【打烊】被凍結的敵人受到 2 點傷害。",
-		battlecry = {op = "freeze_enemies"}, end_turn = {op = "damage_frozen_enemies", n = 2}},
+		battlecry = {op = "freeze_enemies"}, end_turn = {op = "damage_frozen_enemies", n = 2, shot = "ice"}},
 
 	# ---- 撈金魚老闆：把對手的牌和手下撈過來 ----
 	scoopkid = {name = "撈魚小鬼", art = "🧒", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "goldfish",
 		text = "【登場】從對手的牌庫撈走一張牌。", battlecry = {op = "steal_deck", n = 1}},
 	papernet = {name = "紙網", art = "🥅", rar = 0, cost = 2, type = "spell", cls = "goldfish", text = "把一個手下撈回主人的手牌。",
-		target = "minion", ai = {kind = "bounce"}, play = {op = "bounce_target"}},
+		target = "minion", ai = {kind = "bounce"}, play = {op = "bounce_target", shot = "net"}},
 	bigscoop = {name = "大撈特撈", art = "🪣", rar = 1, cost = 4, type = "spell", cls = "goldfish", text = "從對手的手牌和牌庫各撈走一張牌。",
 		ai_cond = "steal_hand", play = [{op = "steal_hand", n = 1}, {op = "steal_deck", n = 1}]},
 	blackfish = {name = "黑金魚打手", art = "🐡", rar = 1, cost = 4, type = "minion", atk = 3, hp = 4, cls = "goldfish",
 		text = "【登場】如果你的手牌比對手多，獲得 +1/+1。", battlecry = {op = "buff_self_if", a = 1, h = 1, cond = "hand_more"}},
 	sweepnet = {name = "一網打盡", art = "🕸", rar = 2, cost = 5, type = "spell", cls = "goldfish", text = "把所有敵方手下撈回對手的手牌。",
-		ai_cond = "bounce_all", play = {op = "bounce_enemies"}},
+		ai_cond = "bounce_all", play = {op = "bounce_enemies", shot = "net"}},
 	abacus = {name = "算盤金魚", art = "🧮", rar = 1, cost = 2, type = "minion", atk = 2, hp = 3, cls = "goldfish",
 		text = "【登場】如果你的手牌比對手多，本回合多得到 1 枚銅板。", battlecry = {op = "coin_if", n = 1, cond = "hand_more"}},
 	dragoneye = {name = "龍睛金魚", art = "🐠", rar = 2, cost = 4, type = "minion", atk = 4, hp = 5, cls = "goldfish",
@@ -766,11 +766,18 @@ const SHOTS := {
 	card = "撲克牌", marble = "彈珠", dice = "骰子", token = "代幣", dart = "飛鏢", cork = "軟木塞", knife = "飛刀",
 	fire = "火球", oil = "油滴", pepper = "胡椒粉", food = "熱炒", ball = "地瓜球", roach = "蟑螂",
 	ice = "冰晶", snow = "雪球", wisp = "鬼火", joss = "冥紙", net = "漁網", claw = "夾爪", hand = "水鬼的手", wind = "一陣風",
-	heart = "愛心", star = "星星", coin = "銅板",
+	heart = "愛心", star = "星星", coin = "銅板", sausage = "香腸", meatball = "貢丸",
 }
+## 橫掃整排的波：全體效果用的（WAVE_OPS），一樣寫在 shot。圖是 scripts/fx.gd 的 Wave 畫的。
+const WAVES := {
+	wave_fire = "火浪", wave_cold = "寒氣", wave_water = "水花", wave_quake = "震波", wave_slash = "刀光",
+	wave_grudge = "怨氣", wave_stink = "臭氣", wave_boom = "煙火",
+}
+const WAVE_OPS := ["damage_enemy_minions", "bounce_enemies", "destroy_enemies", "damage_all_enemies", "freeze_enemies", "damage_all_minions",
+	"destroy_atk_ge", "damage_frozen_enemies", "damage_own_others", "buff_dolls", "buff_others", "buff_all", "give_shield_all", "buff_shielded"]
 const SHOT_DEFAULT := {
 	damage_random_enemy = "fire", damage_random_minion = "fire", destroy_random = "knife", freeze_random = "ice",
-	steal_minion = "net", gust = "wind", curse = "joss",
+	steal_minion = "net", gust = "wind", curse = "joss", freeze_enemies = "wave_cold",
 }
 ## 可以指定投擲物的效果：會飛向某個角色（或對手牌庫）的那些。
 const SHOT_OPS := ["damage_target", "heal_target", "buff_target", "destroy_target", "set_atk_target", "freeze_target", "give_shield_target", "bounce_target",
@@ -1080,8 +1087,12 @@ static func _build_card(c: Dictionary):
 						step.cap = cap
 			if e.get("night", false) == true and not NO_CNT_OPS.has(op):   # 【深夜】才發動
 				step.night = true
-			if SHOT_OPS.has(op) and SHOTS.has(str(e.get("shot", ""))):   # 演出時丟出去的東西
-				step.shot = str(e.shot)
+			var sh := str(e.get("shot", ""))   # 演出時丟出去的東西：小圖、橫掃的波（全體效果才有），或這張卡自己的圖
+			if SHOT_OPS.has(op):
+				if SHOTS.has(sh) or (WAVES.has(sh) and WAVE_OPS.has(op)):
+					step.shot = sh
+				elif sh == "self":
+					step.shot = "@" + str(c.get("id", ""))
 			if rolled and not DICE_OPS.has(op):
 				var lo := _int(e.get("lo"), 1, 6, 1)
 				var hi := _int(e.get("hi"), 1, 6, 6)
@@ -1216,8 +1227,8 @@ static func pick_lists(d: Dictionary) -> Array:
 
 ## 這個效果演出時丟什麼：自己指定的、那種效果預設的，都沒有就是空字串（飛光球）。
 static func shot_of(e: Dictionary) -> String:
-	var s := str(e.get("shot", ""))
-	return s if SHOTS.has(s) else str(SHOT_DEFAULT.get(str(e.get("op", "")), ""))
+	var s := str(e.get("shot", ""))   # "@<卡片 id>" 是丟那張卡的圖
+	return s if SHOTS.has(s) or WAVES.has(s) or s.begins_with("@") else str(SHOT_DEFAULT.get(str(e.get("op", "")), ""))
 
 
 ## 這張卡有沒有【深夜】才發動的效果。

@@ -2739,7 +2739,9 @@
 		"wind": "一陣風",
 		"heart": "愛心",
 		"star": "星星",
-		"coin": "銅板"
+		"coin": "銅板",
+		"sausage": "香腸",
+		"meatball": "貢丸"
 	},
 	"shot_ops": [
 		"damage_target",
@@ -2780,8 +2782,35 @@
 		"freeze_random": "ice",
 		"steal_minion": "net",
 		"gust": "wind",
-		"curse": "joss"
+		"curse": "joss",
+		"freeze_enemies": "wave_cold"
 	},
+	"waves": {
+		"wave_fire": "火浪",
+		"wave_cold": "寒氣",
+		"wave_water": "水花",
+		"wave_quake": "震波",
+		"wave_slash": "刀光",
+		"wave_grudge": "怨氣",
+		"wave_stink": "臭氣",
+		"wave_boom": "煙火"
+	},
+	"wave_ops": [
+		"damage_enemy_minions",
+		"bounce_enemies",
+		"destroy_enemies",
+		"damage_all_enemies",
+		"freeze_enemies",
+		"damage_all_minions",
+		"destroy_atk_ge",
+		"damage_frozen_enemies",
+		"damage_own_others",
+		"buff_dolls",
+		"buff_others",
+		"buff_all",
+		"give_shield_all",
+		"buff_shielded"
+	],
 	"series": [
 		{
 			"id": "base",

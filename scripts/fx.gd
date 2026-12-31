@@ -298,3 +298,149 @@ class Die extends Control:
 			var p := Vector2(i % 3 - 1, i / 3 - 1) * side * 0.27
 			# 一點是紅色的大圓點，跟夜市攤子上的骰子一樣；四點也是紅的
 			draw_circle(p, side * (0.15 if face == 1 else 0.092), Color("d9303e") if face == 1 or face == 4 else Color("3a2416"), true, -1.0, true)
+
+
+## 橫掃整排的波（全體效果的演出）。原點在這一排的左端、高度在手下中間，往右掃 length 這麼長。
+## prog：浪頭走到哪（0～1，外面的 Tween 推）；fade：掃完之後淡掉（1→0）。
+## kind：fire 火浪｜cold 寒氣｜water 水花｜quake 震波｜slash 刀光｜grudge 怨氣｜stink 臭氣｜boom 煙火
+class Wave extends Control:
+	const H := 58.0   # 一排手下的半高
+	var kind := "fire"
+	var length := 400.0
+	var prog := 0.0
+	var fade := 1.0
+	var t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(dt: float) -> void:
+		t += dt
+		queue_redraw()
+
+	## 固定的亂數：同一格每次畫都一樣，畫面才不會亂跳。
+	func rnd(i: int, k: float = 1.0) -> float:
+		return fposmod(sin(i * 12.9898 + k * 78.233) * 43758.5453, 1.0)
+
+	func flame(base: Vector2, h: float, a: float) -> void:
+		var lean := sin(t * 16.0 + base.x * 0.05) * h * 0.12
+		for layer in 3:
+			var k: float = [1.0, 0.68, 0.38][layer]
+			var col: Color = [Color("ff5a1f"), Color("ffb62e"), Color("fff2a8")][layer]
+			var w := h * 0.3 * k
+			draw_colored_polygon(PackedVector2Array([base + Vector2(-w, 0), base + Vector2(-w * 0.7, -h * k * 0.45),
+				base + Vector2(lean * k, -h * k), base + Vector2(w * 0.7, -h * k * 0.45), base + Vector2(w, 0)]), Color(col, a))
+
+	func mist(x: float, main: Color, lite: Color) -> void:
+		var n := int(length / 44.0) + 1
+		for i in n:   # 掃過的地方留著淡淡的霧，慢慢往上散
+			var px := i * 44.0 + 10.0
+			if px > x:
+				break
+			draw_circle(Vector2(px, (rnd(i, 5.0) * 2.0 - 1.0) * H * 0.6 - (1.0 - fade) * 16.0), 20.0 + rnd(i, 6.0) * 10.0, Color(main, 0.24 * fade))
+		if prog < 1.0:   # 浪頭：一大團滾過去
+			for i in 10:
+				var p := Vector2(x - 6.0 - rnd(i) * 76.0, (rnd(i, 2.0) * 2.0 - 1.0) * H * 0.85 + sin(t * 7.0 + i) * 5.0)
+				draw_circle(p, 16.0 + rnd(i, 3.0) * 16.0, Color(main, 0.34))
+			for i in 4:
+				draw_circle(Vector2(x + sin(t * 9.0 + i) * 4.0, (i - 1.5) * H * 0.5), 15.0, Color(lite, 0.55))
+
+	func _draw() -> void:
+		var x := prog * length
+		match kind:
+			"fire":
+				for i in int(length / 26.0) + 1:   # 掃過的地面留一排小火苗
+					var px := (i + 0.5) * 26.0
+					if px > x:
+						break
+					flame(Vector2(px, H - 4.0), (26.0 + 22.0 * rnd(i)) * fade * (0.75 + 0.25 * sin(t * 18.0 + i)), 0.9 * fade)
+				if prog < 1.0:   # 浪頭：一道火牆
+					for i in range(5, -1, -1):
+						flame(Vector2(x - i * 14.0, H), H * 1.9 * (1.0 - i * 0.13) * (0.84 + 0.16 * sin(t * 22.0 + i * 1.7)), 1.0 - i * 0.1)
+			"cold":
+				mist(x, Color("a8dcf5"), Color("ffffff"))
+				draw_line(Vector2(0, H - 4.0), Vector2(x, H - 4.0), Color(0.75, 0.92, 1.0, 0.75 * fade), 4.0)
+				for i in int(length / 30.0) + 1:   # 結出來的冰晶
+					var px := i * 30.0 + 14.0
+					if px > x:
+						break
+					var c := Vector2(px, (rnd(i, 7.0) * 2.0 - 1.0) * H * 0.7)
+					var s := 4.0 + rnd(i, 8.0) * 5.0
+					draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s * 1.5), c + Vector2(s, 0), c + Vector2(0, s * 1.5), c + Vector2(-s, 0)]), Color(1, 1, 1, 0.9 * fade))
+			"grudge":
+				mist(x, Color("5a2a8a"), Color("2a1640"))
+				if prog < 1.0:   # 霧裡的幾張臉
+					for i in 3:
+						var c := Vector2(x - 14.0 - i * 26.0, (i - 1) * H * 0.55 + sin(t * 8.0 + i * 2.0) * 6.0)
+						draw_circle(c, 15.0, Color("1c0f2c", 0.9))
+						draw_circle(c + Vector2(-5, -2), 2.6, Color("ff5a6e"))
+						draw_circle(c + Vector2(5, -2), 2.6, Color("ff5a6e"))
+						draw_rect(Rect2(c + Vector2(-3, 5), Vector2(6, 3)), Color("ff5a6e", 0.8))
+			"stink":
+				mist(x, Color("8fbf4a"), Color("d6e88a"))
+				for i in int(length / 52.0) + 1:   # 冒上來的臭氣線
+					var px := i * 52.0 + 26.0
+					if px > x:
+						break
+					var pts := PackedVector2Array()
+					for k in 6:
+						pts.append(Vector2(px + sin(t * 6.0 + k * 1.3 + i) * 7.0, H * 0.5 - k * 16.0 - (1.0 - fade) * 14.0))
+					draw_polyline(pts, Color("5f8f2a", 0.8 * fade), 3.0)
+			"water":
+				draw_line(Vector2(0, H - 4.0), Vector2(x, H - 4.0), Color("7cc8ff", 0.7 * fade), 6.0)
+				for i in int(length / 26.0) + 1:   # 濺起來又落下的水珠
+					var px := i * 26.0 + 12.0
+					if px > x:
+						break
+					var ph := fposmod(t * 1.9 + rnd(i), 1.0)
+					draw_circle(Vector2(px, H - 8.0 - sin(ph * PI) * (30.0 + rnd(i, 2.0) * 46.0)), 4.0, Color("bfe6ff", fade))
+				if prog < 1.0:   # 浪頭：一道捲起來的水牆
+					draw_colored_polygon(PackedVector2Array([Vector2(x - 70, H), Vector2(x - 26, -H * 0.45), Vector2(x + 4, -H * 0.85),
+						Vector2(x + 26, -H * 0.4), Vector2(x + 8, -H * 0.3), Vector2(x + 12, H)]), Color("3fa0e8", 0.82))
+					draw_colored_polygon(PackedVector2Array([Vector2(x - 48, H), Vector2(x - 18, -H * 0.2), Vector2(x + 2, -H * 0.5), Vector2(x - 2, H)]), Color("8fd3ff", 0.8))
+					for i in 6:
+						draw_circle(Vector2(x + rnd(i) * 26.0, -H * 0.85 + rnd(i, 2.0) * 22.0 + sin(t * 14.0 + i) * 3.0), 5.0 + rnd(i, 3.0) * 4.0, Color(1, 1, 1, 0.92))
+			"quake":
+				var pts := PackedVector2Array()   # 地上的裂縫，從左邊一路裂到浪頭
+				var px := 0.0
+				var k := 0
+				while px < x:
+					pts.append(Vector2(px, H - 6.0 + (rnd(k) * 2.0 - 1.0) * 10.0))
+					px += 18.0
+					k += 1
+				pts.append(Vector2(x, H - 6.0))
+				if pts.size() >= 2:
+					draw_polyline(pts, Color("3a2416", fade), 7.0)
+					draw_polyline(pts, Color("f8c832", 0.9 * fade), 2.5)
+				if prog < 1.0:   # 浪頭：地面拱起來，石頭往上噴
+					draw_colored_polygon(PackedVector2Array([Vector2(x - 38, H), Vector2(x - 8, H - 34), Vector2(x + 8, H - 24), Vector2(x + 28, H)]), Color("8a5a34"))
+					draw_colored_polygon(PackedVector2Array([Vector2(x - 24, H), Vector2(x - 6, H - 22), Vector2(x + 4, H - 14), Vector2(x + 14, H)]), Color("c89a5a"))
+					for i in 7:
+						var ph := fposmod(t * 2.6 + rnd(i), 1.0)
+						var p := Vector2(x - 34.0 + rnd(i, 2.0) * 56.0 - ph * 22.0, H - 22.0 - sin(ph * PI) * (44.0 + rnd(i, 3.0) * 56.0))
+						var s := 5.0 + rnd(i, 4.0) * 7.0
+						draw_rect(Rect2(p - Vector2(s, s) / 2.0, Vector2(s, s)), Color("6b4526"))
+			"slash":
+				var tail := maxf(0.0, x - 300.0) if prog < 1.0 else lerpf(maxf(0.0, length - 300.0), length, 1.0 - fade)
+				var a := Vector2(tail, lerpf(-H * 0.3, H * 0.3, tail / maxf(length, 1.0)))
+				var b := Vector2(x, lerpf(-H * 0.3, H * 0.3, prog))
+				draw_colored_polygon(PackedVector2Array([a, b + Vector2(-6, -13), b + Vector2(16, 2), b + Vector2(-6, 13)]), Color("9fe8ff", 0.55 * fade))
+				draw_colored_polygon(PackedVector2Array([a, b + Vector2(-4, -6), b + Vector2(12, 1), b + Vector2(-4, 6)]), Color(1, 1, 1, fade))
+			"boom":
+				var cols := [Color("ff5a6e"), Color("ffd23f"), Color("7ce2d2"), Color("c9a6ff")]
+				for i in int(length / 64.0) + 1:   # 一朵一朵接著開
+					var px := i * 64.0 + 32.0
+					if px > x:
+						break
+					var q := clampf((x - px) / 150.0, 0.0, 1.0)
+					var c := Vector2(px, (rnd(i, 3.0) * 2.0 - 1.0) * H * 0.55)
+					var col: Color = cols[i % cols.size()]
+					for ray in 12:
+						var dir := Vector2.from_angle(ray * TAU / 12.0 + rnd(i) * 3.0)
+						for step in 3:
+							var rr := (12.0 + 44.0 * q) * (1.0 - step * 0.26)
+							var s := 8.0 - step * 1.8
+							draw_rect(Rect2(c + dir * rr + Vector2(0, q * q * 10.0) - Vector2(s, s) / 2.0, Vector2(s, s)), Color(col, (1.0 - q * 0.2) * fade * (1.0 - step * 0.2)))
+					draw_circle(c, 10.0 * (1.0 - q * 0.7), Color(1, 1, 1, fade))
+				if prog < 1.0:
+					draw_rect(Rect2(Vector2(x - 3, H * 0.2), Vector2(6, H * 0.8)), Color("fff2a8", 0.8))

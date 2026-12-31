@@ -244,8 +244,10 @@ def clean(data, base):
                         step["dice"] = e["dice"]
                 if e.get("night") is True and e["op"] not in base.get("no_cnt_ops", ()):   # 【深夜】（第 6 回合起）才發動
                     step["night"] = True
-                if e.get("shot") in base.get("shots", {}) and e["op"] in base.get("shot_ops", ()):   # 演出時丟出去的東西
-                    step["shot"] = e["shot"]
+                if e["op"] in base.get("shot_ops", ()):   # 演出時丟出去的東西：小圖、這張卡的圖，全體效果還可以是橫掃的波
+                    sh = e.get("shot")
+                    if sh in base.get("shots", {}) or sh == "self" or (sh in base.get("waves", {}) and e["op"] in base.get("wave_ops", ())):
+                        step["shot"] = sh
                 if e.get("cnt"):   # 看本場紀錄：每做過 N 次多一份（per、cap），或做過 N 次以上才發動（need）
                     rng = base.get("cnt_range", {})
                     if e["cnt"] not in base.get("counts", {}) or e["op"] in base.get("no_cnt_ops", ()):

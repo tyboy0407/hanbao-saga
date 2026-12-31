@@ -7958,11 +7958,15 @@ func apply_fx(m: Dictionary) -> void:
 			field_pulse()
 		"die":
 			death_fx(int(m.get("u", 0)), str(m.get("id", "")))
+		"wave":
+			var wu = m.get("us", [])
+			if wu is Array and wu.size() <= 20 and wu.all(func(u) -> bool: return (u is int or u is float) and int(u) > 0) and WAVE_COL.has(str(m.get("s", ""))):
+				play_wave(str(m.s), wu.map(func(u) -> int: return int(u)), clampf(float(m.get("d", 0.45)), 0.1, 1.0))
 		"shot":
 			var sa = m.get("a", 0)
 			var sb = m.get("b", 0)
 			var sn := str(m.get("s", ""))
-			if spot_ok(sa) and spot_ok(sb) and (sn == "" or SHOT_COL.has(sn)):
+			if spot_ok(sa) and spot_ok(sb) and (sn == "" or SHOT_COL.has(sn) or (sn.begins_with("@") and shot_tex(sn) != null)):
 				play_shot(sa if sa is String else int(sa), sb if sb is String else int(sb), sn, clampf(float(m.get("d", 0.3)), 0.1, 1.0),
 					clampf(float(m.get("w", 0.0)), 0.0, 2.0), Color.from_string(str(m.get("c", "ff7a3d")), Color("ff7a3d")))
 
@@ -9424,6 +9428,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 	var my := P(pi)
 	var en := P(1 - pi)
 	var told: Array = []   # 這一串裡已經報過數字的本場紀錄
+	var waved: Array = []   # 這一串裡已經掃過的波（同一種只掃一次）
 	for step_i in list.size():
 		var e: Dictionary = list[step_i]
 		if e.op == "roll":
@@ -9476,6 +9481,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 		var n: int = roll if by_dice == "n" else int(e.get("n", 0))
 		if e.get("spell", false):
 			n = sdmg(pi, n)
+		await step_fx(pi, e, me, target, waved)   # 有自己的投擲物或橫掃波的：先演再生效
 		match e.op:
 			"gain_coin":
 				my.coins += n
@@ -12990,15 +12996,22 @@ func op_color(op: String) -> Color:
 const SHOT_COL := {card = "ffffff", marble = "a8dcf5", dice = "ffffff", token = "bdbbcf", dart = "f8c832", cork = "dca052", knife = "bdbbcf",
 	fire = "ffb62e", oil = "f8c832", pepper = "f4e0ba", food = "4ca848", ball = "f6a02e", roach = "9c643a", ice = "a8dcf5", snow = "ffffff",
 	wisp = "7ce2d2", joss = "dca052", net = "f272a2", claw = "bdbbcf", hand = "34a8a0", wind = "e8f8ff", heart = "f272a2", star = "f8c832", coin = "f8c832",
-	cardback = "8050c2", copy = "a8dcf5"}
-const SHOT_SPIN := ["card", "dice", "token", "coin", "marble", "ball", "snow", "joss", "star", "cardback", "copy", "pepper", "food", "cork"]   # 轉著飛的；其他的頭朝前
+	sausage = "e0523a", meatball = "f4e0ba", cardback = "8050c2", copy = "a8dcf5"}
+const SHOT_SPIN := ["card", "dice", "token", "coin", "marble", "ball", "snow", "joss", "star", "cardback", "copy", "pepper", "food", "cork", "sausage", "meatball"]   # 轉著飛的；其他的頭朝前
 const SHOT_DROP := ["claw"]   # 從目標的正上方降下來
 const SUMMON_RUN := ["cat", "c_mxeovnktiv", "c_mxlircn4z5", "c_mxoo3fzfkx", "c_mxoo8xuco3", "c_mxepwetuuo"]   # 被召喚時從旁邊跑進來的（貓狗蟲）
 
-var shot_log: Array = []   # 最近丟過的投擲物（測試用）：[從哪裡, 到哪裡, 代號]
+const WAVE_COL := {wave_fire = "ff7a3d", wave_cold = "a8dcf5", wave_water = "7cc8ff", wave_quake = "c89a5a", wave_slash = "ffffff",
+	wave_grudge = "9a5ad6", wave_stink = "a8cf5a", wave_boom = "ffd23f"}
+const WAVE_SND := {wave_fire = "power_fire", wave_cold = "power_ice", wave_water = "bounce", wave_quake = "minion_land_big", wave_slash = "attack_swing",
+	wave_grudge = "debuff", wave_stink = "debuff", wave_boom = "hit_big"}
+
+var shot_log: Array = []   # 最近丟過的投擲物（測試用）：[從哪裡, 到哪裡, 代號]；橫掃的波是 ["wave", [uid…], 代號]
 
 
 func shot_tex(shot: String) -> Texture2D:
+	if shot.begins_with("@"):   # 丟的是某張卡的圖
+		return art_tex(shot.substr(1)) if DB.CARDS.has(DB.base_of(shot.substr(1))) else null
 	var key := "shot/" + shot
 	if not tex_cache.has(key):
 		var path := "res://art/shot/%s.png" % shot
@@ -13046,12 +13059,12 @@ func fly_shot(a: Vector2, b: Vector2, shot: String, dur: float, col: Color = Col
 	if tex == null:
 		orb(a, b, col, dur)
 		return
-	var spin := SHOT_SPIN.has(shot)
+	var spin := SHOT_SPIN.has(shot) or shot.begins_with("@")
 	var drop := SHOT_DROP.has(shot)
 	if drop:
 		a = b + Vector2(0, -250)
 	var o := FX.Orb.new()
-	o.color = Color(str(SHOT_COL[shot]))
+	o.color = Color(str(SHOT_COL[shot])) if SHOT_COL.has(shot) else col
 	o.r = 6.0
 	o.position = a
 	o.z_index = 26
@@ -13174,48 +13187,157 @@ func effect_fx(pi: int, eff, src, target, skip: int = 0, spell: bool = false) ->
 		snd("spell_cast", 0.9, 1.0, 0.05)
 	var my := P(pi)
 	var en := P(1 - pi)
-	var shots := {}   # uid -> [顏色, 投擲物]
+	var shots := {}   # uid -> 顏色
+	var claimed := {}   # 有自己的投擲物或橫掃波的步驟會打到的：等那個效果發動時才演（見 step_fx），這裡不飛光球
 	for e in (eff if eff is Array else [eff]):
 		if DB.DICE_OPS.has(e.op):
 			break   # 骰子還沒擲，不知道會中哪一個：等擲完再演（見 roll_shots）
 		if cnt_times(e, pi) <= 0:
 			continue   # 本場紀錄還不夠：這個效果不會發動
 		var col := op_color(e.op)
-		var hit: Array = []
-		match e.op:
-			"damage_target", "heal_target", "buff_target", "destroy_target", "set_atk_target", "freeze_target", "give_shield_target", "bounce_target":
-				if target != null:
-					hit = [target]
-			"damage_enemy_minions", "bounce_enemies", "destroy_enemies":
-				hit = en.board
-			"damage_all_enemies", "freeze_enemies":
-				hit = [en.hero] + en.board
-			"damage_enemy_hero":
-				hit = [en.hero]
-			"damage_all_minions":
-				hit = all_minions()
-			"destroy_atk_ge":
-				hit = all_minions().filter(func(m: Dictionary) -> bool: return m.atk >= int(e.get("n", 0)))
-			"damage_frozen_enemies":
-				hit = ([en.hero] + en.board).filter(is_frozen)
-			"damage_own_others":
-				hit = my.board
-			"buff_dolls":
-				hit = my.board.filter(func(m: Dictionary) -> bool: return DB.CARDS[m.id].has("doll"))
-			"heal_hero":
-				hit = [my.hero]
-			"buff_others", "buff_all", "give_shield_all":
-				hit = my.board
-			"buff_shielded":
-				hit = my.board.filter(func(m: Dictionary) -> bool: return m.shield)
-		for t in hit:
-			if t.uid != skip and not shots.has(t.uid) and nodes.has(t.uid):
-				shots[t.uid] = [col, DB.shot_of(e)]
+		var own := DB.shot_of(e) != ""
+		for t in fx_hits(pi, e, target):
+			if own:
+				claimed[t.uid] = true
+			elif t.uid != skip and not shots.has(t.uid) and nodes.has(t.uid):
+				shots[t.uid] = col
+	for u in claimed:
+		shots.erase(u)
 	if shots.is_empty():
 		return
 	for u in shots:
-		throw_shot(src, u, str(shots[u][1]), 0.26, 0.0, shots[u][0])
+		throw_shot(src, u, "", 0.26, 0.0, shots[u])
 	await wait(0.28)
+
+
+## 目標在發動前就知道的效果（指定目標、全體）會影響到誰。隨機挑的不算：那些在發動的當下才決定。
+func fx_hits(pi: int, e: Dictionary, target) -> Array:
+	var my := P(pi)
+	var en := P(1 - pi)
+	match e.op:
+		"damage_target", "heal_target", "buff_target", "destroy_target", "set_atk_target", "freeze_target", "give_shield_target", "bounce_target":
+			return [target] if target != null else []
+		"damage_enemy_minions", "bounce_enemies", "destroy_enemies":
+			return en.board.duplicate()
+		"damage_all_enemies", "freeze_enemies":
+			return [en.hero] + en.board
+		"damage_enemy_hero":
+			return [en.hero]
+		"damage_all_minions":
+			return all_minions()
+		"destroy_atk_ge":
+			return all_minions().filter(func(m: Dictionary) -> bool: return m.atk >= int(e.get("n", 0)))
+		"damage_frozen_enemies":
+			return ([en.hero] + en.board).filter(is_frozen)
+		"damage_own_others", "buff_others", "buff_all", "give_shield_all":
+			return my.board.duplicate()
+		"buff_dolls":
+			return my.board.filter(func(m: Dictionary) -> bool: return DB.CARDS[m.id].has("doll"))
+		"heal_hero":
+			return [my.hero]
+		"buff_shielded":
+			return my.board.filter(func(m: Dictionary) -> bool: return m.shield)
+	return []
+
+
+## 一個效果步驟發動前的演出：它有自己的投擲物就丟向每個目標，是橫掃的波就掃過整排。等演完才回來。
+## 什麼時機發動的都會演（登場、收攤、打烊、暗招……）。waved：這一串效果裡已經掃過的波，同一種不掃第二次。
+func step_fx(pi: int, e: Dictionary, me, target, waved: Array) -> void:
+	if dry or fast_sim:
+		return
+	var shot := DB.shot_of(e)
+	if shot == "":
+		return
+	var hit := fx_hits(pi, e, target).filter(func(t: Dictionary) -> bool: return t.hp > 0 and nodes.has(t.uid))
+	if hit.is_empty():
+		return
+	if DB.WAVES.has(shot):
+		if waved.has(shot):
+			return
+		waved.append(shot)
+		await wave_fx(shot, uids(hit))
+		return
+	var k := 0
+	for t in hit:
+		if me != null and t.uid == me.uid:
+			continue
+		throw_shot(fx_src(pi, me), t.uid, shot, 0.28, 0.05 * k, op_color(e.op))
+		k += 1
+	if k > 0 and not quiet():
+		await wait(0.3 + 0.05 * (k - 1))
+
+
+## 一道波掃過 us 這些角色（uid）。連線對戰時對手那邊也會演。等它掃完才回來。
+func wave_fx(kind: String, us: Array, dur: float = 0.45) -> void:
+	if dry or fast_sim or us.is_empty():
+		return
+	shot_log.append(["wave", us.duplicate(), kind])
+	if shot_log.size() > 60:
+		shot_log.pop_front()
+	net_fx({k = "wave", s = kind, us = us, d = dur})
+	if quiet():
+		return
+	play_wave(kind, us, dur)
+	await wait(dur + 0.06)
+
+
+## 這一台機器上演出一道波：手下照哪一邊分成一排一排，每排由左掃到右；攤販被掃到的話身上炸一下。
+func play_wave(kind: String, us: Array, dur: float) -> void:
+	if quiet() or G.is_empty() or not WAVE_COL.has(kind):
+		return
+	var col := Color(str(WAVE_COL[kind]))
+	var rows := {}
+	var bosses: Array = []
+	for u in us:
+		var ch = find_char(int(u))
+		if ch == null or not nodes.has(int(u)):
+			continue
+		if ch.is_hero:
+			bosses.append(int(u))
+		else:
+			if not rows.has(ch.owner):
+				rows[ch.owner] = []
+			rows[ch.owner].append(int(u))
+	snd(str(WAVE_SND[kind]), 0.9, 1.0, 0.05)
+	for side in rows:
+		var x0 := INF
+		var x1 := -INF
+		var y := 0.0
+		for u in rows[side]:
+			var p := char_pos(u)
+			x0 = minf(x0, p.x)
+			x1 = maxf(x1, p.x)
+			y = p.y
+		x0 -= 96.0
+		x1 += 96.0
+		var w := FX.Wave.new()
+		w.kind = kind.trim_prefix("wave_")
+		w.length = x1 - x0
+		w.position = Vector2(x0, y)
+		w.z_index = 24
+		fx.add_child(w)
+		var tw := w.create_tween()
+		tw.tween_property(w, "prog", 1.0, dur * speed)
+		tw.tween_property(w, "fade", 0.0, 0.38 * speed)
+		tw.tween_callback(w.queue_free)
+		for u in rows[side]:
+			wave_hit(kind, u, col, dur * (char_pos(u).x - x0) / (x1 - x0), false)
+	for u in bosses:
+		wave_hit(kind, u, col, dur * (0.5 if rows.is_empty() else 0.9), true)
+
+
+## 波掃到某個角色的那一下：身上噴一把粒子（震波還會晃一下）。
+func wave_hit(kind: String, u: int, col: Color, delay: float, big: bool) -> void:
+	var gid := game_id
+	get_tree().create_timer(maxf(0.01, delay * speed)).timeout.connect(func() -> void:
+		if gid != game_id or G.is_empty() or not nodes.has(u) or not is_instance_valid(nodes[u]):
+			return
+		var p := char_pos(u)
+		burst(p, col, 18 if big else 9, 230.0 if big else 170.0, 0.45, 6.0 if big else 5.0, -120.0 if kind != "wave_quake" else 420.0)
+		if big:
+			ring(p, col, 20.0, 84.0, 0.3, 6.0)
+		if kind == "wave_quake" or big:
+			shake(nodes[u], false))
 
 
 const DICE_AT := [Vector2(884, 500), Vector2(884, 66)]   # 骰子停在誰那一邊：攤販能力的右邊，不會蓋到手下
@@ -16535,7 +16657,7 @@ func dev_dumpdb(path: String) -> void:
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
 		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS, picks = DB.PICKS, secrets = DB.SECRETS, quests = DB.QUESTS,
 		counts = DB.COUNTS, per_args = DB.PER_ARGS, cnt_range = DB.CNT_RANGE, no_cnt_ops = DB.NO_CNT_OPS,
-		shots = DB.SHOTS, shot_ops = DB.SHOT_OPS, shot_default = DB.SHOT_DEFAULT,
+		shots = DB.SHOTS, shot_ops = DB.SHOT_OPS, shot_default = DB.SHOT_DEFAULT, waves = DB.WAVES, wave_ops = DB.WAVE_OPS,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -23760,11 +23882,17 @@ func dev_uitest_shot() -> void:
 			play = [{op = "damage_target", n = 1.0, shot = "snow"}]},
 		{id = "c_sx_plain", name = "測試光球", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "造成 1 點傷害。",
 			play = [{op = "damage_target", n = 1.0}]},
+		{id = "c_sx_wave", name = "測試火浪", type = "spell", cost = 1.0, rar = 0.0, text = "對所有敵人造成 1 點傷害。",
+			play = [{op = "damage_all_enemies", n = 1.0, shot = "wave_fire"}]},
+		{id = "c_sx_wbad", name = "測試單體波", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "造成 1 點傷害。",
+			play = [{op = "damage_target", n = 1.0, shot = "wave_fire"}]},
+		{id = "c_sx_self", name = "測試丟自己", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "造成 1 點傷害。",
+			play = [{op = "damage_target", n = 1.0, shot = "self"}]},
 	]})
 	var cards := DB.CARDS
 	dev_check("每一種投擲物都有圖，預設的和可以指定的效果都對得上", DB.SHOTS.keys().all(func(k) -> bool: return shot_tex(str(k)) != null and SHOT_COL.has(str(k)))
 		and shot_tex("cardback") != null and shot_tex("copy") != null and shot_tex("nope") == null
-		and DB.SHOT_DEFAULT.values().all(func(v) -> bool: return DB.SHOTS.has(str(v))) and DB.SHOT_OPS.has("damage_random_enemy") and not DB.SHOT_OPS.has("draw"))
+		and DB.SHOT_DEFAULT.values().all(func(v) -> bool: return DB.SHOTS.has(str(v)) or DB.WAVES.has(str(v))) and DB.SHOT_OPS.has("damage_random_enemy") and not DB.SHOT_OPS.has("draw"))
 	dev_check("自訂卡讀得進投擲物；亂填的、不會飛的效果不留", str(cards.c_sx_cards.battlecry[0].get("shot", "")) == "card" and not cards.c_sx_bad.play[0].has("shot")
 		and not cards.c_sx_draw.play[0].has("shot") and str(cards.c_sx_snow.play[0].get("shot", "")) == "snow")
 	dev_check("沒指定的用那種效果的預設，沒有預設的就是光球", DB.shot_of(cards.c_sx_bad.play[0]) == "fire" and DB.shot_of({op = "curse"}) == "joss"
@@ -23851,6 +23979,93 @@ func dev_uitest_shot() -> void:
 	apply_fx({k = "shot", a = "hero1", b = "hero0", s = "not_a_shot"})
 	apply_fx({k = "shot"})
 	dev_check("連線：對手傳來的投擲物演得出來，位置或代號不對的不理", kids1 == kids0 + 2 and fx.get_child_count() == kids1)
+	# ---- 第二階段：橫掃整排的波、主題投擲物、這張卡的圖
+	dev_check("每一種波都有顏色和音效；波只能掛在全體效果上；「這張卡的圖」會換成那張卡", DB.WAVES.keys().all(func(k) -> bool: return WAVE_COL.has(str(k)) and WAVE_SND.has(str(k)))
+		and str(cards.c_sx_wave.play[0].get("shot", "")) == "wave_fire" and not cards.c_sx_wbad.play[0].has("shot") and str(cards.c_sx_self.play[0].get("shot", "")) == "@c_sx_self"
+		and DB.shot_of({op = "freeze_enemies"}) == "wave_cold" and shot_tex("@takeout") != null and shot_tex("@nope") == null and shot_tex("sausage") != null and shot_tex("meatball") != null)
+	me.board = []
+	foe_p.board = []
+	summon(1, "cat")
+	summon(1, "egg")
+	render()
+	await frames(2)
+	shot_log.clear()
+	var fhp: int = foe_p.hero.hp
+	me.hand = [{uid = next_uid(), id = "fryer"}]
+	await play_card(0, me.hand[0].uid, null)
+	dev_check("油鍋大爆炸：一道火浪掃過敵方攤販和兩個手下，沒有另外飛光球，傷害照算", shot_log.size() == 1 and str(shot_log[0][0]) == "wave" and str(shot_log[0][2]) == "wave_fire"
+		and (shot_log[0][1] as Array).size() == 3 and (shot_log[0][1] as Array).has(foe_p.hero.uid) and foe_p.hero.hp < fhp)
+	foe_p.board = []
+	var e1x = summon(1, "egg")
+	var e2x = summon(1, "egg")
+	render()
+	await frames(2)
+	shot_log.clear()
+	await run_effect(cards.coldwave.play, 0, null, null)
+	dev_check("寒流來襲：傷害和凍結是同一種寒氣，只掃一次，兩個效果都有發動", shot_log.size() == 1 and str(shot_log[0][2]) == "wave_cold" and is_frozen(e1x) and is_frozen(e2x) and e1x.hp < e1x.max_hp)
+	var old_man = summon(0, "elder")
+	render()
+	await frames(2)
+	shot_log.clear()
+	await run_effect(cards.elder.end_turn, 0, old_man, null)
+	dev_check("打烊的全體效果也會掃（臭豆腐長老的臭氣）", shot_log.size() == 1 and str(shot_log[0][0]) == "wave" and str(shot_log[0][2]) == "wave_stink")
+	shot_log.clear()
+	dry = true
+	await run_effect(cards.fryer.play, 0, null, null)
+	dry = false
+	dev_check("電腦試算的時候不掃", shot_log.is_empty())
+	me.board = []
+	foe_p.board = []
+	var dummy = summon(1, "egg")
+	dummy.hp = 20
+	dummy.max_hp = 20
+	render()
+	await frames(2)
+	shot_log.clear()
+	me.hand = [{uid = next_uid(), id = "snowball"}, {uid = next_uid(), id = "sausage"}, {uid = next_uid(), id = "c_sx_self"}]
+	await play_card(0, me.hand[0].uid, dummy)
+	dev_check("雪球：只丟一顆雪球過去，凍結那一步不再另外飛光球", shot_log.size() == 1 and str(shot_log[0][2]) == "snow" and int(shot_log[0][1]) == dummy.uid and is_frozen(dummy))
+	shot_log.clear()
+	await play_card(0, me.hand[0].uid, dummy)
+	dev_check("香腸伯登場：從他身上丟一條香腸", shot_log.size() == 1 and str(shot_log[0][2]) == "sausage" and shot_log[0][0] is int and int(shot_log[0][0]) == me.board[0].uid)
+	shot_log.clear()
+	await play_card(0, me.hand[0].uid, dummy)
+	dev_check("「這張卡的圖」：丟的是那張卡自己", shot_log.size() == 1 and str(shot_log[0][2]) == "@c_sx_self" and str(shot_log[0][0]) == "hero0")
+	summon(1, "cat")
+	render()
+	await frames(2)
+	shot_log.clear()
+	await run_effect(cards.sweepnet.play, 0, null, null)
+	dev_check("一網打盡：每個敵方手下各丟一張網，全部回手牌", shot_log.size() == 2 and shot_log.all(func(x: Array) -> bool: return str(x[2]) == "net") and foe_p.board.is_empty())
+	foe_p.board = []
+	for id in ["cat", "egg", "cat", "egg"]:
+		summon(1, id)
+	render()
+	await frames(2)
+	var wk0: int = fx.get_child_count()
+	apply_fx({k = "wave", s = "wave_quake", us = uids(foe_p.board).map(func(u) -> float: return float(u)), d = 0.5})
+	var wk1: int = fx.get_child_count()
+	apply_fx({k = "wave", s = "wave_nope", us = uids(foe_p.board)})
+	apply_fx({k = "wave", s = "wave_fire", us = ["a", "b"]})
+	apply_fx({k = "wave", s = "wave_fire"})
+	dev_check("連線：對手傳來的波演得出來（一排一道），代號或名單不對的不理", wk1 == wk0 + 1 and fx.get_child_count() == wk1)
+	await get_tree().create_timer(1.0).timeout
+	# 截圖：八種波兩兩一組，敵方那排和自己這排各掃一種
+	me.board = []
+	for id in ["cat", "egg", "doll", "ghost", "cat"]:
+		summon(0, id)
+	render()
+	await frames(2)
+	var wave_speed := speed
+	speed = 4.0
+	var pairs := [["wave_fire", "wave_cold"], ["wave_water", "wave_quake"], ["wave_slash", "wave_grudge"], ["wave_stink", "wave_boom"]]
+	for i in pairs.size():
+		play_wave(str(pairs[i][0]), uids(foe_p.board) + [foe_p.hero.uid], 0.45)
+		play_wave(str(pairs[i][1]), uids(me.board), 0.45)
+		await get_tree().create_timer(1.3).timeout
+		await shot(OS.get_user_data_dir() + "/uitest_wave%d.png" % i)
+		await get_tree().create_timer(2.4).timeout
+	speed = wave_speed
 	# 截圖：一次丟幾種出來看
 	foe_p.board = []
 	for id in ["cat", "cat", "cat"]:
@@ -23867,7 +24082,7 @@ func dev_uitest_shot() -> void:
 	await shot(OS.get_user_data_dir() + "/uitest_shot.png")
 	speed = keep_speed
 	await get_tree().create_timer(1.4).timeout
-	for id in ["c_sx_cards", "c_sx_bad", "c_sx_draw", "c_sx_snow", "c_sx_plain"]:
+	for id in ["c_sx_cards", "c_sx_bad", "c_sx_draw", "c_sx_snow", "c_sx_plain", "c_sx_wave", "c_sx_wbad", "c_sx_self"]:
 		DB.CARDS.erase(id)
 	DB.load_custom()
 	show_start()

@@ -535,9 +535,12 @@ function stepHTML(c, key, e, i) {
     if (can.length) args += `<label class="arg">用骰子點數當<select data-trg="${key}" data-i="${i}" data-k="dice">${opt("", "（不用）", e.dice || "")}${can.map((a) => opt(a, ui.args[a], e.dice || "")).join("")}</select></label>`;
   }
   if ((B().shot_ops || []).includes(e.op)) {                     // 演出時丟出去的東西：不選就用這種效果預設的
-    const def = (B().shot_default || {})[e.op];
-    args += `<label class="arg" title="效果發動的時候，畫面上丟過去的東西（只是演出，不影響效果）">投擲物<select data-trg="${key}" data-i="${i}" data-k="shot">${
-      opt("", def ? `（預設：${B().shots[def]}）` : "（光球）", e.shot || "")}${Object.entries(B().shots).map(([id, name]) => opt(id, name, e.shot || "")).join("")}</select></label>`;
+    const def = (B().shot_default || {})[e.op], waves = (B().wave_ops || []).includes(e.op) ? Object.entries(B().waves || {}) : [];
+    const defName = def ? B().shots[def] || (B().waves || {})[def] : "";
+    args += `<label class="arg" title="效果發動的時候，畫面上丟過去的東西（只是演出，不影響效果）。全體效果可以選橫掃整排的波。">投擲物<select data-trg="${key}" data-i="${i}" data-k="shot">${
+      opt("", def ? `（預設：${defName}）` : "（光球）", e.shot || "")}${opt("self", "這張卡的圖", e.shot || "")}${
+      waves.length ? `<optgroup label="橫掃整排">${waves.map(([id, name]) => opt(id, name, e.shot || "")).join("")}</optgroup><optgroup label="丟向每一個">` : ""}${
+      Object.entries(B().shots).map(([id, name]) => opt(id, name, e.shot || "")).join("")}${waves.length ? "</optgroup>" : ""}</select></label>`;
   }
   if (canCount(e.op)) {                                          // 本場紀錄：每做過幾次多一份，或做過幾次以上才發動
     const at = `data-trg="${key}" data-i="${i}"`, R = B().cnt_range;

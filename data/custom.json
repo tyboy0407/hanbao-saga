@@ -199,7 +199,8 @@
 			"play": [
 				{
 					"op": "damage_enemy_minions",
-					"n": 4
+					"n": 4,
+					"shot": "wave_slash"
 				},
 				{
 					"op": "heal_hero",
@@ -263,13 +264,15 @@
 			"battlecry": [
 				{
 					"op": "damage_all_minions",
-					"n": 1
+					"n": 1,
+					"shot": "wave_fire"
 				}
 			],
 			"deathrattle": [
 				{
 					"op": "damage_all_minions",
-					"n": 1
+					"n": 1,
+					"shot": "wave_fire"
 				}
 			]
 		},
@@ -451,7 +454,8 @@
 			"deathrattle": [
 				{
 					"op": "damage_all_minions",
-					"n": 2
+					"n": 2,
+					"shot": "wave_fire"
 				}
 			]
 		},
@@ -524,11 +528,13 @@
 			"art_desc": "一個人她很害怕的瑟瑟發抖",
 			"play": [
 				{
-					"op": "freeze_target"
+					"op": "freeze_target",
+					"shot": "ice"
 				},
 				{
 					"op": "damage_enemy_minions",
-					"n": 3
+					"n": 3,
+					"shot": "wave_cold"
 				}
 			],
 			"target": "enemy_minion"
@@ -570,7 +576,8 @@
 			"play": [
 				{
 					"op": "damage_all_enemies",
-					"n": 4
+					"n": 4,
+					"shot": "wave_fire"
 				},
 				{
 					"op": "damage_random_enemy",
@@ -695,7 +702,8 @@
 			"end_turn": [
 				{
 					"op": "damage_all_minions",
-					"n": 1
+					"n": 1,
+					"shot": "wave_cold"
 				}
 			]
 		},
@@ -713,7 +721,8 @@
 			"play": [
 				{
 					"op": "damage_all_minions",
-					"n": 5
+					"n": 5,
+					"shot": "wave_water"
 				}
 			]
 		},
@@ -738,7 +747,8 @@
 			"deathrattle": [
 				{
 					"op": "damage_all_minions",
-					"n": 10
+					"n": 10,
+					"shot": "wave_fire"
 				}
 			]
 		},
@@ -935,7 +945,8 @@
 			"spell_power": 0,
 			"battlecry": [
 				{
-					"op": "freeze_target"
+					"op": "freeze_target",
+					"shot": "heart"
 				}
 			],
 			"target": "enemy"
@@ -1216,7 +1227,8 @@
 			"end_turn": [
 				{
 					"op": "damage_enemy_minions",
-					"n": 1
+					"n": 1,
+					"shot": "coin"
 				}
 			]
 		},
@@ -1691,12 +1703,14 @@
 				},
 				{
 					"op": "destroy_target",
-					"lo": 3
+					"lo": 3,
+					"shot": "claw"
 				},
 				{
 					"op": "damage_target",
 					"n": 3,
-					"hi": 2
+					"hi": 2,
+					"shot": "claw"
 				}
 			],
 			"target": "enemy_minion"
@@ -1798,12 +1812,14 @@
 				{
 					"op": "damage_enemy_minions",
 					"n": 4,
-					"lo": 4
+					"lo": 4,
+					"shot": "dice"
 				},
 				{
 					"op": "damage_own_others",
 					"n": 2,
-					"hi": 3
+					"hi": 3,
+					"shot": "dice"
 				}
 			]
 		},
@@ -1912,7 +1928,8 @@
 				{
 					"op": "damage_enemy_hero",
 					"n": 3,
-					"lo": 4
+					"lo": 4,
+					"shot": "ball"
 				}
 			]
 		},
@@ -2089,14 +2106,16 @@
 			"play": [
 				{
 					"op": "damage_enemy_minions",
-					"n": 1
+					"n": 1,
+					"shot": "wave_water"
 				},
 				{
 					"op": "roll"
 				},
 				{
 					"op": "freeze_enemies",
-					"lo": 4
+					"lo": 4,
+					"shot": "wave_water"
 				}
 			]
 		},
@@ -2167,7 +2186,8 @@
 				{
 					"op": "damage_enemy_minions",
 					"n": 1,
-					"dice": "n"
+					"dice": "n",
+					"shot": "wave_quake"
 				}
 			]
 		},
@@ -2360,7 +2380,8 @@
 				},
 				{
 					"op": "destroy_enemies",
-					"lo": 3
+					"lo": 3,
+					"shot": "dice"
 				}
 			]
 		},
@@ -2682,7 +2703,8 @@
 			},
 			"play": [
 				{
-					"op": "freeze_target"
+					"op": "freeze_target",
+					"shot": "self"
 				},
 				{
 					"op": "draw",
@@ -2707,7 +2729,8 @@
 			"play": [
 				{
 					"op": "damage_target",
-					"n": 4
+					"n": 4,
+					"shot": "self"
 				},
 				{
 					"op": "negate"
@@ -2847,7 +2870,8 @@
 			},
 			"play": [
 				{
-					"op": "freeze_enemies"
+					"op": "freeze_enemies",
+					"shot": "wave_water"
 				},
 				{
 					"op": "draw",
@@ -2922,7 +2946,8 @@
 			"play": [
 				{
 					"op": "damage_all_enemies",
-					"n": 6
+					"n": 6,
+					"shot": "wave_fire"
 				}
 			]
 		},
@@ -2993,7 +3018,8 @@
 			"play": [
 				{
 					"op": "damage_all_enemies",
-					"n": 3
+					"n": 3,
+					"shot": "wave_cold"
 				},
 				{
 					"op": "draw",
@@ -3195,7 +3221,8 @@
 			"play": [
 				{
 					"op": "damage_all_enemies",
-					"n": 5
+					"n": 5,
+					"shot": "net"
 				},
 				{
 					"op": "heal_hero",
@@ -3315,7 +3342,8 @@
 			"play": [
 				{
 					"op": "damage_enemy_minions",
-					"n": 2
+					"n": 2,
+					"shot": "wave_grudge"
 				}
 			]
 		},
@@ -3382,7 +3410,8 @@
 			},
 			"play": [
 				{
-					"op": "destroy_target"
+					"op": "destroy_target",
+					"shot": "net"
 				}
 			]
 		},
@@ -3741,7 +3770,8 @@
 			"play": [
 				{
 					"op": "damage_target",
-					"n": 4
+					"n": 4,
+					"shot": "knife"
 				},
 				{
 					"op": "random_secret",
@@ -4274,7 +4304,8 @@
 			"battlecry": [
 				{
 					"op": "damage_enemy_minions",
-					"n": 3
+					"n": 3,
+					"shot": "wave_quake"
 				}
 			]
 		},
@@ -4311,12 +4342,14 @@
 			"play": [
 				{
 					"op": "damage_target",
-					"n": 1
+					"n": 1,
+					"shot": "wisp"
 				},
 				{
 					"op": "damage_target",
 					"n": 2,
-					"night": true
+					"night": true,
+					"shot": "wisp"
 				}
 			],
 			"target": "enemy"
@@ -4580,7 +4613,8 @@
 					"op": "negate"
 				},
 				{
-					"op": "freeze_target"
+					"op": "freeze_target",
+					"shot": "hand"
 				},
 				{
 					"op": "draw",
@@ -4712,6 +4746,7 @@
 				{
 					"op": "damage_all_enemies",
 					"n": 1,
+					"shot": "wave_grudge",
 					"cnt": "died",
 					"per": 2,
 					"cap": 4
