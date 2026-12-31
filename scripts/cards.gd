@@ -99,7 +99,7 @@ static var CARDS: Dictionary = {
 	egg = {name = "滷蛋衛兵", art = "🥚", rar = 0, cost = 2, type = "minion", atk = 1, hp = 4, kw = ["taunt"]},
 	corn = {name = "烤玉米戰士", art = "🌽", rar = 0, cost = 2, type = "minion", atk = 3, hp = 2},
 	bomb = {name = "地瓜球炸彈", art = "🍠", rar = 1, cost = 2, type = "minion", atk = 2, hp = 1,
-		text = "【收攤】對一個隨機敵人造成 2 點傷害。", deathrattle = {op = "damage_random_enemy", n = 2}},
+		text = "【收攤】對一個隨機敵人造成 2 點傷害。", deathrattle = {op = "damage_random_enemy", n = 2, shot = "ball"}},
 	dumpling = {name = "鍋貼兄弟", art = "🥟", rar = 0, cost = 3, type = "minion", atk = 2, hp = 3,
 		text = "【登場】召喚一個 1/1 的鍋貼小弟。", battlecry = {op = "summon", id = "lil", count = 1}},
 	sausage = {name = "香腸伯", art = "🌭", rar = 1, cost = 3, type = "minion", atk = 3, hp = 2,
@@ -121,7 +121,7 @@ static var CARDS: Dictionary = {
 	stinky = {name = "臭豆腐小兵", art = "🧈", rar = 0, cost = 2, type = "minion", atk = 2, hp = 3},
 	eggcake = {name = "雞蛋糕寶寶", art = "🧁", rar = 0, cost = 1, type = "minion", atk = 2, hp = 1},
 	ramune = {name = "彈珠汽水槍手", art = "🍾", rar = 0, cost = 3, type = "minion", atk = 2, hp = 2,
-		text = "【登場】對一個隨機敵人造成 2 點傷害。", battlecry = {op = "damage_random_enemy", n = 2}},
+		text = "【登場】對一個隨機敵人造成 2 點傷害。", battlecry = {op = "damage_random_enemy", n = 2, shot = "marble"}},
 	lottery = {name = "抽獎機", art = "🎰", rar = 1, cost = 3, type = "minion", atk = 0, hp = 4,
 		text = "【打烊】抽一張牌。", end_turn = {op = "draw", n = 1}},
 	squid = {name = "烤魷魚船長", art = "🦑", rar = 2, cost = 5, type = "minion", atk = 5, hp = 4, kw = ["charge"]},
@@ -262,7 +262,7 @@ static var CARDS: Dictionary = {
 	nugget = {name = "香雞塊小隊", art = "🍗", rar = 1, cost = 3, type = "minion", atk = 3, hp = 3, cls = "chicken",
 		text = "【登場】對敵方英雄造成 2 點傷害。", battlecry = {op = "damage_enemy_hero", n = 2}},
 	sparks = {name = "油花四濺", art = "✨", rar = 2, cost = 2, type = "spell", cls = "chicken", text = "隨機對敵人造成 1 點傷害，共 4 次。",
-		play = {op = "damage_random_enemy", n = 1, times = 4, spell = true}},
+		play = {op = "damage_random_enemy", n = 1, times = 4, spell = true, shot = "oil"}},
 	master = {name = "鹹酥雞大師", art = "👨‍🍳", rar = 3, cost = 5, type = "minion", atk = 4, hp = 5, cls = "chicken",
 		text = "【重口味】你的法術傷害 +2。", spell_power = 2},
 	inferno = {name = "地獄辣雞排王", art = "👹", rar = 4, cost = 8, type = "minion", atk = 7, hp = 7, cls = "chicken",
@@ -760,6 +760,23 @@ const PER_ARGS := {
 	curse = ["n"],
 }
 const CNT_RANGE := {per = [1, 10], need = [1, 30], cap = [0, 30]}   # cap 0 是不設上限
+## 效果演出的投擲物（2026-12-31）：效果步驟可以帶 shot = "<代號>"，演出時丟出去的就是它（圖在 art/shot，由 tools/gen_shots.py 畫）。
+## 沒帶的：SHOT_DEFAULT 有寫的用預設，其他照舊飛一顆光球。
+const SHOTS := {
+	card = "撲克牌", marble = "彈珠", dice = "骰子", token = "代幣", dart = "飛鏢", cork = "軟木塞", knife = "飛刀",
+	fire = "火球", oil = "油滴", pepper = "胡椒粉", food = "熱炒", ball = "地瓜球", roach = "蟑螂",
+	ice = "冰晶", snow = "雪球", wisp = "鬼火", joss = "冥紙", net = "漁網", claw = "夾爪", hand = "水鬼的手", wind = "一陣風",
+	heart = "愛心", star = "星星", coin = "銅板",
+}
+const SHOT_DEFAULT := {
+	damage_random_enemy = "fire", damage_random_minion = "fire", destroy_random = "knife", freeze_random = "ice",
+	steal_minion = "net", gust = "wind", curse = "joss",
+}
+## 可以指定投擲物的效果：會飛向某個角色（或對手牌庫）的那些。
+const SHOT_OPS := ["damage_target", "heal_target", "buff_target", "destroy_target", "set_atk_target", "freeze_target", "give_shield_target", "bounce_target",
+	"damage_enemy_minions", "bounce_enemies", "destroy_enemies", "damage_all_enemies", "freeze_enemies", "damage_enemy_hero", "damage_all_minions",
+	"destroy_atk_ge", "damage_frozen_enemies", "damage_own_others", "buff_dolls", "heal_hero", "buff_others", "buff_all", "give_shield_all", "buff_shielded",
+	"damage_random_enemy", "damage_random_minion", "destroy_random", "freeze_random", "steal_minion", "curse"]
 const NO_CNT_OPS := ["roll", "duel", "triple", "coin_if"]   # 骰子本身、已經有條件的效果，不能再看本場紀錄
 const FREEZE_OPS := ["freeze_target", "freeze_enemies", "freeze_random"]
 const ARG_RANGE := {n = [0, 30], a = [0, 20], h = [0, 20], count = [1, 7], times = [1, 10], lo = [1, 6], hi = [1, 6]}
@@ -1063,6 +1080,8 @@ static func _build_card(c: Dictionary):
 						step.cap = cap
 			if e.get("night", false) == true and not NO_CNT_OPS.has(op):   # 【深夜】才發動
 				step.night = true
+			if SHOT_OPS.has(op) and SHOTS.has(str(e.get("shot", ""))):   # 演出時丟出去的東西
+				step.shot = str(e.shot)
 			if rolled and not DICE_OPS.has(op):
 				var lo := _int(e.get("lo"), 1, 6, 1)
 				var hi := _int(e.get("hi"), 1, 6, 6)
@@ -1193,6 +1212,12 @@ static func pick_lists(d: Dictionary) -> Array:
 			if e is Dictionary and str(e.get("op", "")) == "pick" and e.has("ids"):
 				out.append({name = str(e.get("pname", PICK_NAME)), ids = e.ids})
 	return out
+
+
+## 這個效果演出時丟什麼：自己指定的、那種效果預設的，都沒有就是空字串（飛光球）。
+static func shot_of(e: Dictionary) -> String:
+	var s := str(e.get("shot", ""))
+	return s if SHOTS.has(s) else str(SHOT_DEFAULT.get(str(e.get("op", "")), ""))
 
 
 ## 這張卡有沒有【深夜】才發動的效果。

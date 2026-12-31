@@ -426,7 +426,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 1,
-					"times": 4
+					"times": 4,
+					"shot": "pepper"
 				}
 			]
 		},
@@ -574,7 +575,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 1,
-					"times": 4
+					"times": 4,
+					"shot": "food"
 				}
 			]
 		},
@@ -888,7 +890,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 1,
-					"times": 1
+					"times": 1,
+					"shot": "roach"
 				}
 			]
 		},
@@ -1390,7 +1393,8 @@
 					"op": "damage_random_enemy",
 					"n": 2,
 					"times": 1,
-					"lo": 4
+					"lo": 4,
+					"shot": "dart"
 				}
 			]
 		},
@@ -1439,7 +1443,8 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 1,
-					"dice": "times"
+					"dice": "times",
+					"shot": "marble"
 				}
 			]
 		},
@@ -1624,7 +1629,8 @@
 				{
 					"op": "damage_random_minion",
 					"n": 1,
-					"dice": "n"
+					"dice": "n",
+					"shot": "cork"
 				}
 			]
 		},
@@ -1848,7 +1854,8 @@
 				{
 					"op": "steal_minion",
 					"n": 30,
-					"lo": 6
+					"lo": 6,
+					"shot": "claw"
 				}
 			]
 		},
@@ -2200,7 +2207,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 2,
-					"times": 1
+					"times": 1,
+					"shot": "token"
 				}
 			]
 		},
@@ -2223,7 +2231,8 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 1,
-					"dice": "n"
+					"dice": "n",
+					"shot": "dice"
 				},
 				{
 					"op": "roll"
@@ -2232,7 +2241,8 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 1,
-					"dice": "n"
+					"dice": "n",
+					"shot": "dice"
 				},
 				{
 					"op": "roll"
@@ -2241,7 +2251,8 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 1,
-					"dice": "n"
+					"dice": "n",
+					"shot": "dice"
 				}
 			]
 		},
@@ -2344,7 +2355,8 @@
 					"op": "destroy_random",
 					"n": 2,
 					"lo": 2,
-					"hi": 2
+					"hi": 2,
+					"shot": "dice"
 				},
 				{
 					"op": "destroy_enemies",
@@ -3325,7 +3337,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 1,
-					"times": 3
+					"times": 3,
+					"shot": "knife"
 				}
 			]
 		},
@@ -3651,7 +3664,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 2,
-					"times": 1
+					"times": 1,
+					"shot": "knife"
 				}
 			]
 		},
@@ -3828,6 +3842,7 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 1,
+					"shot": "card",
 					"cnt": "flip",
 					"per": 1
 				}
@@ -3983,7 +3998,8 @@
 					"op": "damage_random_enemy",
 					"n": 1,
 					"times": 4,
-					"night": true
+					"night": true,
+					"shot": "marble"
 				}
 			]
 		},
@@ -4159,7 +4175,8 @@
 				{
 					"op": "damage_random_enemy",
 					"n": 2,
-					"times": 1
+					"times": 1,
+					"shot": "wisp"
 				}
 			]
 		},
@@ -4207,7 +4224,8 @@
 			"battlecry": [
 				{
 					"op": "steal_minion",
-					"n": 4
+					"n": 4,
+					"shot": "hand"
 				}
 			]
 		},

@@ -7958,6 +7958,13 @@ func apply_fx(m: Dictionary) -> void:
 			field_pulse()
 		"die":
 			death_fx(int(m.get("u", 0)), str(m.get("id", "")))
+		"shot":
+			var sa = m.get("a", 0)
+			var sb = m.get("b", 0)
+			var sn := str(m.get("s", ""))
+			if spot_ok(sa) and spot_ok(sb) and (sn == "" or SHOT_COL.has(sn)):
+				play_shot(sa if sa is String else int(sa), sb if sb is String else int(sb), sn, clampf(float(m.get("d", 0.3)), 0.1, 1.0),
+					clampf(float(m.get("w", 0.0)), 0.0, 2.0), Color.from_string(str(m.get("c", "ff7a3d")), Color("ff7a3d")))
 
 
 ## 訪客：對手（或自己）打出一張牌的演出。
@@ -8530,6 +8537,11 @@ func toss_fx(pi: int, ids: Array, from_deck: bool) -> void:
 		var up := Vector2(0, -110) if pi == 0 or from_deck else Vector2(0, 90)
 		get_tree().create_timer(0.08 * i * speed).timeout.connect(func() -> void:
 			orb(src + off * 0.3, src + off + up, col, 0.45, art_tex(str(ids[i]))))
+		if DB.is_curse(str(ids[i])):   # 冥紙：飛出來之後燒成一團火
+			var at := src + off + up
+			get_tree().create_timer((0.08 * i + 0.45) * speed).timeout.connect(func() -> void:
+				burst(at, Color("ff8a3d"), 12, 190.0, 0.5, 6.0, -160.0)
+				burst(at, Color("c9a6ff"), 8, 140.0, 0.6, 5.0, -220.0))
 
 
 ## 把場上的手下撈回主人的手牌（身上的強化和傷害都會消失；手牌滿了就丟掉）。
@@ -8719,6 +8731,7 @@ func summon(pi: int, id: String):
 	if p.board.size() >= MAX_BOARD:
 		return null
 	var m := mk_minion(id, pi)
+	m["via"] = "summon"   # 第一次畫出來時用召喚的進場（見 summon_in）
 	p.board.append(m)
 	quest_tick(pi, "summon")
 	return m
@@ -8847,7 +8860,7 @@ func roll_shots(list: Array, from: int, roll: int, pi: int, me, target) -> void:
 			hits.append(list[i])
 	if not hits.is_empty():
 		render()
-		await effect_fx(pi, hits, char_pos(me.uid) if me != null else DICE_AT[pi], target, me.uid if me != null else 0)
+		await effect_fx(pi, hits, me.uid if me != null else DICE_AT[pi], target, me.uid if me != null else 0)
 
 
 # ---- 三選一：亮出三張卡，挑一張放進手牌 ----
@@ -9097,7 +9110,7 @@ func spring(k: String, trig = null, card: String = "") -> bool:
 		await trick_show(pi, s.id, "暗招發動！", SECRET_C, secret_spot(pi, 0))
 		trig_stop = false
 		trig_card = card
-		await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), trig)
+		await effect_fx(pi, d.play, "hero%d" % pi, trig)
 		await run_effect(d.play, pi, null, trig)
 		note_did(pi, "flip")
 		stopped = stopped or trig_stop
@@ -9140,7 +9153,7 @@ func instant_secret(pi: int, id: String) -> void:
 	trig_stop = false
 	trig_card = "" if foe_hand.is_empty() else str(foe_hand.pick_random().id)
 	if not dry:
-		await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), trig)
+		await effect_fx(pi, d.play, "hero%d" % pi, trig)
 	await run_effect(d.play, pi, null, trig)
 	note_did(pi, "secret")   # 直接發動也算設下過、翻開過（這一張自己的效果不算自己）
 	note_did(pi, "flip")
@@ -9329,7 +9342,7 @@ func quest_pay() -> void:
 			render()
 			net_fx({k = "qdone", pi = 1 - pi, id = q.id})
 			await trick_show(pi, q.id, "任務完成！", GOLD, (hero_boxes[pi] as Control).position + QUEST_AT.get_center())
-			await effect_fx(pi, d.play, char_pos(P(pi).hero.uid), null)
+			await effect_fx(pi, d.play, "hero%d" % pi, null)
 		await run_effect(d.play, pi, null, null)
 		note_did(pi, "quest")
 		render()
@@ -9479,7 +9492,9 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"gust":   # 米粉當家：一個隨機的敵方手下吹回手牌，再抽牌
 				var blown: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
 				if not blown.is_empty():
-					bounce(blown.pick_random())
+					var gone_one: Dictionary = blown.pick_random()
+					await shot_fx(fx_src(pi, me), gone_one.uid, DB.shot_of(e))
+					bounce(gone_one)
 				for i in n:
 					draw_card(pi)
 			"feed":   # 米干老班長：其他手下生命 +n，英雄回復 n 的兩倍
@@ -9499,19 +9514,26 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"damage_enemy_hero":
 				damage(en.hero, n, me)
 			"damage_random_enemy":
-				for i in (roll if by_dice == "times" else int(e.get("times", 1))):
+				var hits: int = roll if by_dice == "times" else int(e.get("times", 1))
+				for i in hits:   # 一下一下丟：飛到了才扣血
 					var pool: Array = [en.hero]
 					for m in en.board:
 						if m.hp > 0:
 							pool.append(m)
-					damage(pool.pick_random(), n, me)
+					var prey: Dictionary = pool.pick_random()
+					await shot_fx(fx_src(pi, me), prey.uid, DB.shot_of(e), 0.16 if hits > 6 else 0.24)
+					damage(prey, n, me)
+					if hits > 1 and not quiet():
+						render()
 			"damage_all_minions":
 				for m in all_minions():
 					damage(m, n, me)
 			"damage_random_minion":
 				var alive: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
 				if not alive.is_empty():
-					damage(alive.pick_random(), n, me)
+					var shot_at: Dictionary = alive.pick_random()
+					await shot_fx(fx_src(pi, me), shot_at.uid, DB.shot_of(e))
+					damage(shot_at, n, me)
 			"damage_own_others":
 				for m in my.board.duplicate():
 					if me == null or m.uid != me.uid:
@@ -9529,6 +9551,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 				var prey: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0)
 				prey.shuffle()
 				for m in prey.slice(0, n):
+					await shot_fx(fx_src(pi, me), m.uid, DB.shot_of(e))
 					destroy(m)
 			"destroy_enemies":
 				for m in en.board:
@@ -9570,7 +9593,9 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"freeze_random":
 				var warm: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0 and not is_frozen(m))
 				if not warm.is_empty():
-					freeze(warm.pick_random(), pi)
+					var cold_one: Dictionary = warm.pick_random()
+					await shot_fx(fx_src(pi, me), cold_one.uid, DB.shot_of(e))
+					freeze(cold_one, pi)
 			"damage_frozen_enemies":
 				for t in [en.hero] + en.board.duplicate():
 					if is_frozen(t):
@@ -9594,6 +9619,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 				var small: Array = en.board.filter(func(m: Dictionary) -> bool: return m.hp > 0 and m.atk <= n)
 				if not small.is_empty() and my.board.size() < MAX_BOARD:
 					var got: Dictionary = small.pick_random()
+					await shot_fx(fx_src(pi, me), got.uid, DB.shot_of(e), 0.34)
 					erase_uid(en.board, got.uid)
 					got.owner = pi
 					got.sick = true
@@ -9636,10 +9662,12 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 				for i in n:
 					if not steal(pi, false):
 						break
+					await shot_fx("hand%d" % (1 - pi), "hand%d" % pi, "cardback", 0.24)   # 卡背飛過來：對手看不到是哪一張
 			"steal_deck":
 				for i in n:
 					if not steal(pi, true):
 						break
+					await shot_fx("deck%d" % (1 - pi), "hand%d" % pi, "cardback", 0.24)
 			"copy_deck":
 				var real: Array = en.deck.filter(func(x: Dictionary) -> bool: return not DB.is_curse(str(x.id)))   # 冥紙複製不到
 				for i in n:
@@ -9647,6 +9675,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 						break
 					my.hand.append({uid = next_uid(), id = real.pick_random().id})
 					float_text(my.hero.uid, "撈到一張牌", Color("c9a6ff"), "steal")
+					await shot_fx("deck%d" % (1 - pi), "hand%d" % pi, "copy", 0.24)   # 複製的是淡淡的分身
 					quest_tick(pi, "steal")
 					log_msg("%s複製了%s牌庫裡的一張牌" % [who(pi), who(1 - pi)])
 			"discard_all":
@@ -9656,6 +9685,7 @@ func run_effect(eff, pi: int, me, target, roll: int = 0) -> void:
 			"burn_deck":
 				burn_deck(1 - pi, n)
 			"curse":
+				await curse_fx(pi, me, n, DB.shot_of(e))
 				curse_deck(1 - pi, n)
 			"give_card":
 				var gid := str(e.get("id", ""))
@@ -9997,7 +10027,7 @@ func play_card(pi: int, uid: int, target) -> void:
 				render()
 				await wait(0.3)
 		if d.has("battlecry"):
-			await effect_fx(pi, d.battlecry, char_pos(m.uid), target, m.uid)
+			await effect_fx(pi, d.battlecry, m.uid, target, m.uid)
 			await run_effect(d.battlecry, pi, m, target)
 			render()
 			await wait(0.4)
@@ -10026,7 +10056,7 @@ func play_card(pi: int, uid: int, target) -> void:
 		render()
 		await wait(0.5)
 		if d.has("play"):
-			await effect_fx(pi, d.play, char_pos(p.hero.uid), null)
+			await effect_fx(pi, d.play, "hero%d" % pi, null)
 			await run_effect(d.play, pi, null, null)
 		render()
 		await wait(0.3)
@@ -11595,7 +11625,10 @@ func render_row(pi: int) -> void:
 		c.mouse_exited.connect(hide_preview)
 		if not seen.has(m.uid):
 			seen[m.uid] = true
-			pop_in(c)
+			if str(m.get("via", "")) == "summon":
+				summon_in(c, str(m.id))
+			else:
+				pop_in(c)
 		elif Time.get_ticks_msec() - m.hit_at < 350:
 			shake(c, not lunge_off.has(m.uid))
 		x += MINION_SIZE.x + 10.0
@@ -12951,15 +12984,197 @@ func op_color(op: String) -> Color:
 	return Color("c9a6ff")
 
 
-## 效果發動前的演出：從 src 放出光球飛向每一個會被影響到的角色。skip：發動效果的手下自己（「其他手下」不含它）。
-func effect_fx(pi: int, eff, src: Vector2, target, skip: int = 0, spell: bool = false) -> void:
+# ---- 效果演出的投擲物（2026-12-31）----
+# 「位置」（spot）有三種寫法：角色的 uid（整數）；"deck0"、"hand1"、"hero0" 這種字串（數字是哪一邊，0 自己 1 對手）；直接給座標（Vector2，連線時不會傳給對手）。
+
+const SHOT_COL := {card = "ffffff", marble = "a8dcf5", dice = "ffffff", token = "bdbbcf", dart = "f8c832", cork = "dca052", knife = "bdbbcf",
+	fire = "ffb62e", oil = "f8c832", pepper = "f4e0ba", food = "4ca848", ball = "f6a02e", roach = "9c643a", ice = "a8dcf5", snow = "ffffff",
+	wisp = "7ce2d2", joss = "dca052", net = "f272a2", claw = "bdbbcf", hand = "34a8a0", wind = "e8f8ff", heart = "f272a2", star = "f8c832", coin = "f8c832",
+	cardback = "8050c2", copy = "a8dcf5"}
+const SHOT_SPIN := ["card", "dice", "token", "coin", "marble", "ball", "snow", "joss", "star", "cardback", "copy", "pepper", "food", "cork"]   # 轉著飛的；其他的頭朝前
+const SHOT_DROP := ["claw"]   # 從目標的正上方降下來
+const SUMMON_RUN := ["cat", "c_mxeovnktiv", "c_mxlircn4z5", "c_mxoo3fzfkx", "c_mxoo8xuco3", "c_mxepwetuuo"]   # 被召喚時從旁邊跑進來的（貓狗蟲）
+
+var shot_log: Array = []   # 最近丟過的投擲物（測試用）：[從哪裡, 到哪裡, 代號]
+
+
+func shot_tex(shot: String) -> Texture2D:
+	var key := "shot/" + shot
+	if not tex_cache.has(key):
+		var path := "res://art/shot/%s.png" % shot
+		tex_cache[key] = load(path) if SHOT_COL.has(shot) and ResourceLoader.exists(path) else null
+	return tex_cache[key]
+
+
+func spot_pos(at) -> Vector2:
+	if at is Vector2:
+		return at
+	if at is String:
+		var side := clampi(int(at.right(1)), 0, 1)
+		if at.begins_with("deck") and deck_boxes[side] != null and is_instance_valid(deck_boxes[side]):
+			return center_of(deck_boxes[side])
+		if at.begins_with("hand"):
+			return hand_origin(side, 0)
+		return char_pos(P(side).hero.uid)
+	return char_pos(int(at))
+
+
+## 換成對手那邊看到的寫法：uid 一樣，字串裡的「哪一邊」反過來。
+func spot_flip(at):
+	if at is String:
+		return at.left(at.length() - 1) + str(1 - clampi(int(at.right(1)), 0, 1))
+	return at
+
+
+## 對手傳來的位置能不能用：只收 uid 和三種字串。
+func spot_ok(at) -> bool:
+	if at is String:
+		return at.length() == 5 and ["deck", "hand", "hero"].has(at.left(4)) and ["0", "1"].has(at.right(1))
+	return (at is int or at is float) and int(at) > 0
+
+
+## 效果是從哪裡丟出來的：發動的手下還在場上就從它身上，不然從那一邊的攤販。
+func fx_src(pi: int, me):
+	if me != null and find_char(me.uid) != null:
+		return me.uid
+	return "hero%d" % pi
+
+
+## 真的把東西畫出來丟過去。shot 是空的（或沒有那張圖）就飛一顆 col 顏色的光球。
+func fly_shot(a: Vector2, b: Vector2, shot: String, dur: float, col: Color = Color("ff7a3d")) -> void:
+	var tex := shot_tex(shot) if shot != "" else null
+	if tex == null:
+		orb(a, b, col, dur)
+		return
+	var spin := SHOT_SPIN.has(shot)
+	var drop := SHOT_DROP.has(shot)
+	if drop:
+		a = b + Vector2(0, -250)
+	var o := FX.Orb.new()
+	o.color = Color(str(SHOT_COL[shot]))
+	o.r = 6.0
+	o.position = a
+	o.z_index = 26
+	fx.add_child(o)
+	var pic := TextureRect.new()
+	pic.texture = tex
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.size = Vector2(48, 48)
+	pic.position = Vector2(-24, -24)
+	pic.pivot_offset = Vector2(24, 24)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	o.add_child(pic)
+	var dist := a.distance_to(b)
+	var lift := 0.0 if drop else (minf(90.0, dist * 0.25) if spin else minf(26.0, dist * 0.08))
+	var mid := (a + b) / 2 + Vector2(0, -lift)
+	if not spin and not drop:
+		pic.rotation = (b - a).angle()
+		pic.flip_v = b.x < a.x   # 往左飛的時候上下翻回來，圖才不會倒著
+	snd("attack_swing", 0.4, 1.3, 0.12)
+	var tw := o.create_tween()
+	tw.tween_method(func(u: float) -> void: o.position = a.lerp(mid, u).lerp(mid.lerp(b, u), u), 0.0, 1.0, dur * speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	if spin:
+		tw.parallel().tween_property(pic, "rotation", TAU * (1.0 if b.x >= a.x else -1.0), dur * speed)
+	var hit_col := o.color
+	tw.tween_callback(func() -> void:
+		burst(b, hit_col, 6, 150.0, 0.3, 4.0)
+		o.queue_free())
+
+
+## 這一台機器上演出一次丟東西。delay：晚一點才丟（一次丟好幾個的時候錯開）。
+func play_shot(from, to, shot: String, dur: float, delay: float, col: Color) -> void:
+	if quiet() or G.is_empty():
+		return
+	if delay <= 0.0:
+		fly_shot(spot_pos(from), spot_pos(to), shot, dur, col)
+		return
+	var gid := game_id
+	get_tree().create_timer(delay * speed).timeout.connect(func() -> void:
+		if gid == game_id and not G.is_empty():
+			fly_shot(spot_pos(from), spot_pos(to), shot, dur, col))
+
+
+## 丟一個投擲物（不等它飛到）。連線對戰時對手那邊也會演（位置是座標的除外）。
+func throw_shot(from, to, shot: String, dur: float = 0.3, delay: float = 0.0, col: Color = Color("ff7a3d")) -> void:
+	if dry or fast_sim:
+		return
+	shot_log.append([from, to, shot])
+	if shot_log.size() > 60:
+		shot_log.pop_front()
+	if not (from is Vector2 or to is Vector2):
+		net_fx({k = "shot", a = spot_flip(from), b = spot_flip(to), s = shot, d = dur, w = delay, c = col.to_html(false)})
+	play_shot(from, to, shot, dur, delay, col)
+
+
+## 丟一個投擲物，等它飛到才回來（接著才扣血、凍結……）。
+func shot_fx(from, to, shot: String, dur: float = 0.3) -> void:
+	if dry or fast_sim:
+		return
+	throw_shot(from, to, shot, dur)
+	if quiet():
+		return
+	await wait(dur + 0.02)
+
+
+## 冥紙一張一張飛進對手的牌庫（最多演 5 張），牌庫晃一下。
+func curse_fx(pi: int, me, n: int, shot: String) -> void:
+	if dry or fast_sim or n <= 0:
+		return
+	var k := mini(n, 5)
+	for i in k:
+		throw_shot(fx_src(pi, me), "deck%d" % (1 - pi), shot, 0.34, 0.1 * i)
+	if quiet():
+		return
+	await wait(0.34 + 0.1 * (k - 1))
+	var box = deck_boxes[1 - pi]
+	if box != null and is_instance_valid(box):
+		shake(box, false)
+
+
+## 被召喚出來的手下怎麼進場：好兄弟從地上浮出來、布偶從上面掉下來、貓狗從旁邊跑進來，其他的冒一團煙。
+func summon_in(c: Control, id: String) -> void:
+	if speed <= 0.0 or quiet():
+		return
+	var home := c.position
+	var mid := home + MINION_SIZE / 2 + (c.get_parent() as Control).global_position
+	var d: Dictionary = DB.CARDS.get(DB.base_of(id), {})
+	if DB.base_of(id) == "ghost":
+		c.position = home + Vector2(0, 30)
+		c.modulate.a = 0.0
+		var tw := c.create_tween().set_parallel(true)
+		tw.tween_property(c, "position", home, 0.4 * speed).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "modulate:a", 1.0, 0.4 * speed)
+		burst(mid + Vector2(0, 40), Color(0.85, 0.95, 1.0, 0.9), 8, 90.0, 0.6, 5.0, -220.0)
+	elif d.has("doll"):
+		c.position = home + Vector2(0, -150)
+		var tw2 := c.create_tween()
+		tw2.tween_property(c, "position", home, 0.42 * speed).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		tw2.tween_callback(func() -> void: burst(mid + Vector2(0, 50), Color("d8c8b0"), 8, 130.0, 0.4, 5.0, 300.0))
+	elif SUMMON_RUN.has(DB.base_of(id)):
+		var side := -1.0 if mid.x < W / 2.0 else 1.0
+		c.position = home + Vector2(170.0 * side, 0)
+		c.modulate.a = 0.0
+		var tw3 := c.create_tween().set_parallel(true)
+		tw3.tween_property(c, "position", home, 0.32 * speed).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw3.tween_property(c, "modulate:a", 1.0, 0.16 * speed)
+		burst(mid + Vector2(60.0 * side, 50), Color("d8c8b0"), 6, 110.0, 0.35, 4.0, 200.0)
+	else:
+		burst(mid, Color(0.92, 0.9, 0.98, 0.9), 12, 170.0, 0.45, 7.0, -60.0)
+		ring(mid, Color(1, 1, 1, 0.7), 18.0, 62.0, 0.28, 5.0)
+		pop_in(c)
+
+
+## 效果發動前的演出：從 src 飛出光球（或這個效果的投擲物）到每一個會被影響到的角色。src 是位置（見上面）。
+## skip：發動效果的手下自己（「其他手下」不含它）。
+func effect_fx(pi: int, eff, src, target, skip: int = 0, spell: bool = false) -> void:
 	if quiet():
 		return
 	if spell:
 		snd("spell_cast", 0.9, 1.0, 0.05)
 	var my := P(pi)
 	var en := P(1 - pi)
-	var shots := {}   # uid -> 顏色
+	var shots := {}   # uid -> [顏色, 投擲物]
 	for e in (eff if eff is Array else [eff]):
 		if DB.DICE_OPS.has(e.op):
 			break   # 骰子還沒擲，不知道會中哪一個：等擲完再演（見 roll_shots）
@@ -12995,11 +13210,11 @@ func effect_fx(pi: int, eff, src: Vector2, target, skip: int = 0, spell: bool = 
 				hit = my.board.filter(func(m: Dictionary) -> bool: return m.shield)
 		for t in hit:
 			if t.uid != skip and not shots.has(t.uid) and nodes.has(t.uid):
-				shots[t.uid] = col
+				shots[t.uid] = [col, DB.shot_of(e)]
 	if shots.is_empty():
 		return
 	for u in shots:
-		orb(src, char_pos(u), shots[u], 0.26)
+		throw_shot(src, u, str(shots[u][1]), 0.26, 0.0, shots[u][0])
 	await wait(0.28)
 
 
@@ -13087,8 +13302,6 @@ func power_fx(pi: int, pw: Dictionary, target) -> void:
 		dest = center_of(deck_boxes[1 - pi])
 	orb(src, dest, col, 0.3, art_tex(pw.get("img", "")))
 	await wait(0.32)
-	if op == "steal_deck" or op == "copy_deck":
-		orb(dest, char_pos(p.hero.uid), Color("c9a6ff"), 0.25)
 
 
 ## 新抽到的牌從牌庫飛進手牌。
@@ -15732,6 +15945,10 @@ func dev_mode() -> void:
 				sim = true
 				await frames(3)
 				await dev_uitest_ghost()
+			elif OS.get_cmdline_user_args().has("--only=shot"):   # 只跑效果演出的投擲物
+				sim = true
+				await frames(3)
+				await dev_uitest_shot()
 			elif OS.get_cmdline_user_args().has("--only=count"):   # 只跑本場紀錄（依照這場做過幾次的效果）
 				sim = true
 				await frames(3)
@@ -16318,6 +16535,7 @@ func dev_dumpdb(path: String) -> void:
 	var data := {cards = cards, heroes = heroes, rarity = DB.RARITY, kw = DB.KW, minion_kw = DB.MINION_KW, neutral_color = DB.CLS_COLOR.neutral,
 		ops = DB.OPS, conds = DB.CONDS, arg_range = DB.ARG_RANGE, targets = DB.TARGET_SPECS, max_steps = DB.MAX_STEPS, fields = DB.FIELDS, picks = DB.PICKS, secrets = DB.SECRETS, quests = DB.QUESTS,
 		counts = DB.COUNTS, per_args = DB.PER_ARGS, cnt_range = DB.CNT_RANGE, no_cnt_ops = DB.NO_CNT_OPS,
+		shots = DB.SHOTS, shot_ops = DB.SHOT_OPS, shot_default = DB.SHOT_DEFAULT,
 		series = [DB.SERIES[0]], covers = DB.PACK_COVERS, pack_cost = PACK_COST, pack_size = PACK_SIZE}
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -18000,6 +18218,7 @@ func dev_uitest() -> void:
 	await dev_uitest_thief()
 	await dev_uitest_count()
 	await dev_uitest_ghost()
+	await dev_uitest_shot()
 	await dev_uitest_show()
 	await dev_uitest_fun()
 	await dev_uitest_pick()
@@ -23527,6 +23746,133 @@ func dev_uitest_alley() -> void:
 
 
 ## 測試用：開一局空場地、輪到我、銅板很多。
+## 效果演出的投擲物：隨機打的一下一下丟、冥紙和偷牌會飛、召喚的進場、連線時對手那邊也演。
+func dev_uitest_shot() -> void:
+	DB.load_custom()
+	DB.add_custom({cards = [
+		{id = "c_sx_cards", name = "測試丟牌", type = "minion", cost = 1.0, atk = 3.0, hp = 3.0, rar = 0.0, text = "【登場】對一個隨機敵人造成 1 點傷害，共 3 次。",
+			battlecry = [{op = "damage_random_enemy", n = 1.0, times = 3.0, shot = "card"}]},
+		{id = "c_sx_bad", name = "測試亂填", type = "spell", cost = 1.0, rar = 0.0, text = "對一個隨機敵人造成 1 點傷害。",
+			play = [{op = "damage_random_enemy", n = 1.0, times = 1.0, shot = "nope"}]},
+		{id = "c_sx_draw", name = "測試抽牌", type = "spell", cost = 1.0, rar = 0.0, text = "抽 1 張牌。",
+			play = [{op = "draw", n = 1.0, shot = "card"}]},
+		{id = "c_sx_snow", name = "測試雪球", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "造成 1 點傷害。",
+			play = [{op = "damage_target", n = 1.0, shot = "snow"}]},
+		{id = "c_sx_plain", name = "測試光球", type = "spell", cost = 1.0, rar = 0.0, target = "enemy", text = "造成 1 點傷害。",
+			play = [{op = "damage_target", n = 1.0}]},
+	]})
+	var cards := DB.CARDS
+	dev_check("每一種投擲物都有圖，預設的和可以指定的效果都對得上", DB.SHOTS.keys().all(func(k) -> bool: return shot_tex(str(k)) != null and SHOT_COL.has(str(k)))
+		and shot_tex("cardback") != null and shot_tex("copy") != null and shot_tex("nope") == null
+		and DB.SHOT_DEFAULT.values().all(func(v) -> bool: return DB.SHOTS.has(str(v))) and DB.SHOT_OPS.has("damage_random_enemy") and not DB.SHOT_OPS.has("draw"))
+	dev_check("自訂卡讀得進投擲物；亂填的、不會飛的效果不留", str(cards.c_sx_cards.battlecry[0].get("shot", "")) == "card" and not cards.c_sx_bad.play[0].has("shot")
+		and not cards.c_sx_draw.play[0].has("shot") and str(cards.c_sx_snow.play[0].get("shot", "")) == "snow")
+	dev_check("沒指定的用那種效果的預設，沒有預設的就是光球", DB.shot_of(cards.c_sx_bad.play[0]) == "fire" and DB.shot_of({op = "curse"}) == "joss"
+		and DB.shot_of({op = "freeze_random"}) == "ice" and DB.shot_of(cards.c_sx_plain.play[0]) == "" and DB.shot_of(cards.c_sx_cards.battlecry[0]) == "card")
+	dev_check("內建的三張隨機打換上自己的投擲物", DB.shot_of(cards.bomb.deathrattle) == "ball" and DB.shot_of(cards.ramune.battlecry) == "marble" and DB.shot_of(cards.sparks.play) == "oil")
+	dev_check("位置的寫法：換邊、檢查對手傳來的", spot_flip("deck0") == "deck1" and spot_flip("hand1") == "hand0" and spot_flip(12) == 12
+		and spot_ok("deck1") and spot_ok("hero0") and spot_ok(7) and spot_ok(7.0) and not spot_ok("deckX") and not spot_ok("abc") and not spot_ok(0) and not spot_ok(null))
+	# ---- 隨機打好幾下：一下一下丟
+	var me := dev_alley_game()
+	var foe_p := P(1)
+	render()
+	await frames(2)
+	dev_check("位置算得出來：牌庫、手牌、攤販", spot_pos("deck1") == center_of(deck_boxes[1]) and spot_pos("hand0") == hand_origin(0, 0) and spot_pos("hero1") == char_pos(foe_p.hero.uid)
+		and spot_pos(Vector2(3, 4)) == Vector2(3, 4))
+	shot_log.clear()
+	me.hand = [{uid = next_uid(), id = "c_sx_cards"}]
+	var hp0: int = foe_p.hero.hp
+	await play_card(0, me.hand[0].uid, null)
+	var thrower: int = me.board[0].uid
+	dev_check("隨機打 3 下：丟了 3 張撲克牌，都從那個手下身上丟向敵方攤販，一共 3 點", shot_log.size() == 3 and foe_p.hero.hp == hp0 - 3
+		and shot_log.all(func(x: Array) -> bool: return str(x[2]) == "card" and x[0] is int and int(x[0]) == thrower and int(x[1]) == foe_p.hero.uid))
+	# 手下不在場上了（收攤）：從攤販那邊丟
+	shot_log.clear()
+	await run_effect(cards.bomb.deathrattle, 0, mk_minion("bomb", 0), null)
+	dev_check("發動的手下不在場上：改從自己的攤販丟出去", shot_log.size() == 1 and str(shot_log[0][0]) == "hero0" and str(shot_log[0][2]) == "ball")
+	# ---- 隨機挑一個
+	var cat1 = summon(1, "cat")
+	render()
+	await frames(2)
+	shot_log.clear()
+	await run_effect({op = "freeze_random"}, 0, null, null)
+	dev_check("隨機凍結：先丟一顆冰晶過去才結凍", shot_log.size() == 1 and str(shot_log[0][2]) == "ice" and int(shot_log[0][1]) == cat1.uid and is_frozen(cat1))
+	shot_log.clear()
+	await run_effect([{op = "steal_minion", n = 9, shot = "claw"}], 0, null, null)
+	dev_check("撈走手下：指定的夾爪先下來，手下才過來", shot_log.size() == 1 and str(shot_log[0][2]) == "claw" and me.board.any(func(x: Dictionary) -> bool: return x.uid == cat1.uid) and foe_p.board.is_empty())
+	# ---- 冥紙
+	shot_log.clear()
+	await run_effect([{op = "curse", n = 7}], 0, null, null)
+	dev_check("洗 7 張冥紙：飛 5 張進對手的牌庫（最多演 5 張），7 張都有進去", shot_log.size() == 5 and curse_n(1) == 7
+		and shot_log.all(func(x: Array) -> bool: return str(x[2]) == "joss" and str(x[1]) == "deck1" and str(x[0]) == "hero0"))
+	# ---- 偷牌、複製
+	foe_p.deck = foe_p.deck.filter(func(x: Dictionary) -> bool: return not DB.is_curse(str(x.id)))
+	foe_p.hand = [{uid = next_uid(), id = "cat"}, {uid = next_uid(), id = "cat"}]
+	me.hand = []
+	shot_log.clear()
+	await run_effect([{op = "steal_hand", n = 3}], 0, null, null)
+	dev_check("偷手牌：偷到幾張就飛幾張卡背（對手只有 2 張）", shot_log.size() == 2 and me.hand.size() == 2
+		and shot_log.all(func(x: Array) -> bool: return str(x[2]) == "cardback" and str(x[0]) == "hand1" and str(x[1]) == "hand0"))
+	shot_log.clear()
+	await run_effect([{op = "steal_deck", n = 1}, {op = "copy_deck", n = 1}], 0, null, null)
+	dev_check("偷牌庫飛卡背、複製飛分身，都是從對手的牌庫到自己手上", shot_log.size() == 2 and str(shot_log[0][2]) == "cardback" and str(shot_log[1][2]) == "copy"
+		and str(shot_log[0][0]) == "deck1" and str(shot_log[1][0]) == "deck1" and str(shot_log[1][1]) == "hand0" and me.hand.size() == 4)
+	# ---- 指定目標的：有指定就丟那個，沒指定照舊飛光球
+	me.hand = [{uid = next_uid(), id = "c_sx_snow"}, {uid = next_uid(), id = "c_sx_plain"}]
+	shot_log.clear()
+	await play_card(0, me.hand[0].uid, foe_p.hero)
+	await play_card(0, me.hand[0].uid, foe_p.hero)
+	dev_check("指定目標的效果：指定了雪球就丟雪球，沒指定的還是光球", shot_log.size() == 2 and str(shot_log[0][2]) == "snow" and str(shot_log[1][2]) == "" and int(shot_log[0][1]) == foe_p.hero.uid)
+	# ---- 電腦試算的時候不演
+	shot_log.clear()
+	dry = true
+	await run_effect([{op = "curse", n = 2}, {op = "damage_random_enemy", n = 1, times = 2}], 0, null, null)
+	dry = false
+	dev_check("電腦試算的時候不丟東西", shot_log.is_empty())
+	# ---- 召喚的進場
+	me.board = []
+	foe_p.board = []
+	var g1 = summon(0, "ghost")
+	var d1 = summon(0, "doll")
+	var c1 = summon(0, "cat")
+	var e1 = summon(0, "egg")
+	me.hand = [{uid = next_uid(), id = "c_sx_cards"}]
+	await play_card(0, me.hand[0].uid, null)
+	render()
+	await frames(2)
+	dev_check("召喚出來的手下記著是召喚的，從手上打出來的沒有；都畫得出來", [g1, d1, c1, e1].all(func(x) -> bool: return x != null and str(x.get("via", "")) == "summon" and nodes.has(x.uid))
+		and not me.board[4].has("via") and nodes.has(me.board[4].uid))
+	# ---- 對手那邊（連線）收到也演得出來，亂傳的不理
+	var kids0: int = fx.get_child_count()
+	apply_fx({k = "shot", a = "hero1", b = "hero0", s = "card", d = 0.6, w = 0.0, c = "ff7a3d"})
+	apply_fx({k = "shot", a = float(g1.uid), b = "deck0", s = "", d = 0.6, w = 0.0, c = "7dff8f"})
+	var kids1: int = fx.get_child_count()
+	apply_fx({k = "shot", a = "nowhere", b = "hero0", s = "card"})
+	apply_fx({k = "shot", a = "hero1", b = "hero0", s = "not_a_shot"})
+	apply_fx({k = "shot"})
+	dev_check("連線：對手傳來的投擲物演得出來，位置或代號不對的不理", kids1 == kids0 + 2 and fx.get_child_count() == kids1)
+	# 截圖：一次丟幾種出來看
+	foe_p.board = []
+	for id in ["cat", "cat", "cat"]:
+		summon(1, id)
+	render()
+	await frames(2)
+	var keep_speed := speed
+	speed = 4.0
+	var kinds := ["card", "marble", "dice", "knife", "wisp", "ice", "joss", "net", "claw", "cardback"]
+	for i in kinds.size():
+		var to = foe_p.board[i % 3].uid if i < 6 else (foe_p.hero.uid if i < 9 else "hand0")
+		throw_shot(me.board[i % me.board.size()].uid if i < 9 else "hand1", "deck1" if kinds[i] == "joss" else to, kinds[i], 0.5)
+	await get_tree().create_timer(0.9).timeout
+	await shot(OS.get_user_data_dir() + "/uitest_shot.png")
+	speed = keep_speed
+	await get_tree().create_timer(1.4).timeout
+	for id in ["c_sx_cards", "c_sx_bad", "c_sx_draw", "c_sx_snow", "c_sx_plain"]:
+		DB.CARDS.erase(id)
+	DB.load_custom()
+	show_start()
+
+
 func dev_alley_game() -> Dictionary:
 	new_game("chicken", "boba")
 	mull_layer.visible = false
