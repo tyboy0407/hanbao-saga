@@ -12996,15 +12996,19 @@ func op_color(op: String) -> Color:
 const SHOT_COL := {card = "ffffff", marble = "a8dcf5", dice = "ffffff", token = "bdbbcf", dart = "f8c832", cork = "dca052", knife = "bdbbcf",
 	fire = "ffb62e", oil = "f8c832", pepper = "f4e0ba", food = "4ca848", ball = "f6a02e", roach = "9c643a", ice = "a8dcf5", snow = "ffffff",
 	wisp = "7ce2d2", joss = "dca052", net = "f272a2", claw = "bdbbcf", hand = "34a8a0", wind = "e8f8ff", heart = "f272a2", star = "f8c832", coin = "f8c832",
-	sausage = "e0523a", meatball = "f4e0ba", cardback = "8050c2", copy = "a8dcf5"}
-const SHOT_SPIN := ["card", "dice", "token", "coin", "marble", "ball", "snow", "joss", "star", "cardback", "copy", "pepper", "food", "cork", "sausage", "meatball"]   # 轉著飛的；其他的頭朝前
-const SHOT_DROP := ["claw"]   # 從目標的正上方降下來
+	sausage = "e0523a", meatball = "f4e0ba", hammer = "a8dcf5", talk = "ffffff", douhua = "f4e0ba", snail = "9c643a", hotwater = "7cc8ff", stamp = "e0335e",
+	grab = "f0c090", leaf = "4ca848", cardback = "8050c2", copy = "a8dcf5"}
+const SHOT_SPIN := ["card", "dice", "token", "coin", "marble", "ball", "snow", "joss", "star", "cardback", "copy", "pepper", "food", "cork", "sausage", "meatball", "leaf"]   # 轉著飛的；其他的頭朝前
+const SHOT_DROP := ["claw", "hammer", "stamp"]   # 從目標的正上方降下來
+const SHOT_UP := ["talk", "douhua", "snail"]   # 立著飛：不轉、也不照方向傾斜（往左飛時左右翻面）
+const SHOT_SLOW := {snail = 2.4}   # 飛得比較慢的：時間乘上去
+const SHOT_REPS := {talk = 3}   # 一次連丟好幾個的
 const SUMMON_RUN := ["cat", "c_mxeovnktiv", "c_mxlircn4z5", "c_mxoo3fzfkx", "c_mxoo8xuco3", "c_mxepwetuuo"]   # 被召喚時從旁邊跑進來的（貓狗蟲）
 
 const WAVE_COL := {wave_fire = "ff7a3d", wave_cold = "a8dcf5", wave_water = "7cc8ff", wave_quake = "c89a5a", wave_slash = "ffffff",
-	wave_grudge = "9a5ad6", wave_stink = "a8cf5a", wave_boom = "ffd23f"}
+	wave_grudge = "9a5ad6", wave_stink = "a8cf5a", wave_boom = "ffd23f", wave_flyer = "ffd23f"}
 const WAVE_SND := {wave_fire = "power_fire", wave_cold = "power_ice", wave_water = "bounce", wave_quake = "minion_land_big", wave_slash = "attack_swing",
-	wave_grudge = "debuff", wave_stink = "debuff", wave_boom = "hit_big"}
+	wave_grudge = "debuff", wave_stink = "debuff", wave_boom = "hit_big", wave_flyer = "buy"}
 
 var shot_log: Array = []   # 最近丟過的投擲物（測試用）：[從哪裡, 到哪裡, 代號]；橫掃的波是 ["wave", [uid…], 代號]
 
@@ -13081,7 +13085,9 @@ func fly_shot(a: Vector2, b: Vector2, shot: String, dur: float, col: Color = Col
 	var dist := a.distance_to(b)
 	var lift := 0.0 if drop else (minf(90.0, dist * 0.25) if spin else minf(26.0, dist * 0.08))
 	var mid := (a + b) / 2 + Vector2(0, -lift)
-	if not spin and not drop:
+	if SHOT_UP.has(shot):
+		pic.flip_h = b.x < a.x
+	elif not spin and not drop:
 		pic.rotation = (b - a).angle()
 		pic.flip_v = b.x < a.x   # 往左飛的時候上下翻回來，圖才不會倒著
 	snd("attack_swing", 0.4, 1.3, 0.12)
@@ -13120,10 +13126,16 @@ func throw_shot(from, to, shot: String, dur: float = 0.3, delay: float = 0.0, co
 	play_shot(from, to, shot, dur, delay, col)
 
 
+## 這種投擲物飛一趟要多久（蝸牛慢慢來）。
+func shot_dur(shot: String, dur: float) -> float:
+	return dur * float(SHOT_SLOW.get(shot, 1.0))
+
+
 ## 丟一個投擲物，等它飛到才回來（接著才扣血、凍結……）。
 func shot_fx(from, to, shot: String, dur: float = 0.3) -> void:
 	if dry or fast_sim:
 		return
+	dur = shot_dur(shot, dur)
 	throw_shot(from, to, shot, dur)
 	if quiet():
 		return
@@ -13258,13 +13270,16 @@ func step_fx(pi: int, e: Dictionary, me, target, waved: Array) -> void:
 		await wave_fx(shot, uids(hit))
 		return
 	var k := 0
+	var dur := shot_dur(shot, 0.28)
+	var reps := int(SHOT_REPS.get(shot, 1))   # 碎碎念一次連丟三個
 	for t in hit:
 		if me != null and t.uid == me.uid:
 			continue
-		throw_shot(fx_src(pi, me), t.uid, shot, 0.28, 0.05 * k, op_color(e.op))
+		for r in reps:
+			throw_shot(fx_src(pi, me), t.uid, shot, dur, 0.05 * k + 0.12 * r, op_color(e.op))
 		k += 1
 	if k > 0 and not quiet():
-		await wait(0.3 + 0.05 * (k - 1))
+		await wait(dur + 0.02 + 0.05 * (k - 1) + 0.12 * (reps - 1))
 
 
 ## 一道波掃過 us 這些角色（uid）。連線對戰時對手那邊也會演。等它掃完才回來。
@@ -24050,7 +24065,55 @@ func dev_uitest_shot() -> void:
 	apply_fx({k = "wave", s = "wave_fire"})
 	dev_check("連線：對手傳來的波演得出來（一排一道），代號或名單不對的不理", wk1 == wk0 + 1 and fx.get_child_count() == wk1)
 	await get_tree().create_timer(1.0).timeout
-	# 截圖：八種波兩兩一組，敵方那排和自己這排各掃一種
+	# ---- 原本還是光球的 12 張卡
+	var shots_in := func(nm: String) -> Array:
+		var out: Array = []
+		for k in DB.CARDS:
+			if str(DB.CARDS[k].get("name", "")) == nm:
+				for key in DB.TRIGGER_KEYS:
+					var eff = DB.CARDS[k].get(key, [])
+					for e in (eff if eff is Array else [eff]):
+						if e is Dictionary and DB.shot_of(e) != "":
+							out.append(DB.shot_of(e))
+		return out
+	dev_check("12 張卡都換上自己的演出", shots_in.call("跳樓大拍賣") == ["wave_flyer"] and shots_in.call("敲冰塊") == ["hammer"] and shots_in.call("阿嬤碎碎念") == ["talk"]
+		and shots_in.call("我的豆花30塊") == ["douhua", "douhua", "heart"] and shots_in.call("巷口送暖") == ["douhua", "heart"] and shots_in.call("慢慢來~") == ["snail"]
+		and shots_in.call("冰冰姐泡湯") == ["hotwater"] and shots_in.call("命運大轉盤") == ["star", "wave_boom", "star"] and shots_in.call("提拉不蘇胡") == ["wave_stink"]
+		and shots_in.call("衛生抽查") == ["stamp"] and shots_in.call("人多手雜") == ["grab"] and shots_in.call("魔神仔") == ["leaf"])
+	dev_check("蝸牛飛得慢，別的照常；立著飛、從上面落下、連丟的都是有圖的投擲物", shot_dur("snail", 0.28) > 0.6 and is_equal_approx(shot_dur("card", 0.28), 0.28)
+		and (SHOT_UP + SHOT_DROP + SHOT_SPIN + SHOT_SLOW.keys() + SHOT_REPS.keys()).all(func(k) -> bool: return SHOT_COL.has(str(k)) and shot_tex(str(k)) != null))
+	var egg_t: Dictionary = foe_p.board[1]
+	shot_log.clear()
+	me.hand = [{uid = next_uid(), id = "nag"}, {uid = next_uid(), id = "shatter"}]
+	await play_card(0, me.hand[0].uid, egg_t)
+	dev_check("阿嬤碎碎念：連丟三個對話框，攻擊力變成 1", shot_log.size() == 3 and shot_log.all(func(x: Array) -> bool: return str(x[2]) == "talk" and int(x[1]) == egg_t.uid) and int(egg_t.atk) == 1)
+	freeze(egg_t, 0)
+	shot_log.clear()
+	await play_card(0, me.hand[0].uid, egg_t)
+	dev_check("敲冰塊：槌子砸下來，凍住的手下被消滅", shot_log.size() == 1 and str(shot_log[0][2]) == "hammer" and not foe_p.board.any(func(x: Dictionary) -> bool: return x.uid == egg_t.uid))
+	shot_log.clear()
+	await run_effect(cards.sale.play, 0, null, null)
+	dev_check("跳樓大拍賣：特價傳單掃過敵方那一排", shot_log.size() == 1 and str(shot_log[0][0]) == "wave" and str(shot_log[0][2]) == "wave_flyer")
+	foe_p.board = []
+	for id in ["egg", "egg", "egg"]:
+		summon(1, id)
+	render()
+	await frames(2)
+	var tofu_card: Dictionary = {}
+	for k in DB.CARDS:
+		if str(DB.CARDS[k].get("name", "")) == "我的豆花30塊":
+			tofu_card = DB.CARDS[k]
+	shot_log.clear()
+	if not tofu_card.is_empty():
+		await run_effect(tofu_card.play, 0, null, null)
+	dev_check("我的豆花30塊：敵方攤販和三個手下各一碗豆花，愛心飛回自己的攤販", shot_log.size() == 5 and shot_log.filter(func(x: Array) -> bool: return str(x[2]) == "douhua").size() == 4
+		and str(shot_log[4][2]) == "heart" and int(shot_log[4][1]) == me.hero.uid)
+	foe_p.board = []
+	for id in ["cat", "egg", "cat", "egg"]:
+		summon(1, id)
+	render()
+	await frames(2)
+	# 截圖：九種波兩兩一組，敵方那排和自己這排各掃一種
 	me.board = []
 	for id in ["cat", "egg", "doll", "ghost", "cat"]:
 		summon(0, id)
@@ -24058,7 +24121,7 @@ func dev_uitest_shot() -> void:
 	await frames(2)
 	var wave_speed := speed
 	speed = 4.0
-	var pairs := [["wave_fire", "wave_cold"], ["wave_water", "wave_quake"], ["wave_slash", "wave_grudge"], ["wave_stink", "wave_boom"]]
+	var pairs := [["wave_fire", "wave_cold"], ["wave_water", "wave_quake"], ["wave_slash", "wave_grudge"], ["wave_stink", "wave_boom"], ["wave_flyer", "wave_fire"]]
 	for i in pairs.size():
 		play_wave(str(pairs[i][0]), uids(foe_p.board) + [foe_p.hero.uid], 0.45)
 		play_wave(str(pairs[i][1]), uids(me.board), 0.45)
@@ -24080,8 +24143,14 @@ func dev_uitest_shot() -> void:
 		throw_shot(me.board[i % me.board.size()].uid if i < 9 else "hand1", "deck1" if kinds[i] == "joss" else to, kinds[i], 0.5)
 	await get_tree().create_timer(0.9).timeout
 	await shot(OS.get_user_data_dir() + "/uitest_shot.png")
+	await get_tree().create_timer(1.6).timeout
+	var kinds2 := ["hammer", "talk", "douhua", "snail", "hotwater", "stamp", "grab", "leaf", "sausage", "meatball"]
+	for i in kinds2.size():
+		throw_shot(me.board[i % me.board.size()].uid, foe_p.board[i % 3].uid if i < 6 else foe_p.hero.uid, kinds2[i], 0.5)
+	await get_tree().create_timer(0.9).timeout
+	await shot(OS.get_user_data_dir() + "/uitest_shot2.png")
 	speed = keep_speed
-	await get_tree().create_timer(1.4).timeout
+	await get_tree().create_timer(1.6).timeout
 	for id in ["c_sx_cards", "c_sx_bad", "c_sx_draw", "c_sx_snow", "c_sx_plain", "c_sx_wave", "c_sx_wbad", "c_sx_self"]:
 		DB.CARDS.erase(id)
 	DB.load_custom()

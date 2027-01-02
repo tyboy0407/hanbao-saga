@@ -2741,7 +2741,15 @@
 		"star": "星星",
 		"coin": "銅板",
 		"sausage": "香腸",
-		"meatball": "貢丸"
+		"meatball": "貢丸",
+		"hammer": "槌子",
+		"talk": "碎碎念",
+		"douhua": "豆花",
+		"snail": "蝸牛",
+		"hotwater": "熱水",
+		"stamp": "印章",
+		"grab": "人群的手",
+		"leaf": "樹葉"
 	},
 	"shot_ops": [
 		"damage_target",
@@ -2793,7 +2801,8 @@
 		"wave_slash": "刀光",
 		"wave_grudge": "怨氣",
 		"wave_stink": "臭氣",
-		"wave_boom": "煙火"
+		"wave_boom": "煙火",
+		"wave_flyer": "特價傳單"
 	},
 	"wave_ops": [
 		"damage_enemy_minions",

@@ -302,7 +302,7 @@ class Die extends Control:
 
 ## 橫掃整排的波（全體效果的演出）。原點在這一排的左端、高度在手下中間，往右掃 length 這麼長。
 ## prog：浪頭走到哪（0～1，外面的 Tween 推）；fade：掃完之後淡掉（1→0）。
-## kind：fire 火浪｜cold 寒氣｜water 水花｜quake 震波｜slash 刀光｜grudge 怨氣｜stink 臭氣｜boom 煙火
+## kind：fire 火浪｜cold 寒氣｜water 水花｜quake 震波｜slash 刀光｜grudge 怨氣｜stink 臭氣｜boom 煙火｜flyer 特價傳單
 class Wave extends Control:
 	const H := 58.0   # 一排手下的半高
 	var kind := "fire"
@@ -426,6 +426,20 @@ class Wave extends Control:
 				var b := Vector2(x, lerpf(-H * 0.3, H * 0.3, prog))
 				draw_colored_polygon(PackedVector2Array([a, b + Vector2(-6, -13), b + Vector2(16, 2), b + Vector2(-6, 13)]), Color("9fe8ff", 0.55 * fade))
 				draw_colored_polygon(PackedVector2Array([a, b + Vector2(-4, -6), b + Vector2(12, 1), b + Vector2(-4, 6)]), Color(1, 1, 1, fade))
+			"flyer":
+				var tags := [Color("e0335e"), Color("ffd23f"), Color("ffffff")]
+				var lead := x + 46.0   # 傳單撒在浪頭前面一點，一張張從上面飄下來
+				for i in int(length / 20.0) + 2:
+					var px := i * 20.0 + 6.0
+					if px > lead:
+						break
+					var age := clampf((lead - px) / 230.0 + (1.0 - fade) * 0.5, 0.0, 1.0)
+					var at := Vector2(px + sin(t * 5.0 + i * 1.3) * 7.0, lerpf(-H * 1.15, H * 0.85, age) + (rnd(i) - 0.5) * 22.0)
+					draw_set_transform(at, sin(t * 7.0 + i * 1.9) * 0.7 + rnd(i, 2.0) * 3.0, Vector2.ONE)
+					draw_rect(Rect2(-9, -12, 18, 24), Color("3a2416", 0.5 * fade))
+					draw_rect(Rect2(-8, -11, 16, 22), Color(tags[i % 3], fade))
+					draw_rect(Rect2(-8, -3, 16, 6), Color(tags[(i + 1) % 3], fade))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			"boom":
 				var cols := [Color("ff5a6e"), Color("ffd23f"), Color("7ce2d2"), Color("c9a6ff")]
 				for i in int(length / 64.0) + 1:   # 一朵一朵接著開

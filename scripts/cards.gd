@@ -239,7 +239,7 @@ static var CARDS: Dictionary = {
 	sample = {name = "試吃大會", art = "🍢", rar = 1, cost = 3, type = "spell", text = "抽 2 張牌。",
 		play = {op = "draw", n = 2}},
 	sale = {name = "跳樓大拍賣", art = "📢", rar = 2, cost = 4, type = "spell", text = "對所有敵方手下造成 2 點傷害。",
-		ai_cond = "enemy_min2", play = {op = "damage_enemy_minions", n = 2, spell = true}},
+		ai_cond = "enemy_min2", play = {op = "damage_enemy_minions", n = 2, spell = true, shot = "wave_flyer"}},
 	takeout = {name = "打包帶走", art = "🥡", rar = 2, cost = 5, type = "spell", text = "消滅一個手下。",
 		target = "minion", ai = {kind = "destroy"}, play = {op = "destroy_target", shot = "@takeout"}},
 
@@ -295,7 +295,7 @@ static var CARDS: Dictionary = {
 	douhua = {name = "愛心豆花", art = "🍮", rar = 0, cost = 2, type = "spell", cls = "tofu", text = "回復 4 點生命，並抽一張牌。",
 		target = "any", ai = {kind = "heal", n = 4}, play = [{op = "heal_target", n = 4}, {op = "draw", n = 1}]},
 	nag = {name = "阿嬤碎碎念", art = "💬", rar = 1, cost = 2, type = "spell", cls = "tofu", text = "把一個手下的攻擊力變成 1。",
-		target = "minion", ai = {kind = "debuff"}, play = {op = "set_atk_target", n = 1}},
+		target = "minion", ai = {kind = "debuff"}, play = {op = "set_atk_target", n = 1, shot = "talk"}},
 	ginger = {name = "薑汁護衛", art = "🍵", rar = 1, cost = 4, type = "minion", atk = 3, hp = 5, cls = "tofu", kw = ["taunt"],
 		text = "【登場】你的英雄回復 2 點生命。", battlecry = {op = "heal_hero", n = 2}},
 	cane = {name = "阿嬤的藤條", art = "🎋", rar = 2, cost = 7, type = "spell", cls = "tofu", text = "消滅所有攻擊力 4 以上的手下。",
@@ -315,7 +315,7 @@ static var CARDS: Dictionary = {
 	slushie = {name = "冰沙小弟", art = "🥤", rar = 0, cost = 2, type = "minion", atk = 2, hp = 2, cls = "ice",
 		text = "【登場】凍結一個敵方手下。", target = "enemy_minion", ai = {kind = "freeze"}, battlecry = {op = "freeze_target", shot = "ice"}},
 	shatter = {name = "敲冰塊", art = "🔨", rar = 1, cost = 2, type = "spell", cls = "ice", text = "消滅一個被凍結的敵方手下。",
-		target = "frozen_enemy_minion", ai = {kind = "shatter"}, play = {op = "destroy_target"}},
+		target = "frozen_enemy_minion", ai = {kind = "shatter"}, play = {op = "destroy_target", shot = "hammer"}},
 	popsicle = {name = "冰棒衛兵", art = "🍦", rar = 1, cost = 3, type = "minion", atk = 2, hp = 4, cls = "ice", kw = ["taunt"],
 		text = "【收攤】凍結一個隨機敵方手下。", deathrattle = {op = "freeze_random"}},
 	coldwave = {name = "寒流來襲", art = "❄", rar = 2, cost = 4, type = "spell", cls = "ice", text = "對所有敵方手下造成 1 點傷害，然後凍結所有敵人。",
@@ -767,11 +767,12 @@ const SHOTS := {
 	fire = "火球", oil = "油滴", pepper = "胡椒粉", food = "熱炒", ball = "地瓜球", roach = "蟑螂",
 	ice = "冰晶", snow = "雪球", wisp = "鬼火", joss = "冥紙", net = "漁網", claw = "夾爪", hand = "水鬼的手", wind = "一陣風",
 	heart = "愛心", star = "星星", coin = "銅板", sausage = "香腸", meatball = "貢丸",
+	hammer = "槌子", talk = "碎碎念", douhua = "豆花", snail = "蝸牛", hotwater = "熱水", stamp = "印章", grab = "人群的手", leaf = "樹葉",
 }
 ## 橫掃整排的波：全體效果用的（WAVE_OPS），一樣寫在 shot。圖是 scripts/fx.gd 的 Wave 畫的。
 const WAVES := {
 	wave_fire = "火浪", wave_cold = "寒氣", wave_water = "水花", wave_quake = "震波", wave_slash = "刀光",
-	wave_grudge = "怨氣", wave_stink = "臭氣", wave_boom = "煙火",
+	wave_grudge = "怨氣", wave_stink = "臭氣", wave_boom = "煙火", wave_flyer = "特價傳單",
 }
 const WAVE_OPS := ["damage_enemy_minions", "bounce_enemies", "destroy_enemies", "damage_all_enemies", "freeze_enemies", "damage_all_minions",
 	"destroy_atk_ge", "damage_frozen_enemies", "damage_own_others", "buff_dolls", "buff_others", "buff_all", "give_shield_all", "buff_shielded"]

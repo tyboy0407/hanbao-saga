@@ -241,7 +241,8 @@
 			"art_desc": "",
 			"play": [
 				{
-					"op": "freeze_target"
+					"op": "freeze_target",
+					"shot": "snail"
 				}
 			],
 			"target": "enemy"
@@ -396,15 +397,18 @@
 				},
 				{
 					"op": "damage_enemy_hero",
-					"n": 3
+					"n": 3,
+					"shot": "douhua"
 				},
 				{
 					"op": "damage_enemy_minions",
-					"n": 3
+					"n": 3,
+					"shot": "douhua"
 				},
 				{
 					"op": "heal_hero",
-					"n": 3
+					"n": 3,
+					"shot": "heart"
 				}
 			]
 		},
@@ -675,7 +679,8 @@
 			"end_turn": [
 				{
 					"op": "damage_enemy_hero",
-					"n": 1
+					"n": 1,
+					"shot": "hotwater"
 				}
 			]
 		},
@@ -2330,13 +2335,15 @@
 					"a": 3,
 					"h": 3,
 					"lo": 3,
-					"hi": 3
+					"hi": 3,
+					"shot": "star"
 				},
 				{
 					"op": "damage_enemy_minions",
 					"n": 6,
 					"lo": 4,
-					"hi": 4
+					"hi": 4,
+					"shot": "wave_boom"
 				},
 				{
 					"op": "summon",
@@ -2348,7 +2355,8 @@
 				{
 					"op": "damage_enemy_hero",
 					"n": 12,
-					"lo": 6
+					"lo": 6,
+					"shot": "star"
 				}
 			]
 		},
@@ -2820,7 +2828,8 @@
 			"play": [
 				{
 					"op": "set_atk_target",
-					"n": 1
+					"n": 1,
+					"shot": "stamp"
 				},
 				{
 					"op": "draw",
@@ -2992,11 +3001,13 @@
 			"play": [
 				{
 					"op": "damage_enemy_minions",
-					"n": 5
+					"n": 5,
+					"shot": "douhua"
 				},
 				{
 					"op": "heal_hero",
-					"n": 8
+					"n": 8,
+					"shot": "heart"
 				}
 			]
 		},
@@ -3195,7 +3206,8 @@
 			"play": [
 				{
 					"op": "damage_all_minions",
-					"n": 2
+					"n": 2,
+					"shot": "wave_stink"
 				},
 				{
 					"op": "burn_deck",
@@ -3321,7 +3333,8 @@
 			},
 			"play": [
 				{
-					"op": "destroy_target"
+					"op": "destroy_target",
+					"shot": "grab"
 				}
 			]
 		},
@@ -4668,7 +4681,8 @@
 			"battlecry": [
 				{
 					"op": "set_atk_target",
-					"n": 1
+					"n": 1,
+					"shot": "leaf"
 				}
 			],
 			"target": "enemy_minion"
